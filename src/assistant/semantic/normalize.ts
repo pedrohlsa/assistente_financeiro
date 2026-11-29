@@ -141,7 +141,7 @@ const DRIVER_RELATIVE_DAY = String.raw`(?:onti?|omtem|anteont|antontem)`
 const driverDateWord = (text: string) => /^(?:ont|omtem)/i.test(text) ? 'ontem' : 'anteontem'
 const FUEL_AFTER_PREPOSITION = new RegExp(String.raw`\b(d|de|em|com)\s+(${Object.keys(DRIVER_FUEL_TYPOS).join('|')})\b(?=\s*(?:$|[;,.!?]|\b(?:e|mas|hoje|hj|ontem|anteontem|${DRIVER_RELATIVE_DAY}|na\s+volta)\b))`, 'gi')
 const FUEL_BEFORE_AMOUNT = new RegExp(String.raw`\b(${Object.keys(DRIVER_FUEL_TYPOS).join('|')})\b(?=\s*(?:r\$\s*)?\d)`, 'gi')
-const DRIVER_DATE_BEFORE_REPORT = new RegExp(String.raw`(^\s*|\s+(?:e|mas)\s+)(${DRIVER_RELATIVE_DAY})\s+(?=(?:eu\s+)?(?:ganhei|recebi|faturei|fiz|abasteci|trabalhei|rodei|gastei|paguei|coloquei|pg|abast|gstei|gastey|colokei)\b)`, 'gi')
+const DRIVER_DATE_BEFORE_REPORT = new RegExp(String.raw`(^\s*|\s+(?:e|mas)\s+)(${DRIVER_RELATIVE_DAY})\s+(?=(?:eu\s+)?(?:ganhei|recebi|faturei|fiz|abasteci|trabalhei|rodei|gastei|paguei|coloquei|pg|abast|gstei|gastey|colokei|fz)\b)`, 'gi')
 const DRIVER_DATE_AFTER_ITEM = new RegExp(String.raw`\b(corridas?|gasosa|gasolina|etanol|diesel|gnv|combust[íi]vel|uber|99|in\s*drive|kms?|horas?)\s+(${DRIVER_RELATIVE_DAY})(?=\s+(?:e|mas)\s+|\s*[.!?]*$|[,;])`, 'gi')
 
 export function normalizeDriverShorthand(message: string): string {
@@ -192,8 +192,8 @@ export function normalizeDriverShorthand(message: string): string {
     // "Pg 15 d estacionamento": a abreviação vale para qualquer gasto, não só
     // combustível — senão a descrição virava "Pg d estacionamento".
     .replace(/(\d)\s+d\s+(?=\p{L}{3,})/gu, '$1 de ')
-    .replace(/(^|[,;.!]\s*|\s+(?:e|mas)\s+)((?:(?:eu|hoje|hj|ontem|anteontem)\s+)*)\b(abast|gstei|gastey|colokei|pg)\.?\s+(?=(?:r\$\s*)?\d)/gi,
-      (_, boundary: string, lead: string, verb: string) => `${boundary}${lead}${({ abast: 'abasteci', gstei: 'gastei', gastey: 'gastei', colokei: 'coloquei', pg: 'paguei' })[verb.toLowerCase()]} `)
+    .replace(/(^|[,;.!]\s*|\s+(?:e|mas)\s+)((?:(?:eu|hoje|hj|ontem|anteontem)\s+)*)\b(abast|gstei|gastey|colokei|pg|fz)\.?\s+(?=(?:r\$\s*)?\d)/gi,
+      (_, boundary: string, lead: string, verb: string) => `${boundary}${lead}${({ abast: 'abasteci', gstei: 'gastei', gastey: 'gastei', colokei: 'coloquei', pg: 'paguei', fz: 'fiz' })[verb.toLowerCase() as 'pg']} `)
     .replace(/(?<![\p{L}\p{M}\d.,])(\d{1,2})\s*ctvs?\b/giu, '$1 centavos')
     .replace(/\bd\s+(?=gasosa\b|gasolina\b|etanol\b|diesel\b|gnv\b|combust[íi]vel\b)/gi, 'de ')
     .replace(DRIVER_DATE_AFTER_ITEM, (_, previous: string, date: string) => `${previous} ${driverDateWord(date)}`)

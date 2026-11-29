@@ -3350,6 +3350,14 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
         .replace(/^(\s*(?:(?:hoje|hj|ontem|anteontem)\s+)?)(?:fiz|bati)\s+a\s+meta\s*[,:;-]?\s*(?:com\s+)?(?=(?:r\$\s*)?\d)/i, '$1fiz ')
       if (fechou !== input.message) input = { ...input, message: fechou }
     }
+    // "Tirei 400 MAS 100 FOI gasolina": o resultado e o gasto que saiu dele.
+    // Os R$ 400 sumiam e a gasolina virava despesa "Foi gasolina".
+    if (!input.pendingClarification) {
+      const mas = input.message.replace(/^(\s*(?:(?:hoje|hj|ontem|anteontem)\s+)?)(?:eu\s+)?(?:tirei|fiz|faturei|ganhei|deu|rendeu)\s+((?:r\$\s*)?\d+(?:[.,]\d+)?)(?:\s*(?:reais|bruto))?\s*,?\s+mas\s+(?:(?:desses|disso|deles?)\s+)?((?:r\$\s*)?\d+(?:[.,]\d+)?)(?:\s*reais)?\s+(?:foi|foram|era|eram|saiu|sa[íi]ram|vai|v[ãa]o)\s+(?:(?:de|d[ao]|n[ao]|com|pra|para)\s+)?(?=\p{L})/iu, '$1fiz $2 e gastei $3 de ')
+        // "Fiz 300 mas 100 EU GUARDEI": o valor vem antes do verbo.
+        .replace(/^(\s*(?:(?:hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?:tirei|fiz|faturei|ganhei|deu|rendeu)\s+(?:r\$\s*)?\d+(?:[.,]\d+)?(?:\s*(?:reais|bruto))?)\s*,?\s+mas\s+((?:r\$\s*)?\d+(?:[.,]\d+)?)(?:\s*reais)?\s+(?:eu\s+)?(guardei|separei|gastei|paguei)\b/i, '$1 e $3 $2')
+      if (mas !== input.message) input = { ...input, message: mas }
+    }
     // "A corrida foi 45": para o motorista, uma corrida é receita. O "foi"
     // virava despesa em Outros. Com proposta na tela, a frase pode ser correção
     // e segue para quem cuida disso.

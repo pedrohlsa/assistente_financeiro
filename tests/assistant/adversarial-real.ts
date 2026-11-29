@@ -14878,6 +14878,27 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // AP — "fz" abreviado e o resultado do dia com o gasto depois do "mas".
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, esperado]] of ([
+      ['fz 280 hj', [['income', 280]]],
+      ['tirei 400 mas 100 foi gasolina', [['income', 400], ['fuel', 100]]],
+      ['hoje fiz 350, mas 120 foi de gnv', [['income', 350], ['fuel', 120]]],
+      ['ontem deu 300 mas 40 foi almoço', [['income', 300], ['expense', 40]]],
+      ['fiz 300 mas 100 eu guardei', [['income', 300], ['saving', 100]]],
+    ] as const).entries()) {
+      // "fz" perguntava ganho ou gasto; com "mas", o resultado do dia sumia.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      const acts = (r.response.actions as any[]).map(x => x.action)
+      out.push(result('AP-resultado-com-mas-' + i, { message, response: r.response }, JSON.stringify(esperado),
+        r.response.mode === 'propose_actions' && acts.length === esperado.length
+        && esperado.every(([kind, amount], k) => acts[k]?.kind === kind && acts[k]?.amount === amount)
+        && !acts.some(a => /^foi\b/i.test(a.description || ''))))
+    }
+  }
+
   return out
 }
 

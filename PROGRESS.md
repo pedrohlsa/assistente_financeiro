@@ -7921,3 +7921,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - "Abasteci 100 de álcool" anota Etanol. O `\b` antes do "á" nunca casava (regra 67). Em "100 de álcool e 50 de gasolina", cada tipo fica com o seu valor.
 - "Quanto meu carro faz por litro?" e "quanto tá rendendo por litro?" respondem o consumo em km/L. Antes, a resposta era a soma de litros do mês.
 - "Quando foi a última troca de óleo?", "quando troquei o óleo?" e "quando foi a última manutenção?" dizem a data, o km e o valor da última troca, e a próxima quando há intervalo. Antes, só a próxima troca, ou a ajuda.
+
+### "Fz" e o gasto depois do "mas" (`AP`)
+
+- "Fz 280 hj" registra R$ 280 de corridas. Antes, o app perguntava se foi ganho ou gasto. "Fz" entrou na lista de abreviações do motorista, junto com "pg" e "abast".
+- "Tirei 400 mas 100 foi gasolina", "hoje fiz 350, mas 120 foi de gnv" e "ontem deu 300 mas 40 foi almoço" registram a receita e o gasto. "Fiz 300 mas 100 eu guardei" registra a receita e a reserva. Antes, os R$ 400 sumiam e a gasolina virava uma despesa chamada "Foi gasolina".
