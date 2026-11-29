@@ -7983,3 +7983,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - "Gastei 30 de lanche e 20 de água" põe a água em Alimentação, porque, com comida na mesma frase, é a água de beber. "Paguei 120 de luz e 80 de água" continua em Casa. O caso `YB-…-4`, "20 de lanche e 10 de agua", passou a esperar Alimentação.
 - "Comprei um óleo 2T 35" registra R$ 35 em Manutenção. Antes, o "2" do óleo de moto virava valor, e a frase caía na ajuda. O normalizador usa lookbehind, porque `\b` não casa antes de "ó" (regra 67).
 - "Abasteci 120 e calibrei os pneus 5" registra a calibragem em Manutenção. Antes, os R$ 5 ficavam sem ação.
+
+### Lâmpada do veículo e ducha (`BB`)
+
+- "Troquei a lâmpada do farol 25" e "troquei a lampada da seta por 12" registram a manutenção. Antes, caíam na ajuda. Só as lâmpadas do veículo contam (farol, seta, freio): "troquei a lâmpada da sala" nunca vira manutenção do carro.
+- "Paguei 15 de ducha" vai para Manutenção, como a lavagem. Antes, ia para Outros.

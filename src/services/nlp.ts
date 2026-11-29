@@ -57,12 +57,13 @@ const APROX = String.raw`(?:(?:mais\s+ou\s+menos|uns|umas|cerca\s+de|em\s+torno\
 const COMBUSTIVEL = String.raw`(?:ga[sz]olina|gasolna|etanol|[áa]lcool|alcool|diesel|d[ie]zel|gnv|combust[íi]vel)`
 
 // Moto: "troquei a RELAÇÃO" (kit relação), corrente, coroa e pinhão caíam na ajuda.
-const MAINT_ITEMS = ['óleo', 'oleo', 'pneu', 'pneus', 'pastilha', 'pastilhas', 'freio', 'freios', 'correia', 'filtro', 'filtros', 'vela', 'velas', 'amortecedor', 'amortecedores', 'bateria', 'embreagem', 'kit relação', 'kit relacao', 'relação', 'relacao', 'corrente', 'coroa', 'pinhão', 'pinhao']
+const MAINT_ITEMS = ['óleo', 'oleo', 'pneu', 'pneus', 'pastilha', 'pastilhas', 'freio', 'freios', 'correia', 'filtro', 'filtros', 'vela', 'velas', 'amortecedor', 'amortecedores', 'bateria', 'embreagem', 'kit relação', 'kit relacao', 'relação', 'relacao', 'corrente', 'coroa', 'pinhão', 'pinhao', 'lâmpada do farol', 'lampada do farol', 'lâmpada da seta', 'lampada da seta', 'lâmpada do freio', 'lampada do freio']
 function normalizeMaint(item: string): string {
   const i = item.toLowerCase().replace(/s$/, '')
   if (i === 'oleo') return 'óleo'
   if (/^(?:kit\s+)?rela[çc][ãa]o$/.test(i)) return 'relação'
   if (i === 'pinhao') return 'pinhão'
+  if (/^l[âa]mpada\s+d[oa]\s+/.test(i)) return i.replace(/^lampada/, 'lâmpada')
   return i
 }
 

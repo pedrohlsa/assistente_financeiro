@@ -15150,6 +15150,24 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BB — lâmpada do veículo e ducha.
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, conf]] of ([
+      // Caía na ajuda.
+      ['troquei a lâmpada do farol 25', (a: any[]) => a.length === 1 && a[0].kind === 'maintenance' && a[0].item === 'lâmpada do farol' && a[0].cost === 25],
+      ['troquei a lampada da seta por 12', (a: any[]) => a.length === 1 && a[0].kind === 'maintenance' && a[0].cost === 12],
+      // Ia para Outros.
+      ['paguei 15 de ducha', (a: any[]) => a.length === 1 && a[0].category === 'manutencao'],
+      // A lâmpada da casa nunca vira manutenção do carro.
+      ['troquei a lâmpada da sala 30', (a: any[]) => !a.some(x => x.kind === 'maintenance')],
+    ] as const).entries()) {
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('BB-' + i, { message, response: r.response }, 'leitura da manutenção', conf((r.response.actions as any[]).map(x => x.action))))
+    }
+  }
+
   return out
 }
 
