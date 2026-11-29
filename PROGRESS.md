@@ -7936,3 +7936,11 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
   - "Pra fechar o mês" continua com a resposta da meta do mês.
 - "Se eu folgar amanhã atrapalha?" abre com sim ou não (regra 57), pelos dias de trabalho configurados, e mostra a média daquele dia da semana. Antes, caía em "esse tipo de cenário eu ainda não sei simular".
 - "Quanto sobrou esse mês tirando tudo?" e "…tirando os gastos?" respondem o resultado do mês. Antes, a primeira dizia "Resultado sem tudo", e a segunda respondia o total gasto.
+
+### Respostas naturais às perguntas de opção (`AR`)
+
+- Depois de "Esses R$ 250,00 foram o que você ganhou ou o que você gastou?", as respostas "foi corrida" e "de corrida, na uber" escolhem Ganhei, com a Uber na descrição. "Não sei" e "cancela" fecham a pergunta sem registrar nada. Antes, as três primeiras caíam na ajuda genérica, e "cancela" dizia que não havia proposta para corrigir.
+- Na pergunta "2 paus foi R$ 2 ou R$ 2.000?", as respostas "2 reais mesmo" e "2 mil" escolhem a opção.
+- Na pergunta do gás, "do carro" e "no posto" escolhem GNV, e "em casa" escolhe gás de cozinha. O fluxo de data e horário do gás continua o mesmo.
+- O atalho só vale nas perguntas cuja opção carrega a proposta inteira (`ambiguity` e `amount-slang`), sem outra proposta na tela. Nas outras, como a de horário ou valor, "sei lá" continua repetindo a pergunta.
+- "Paguei 80" seguido de "de luz", e "gastei 35" seguido de "no almoço", completam a proposta na tela com a descrição e a categoria. Antes, o complemento caía na ajuda.

@@ -14944,6 +14944,47 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // AR — respostas naturais a uma pergunta de opções, e o complemento curto da proposta.
+  {
+    const today = '2026-11-25'
+    const conversa = async (primeira: string, segunda: string) => {
+      const state = motoristaRico(today)
+      const r1 = await orchestrate({ state, message: primeira, today, remoteEnabled: false })
+      const pendingClarification = r1.response.mode === 'clarify' ? r1.response.clarification : undefined
+      const pending = r1.response.actions.length ? r1.response.actions : undefined
+      const r2 = await orchestrate({ state, message: segunda, today, remoteEnabled: false, pendingClarification, pending })
+      return { r1: r1.response, r2: r2.response, corrected: r2.correctedPending, acts: (r2.response.actions as any[]).map(x => x.action) }
+    }
+    for (const [i, [primeira, segunda, conf]] of ([
+      ['hoje 250', 'foi corrida', (a: any[]) => a.length === 1 && a[0].kind === 'income' && a[0].amount === 250],
+      ['hoje 250', 'de corrida, na uber', (a: any[]) => a.length === 1 && a[0].kind === 'income' && a[0].description === 'Uber'],
+      ['gastei 2 paus no lanche', '2 reais mesmo', (a: any[]) => a.length === 1 && a[0].amount === 2],
+      ['gastei 2 paus no conserto', '2 mil', (a: any[]) => a.length === 1 && a[0].amount === 2000],
+      ['gastei 60 de gás', 'do carro', (a: any[]) => a.length === 1 && a[0].kind === 'fuel' && a[0].fuelType === 'GNV'],
+      ['gastei 60 de gás', 'em casa', (a: any[]) => a.length === 1 && a[0].kind === 'expense' && a[0].category === 'casa'],
+    ] as const).entries()) {
+      // Caíam na ajuda genérica e a proposta pronta se perdia.
+      const r = await conversa(primeira, segunda)
+      out.push(result('AR-resposta-natural-' + i, { primeira, segunda, r1: r.r1, r2: r.r2 }, 'proposta da opção pretendida',
+        r.r1.mode === 'clarify' && r.r2.mode === 'propose_actions' && conf(r.acts)))
+    }
+    for (const [i, [segunda, texto]] of ([['não sei', /^Sem problema: não registrei nada/], ['cancela', /^Descartei\. Nada foi registrado\./]] as const).entries()) {
+      // "Cancela" dizia que não havia proposta para corrigir; "não sei" caía na ajuda.
+      const r = await conversa('hoje 250', segunda)
+      out.push(result('AR-sem-resposta-' + i, { r2: r.r2 }, String(texto), r.r2.actions.length === 0 && texto.test(r.r2.reply)))
+    }
+    for (const [i, [primeira, segunda, cat, desc]] of ([
+      ['paguei 80', 'de luz', 'casa', 'Luz'],
+      ['gastei 35', 'no almoço', 'alimentacao', 'Almoço'],
+    ] as const).entries()) {
+      // O complemento caía na ajuda genérica.
+      const r = await conversa(primeira, segunda)
+      out.push(result('AR-complemento-' + i, { r2: r.r2 }, `${cat} — ${desc}`,
+        r.acts.length === 1 && r.acts[0].category === cat && r.acts[0].description === desc && !!r.corrected))
+    }
+  }
+
   return out
 }
 

@@ -1072,6 +1072,43 @@ function parcelaMensal(input: OrchestratorInput, today: string): OrchestratorOut
  * 2.000) e com número grande é real ("50 paus"). Lido como real, o conserto de
  * R$ 2.000 virava R$ 2. Abaixo de 10 o app pergunta, com as duas propostas.
  */
+/**
+ * Respostas naturais a uma pergunta de opções. "Foi corrida", "de corrida, na
+ * Uber", "2 reais mesmo", "não sei" e "cancela" caíam na ajuda
+ * genérica, e a proposta pronta se perdia. Aqui viram a opção que o usuário
+ * quis dizer, ou o descarte dito em voz alta. Só vale quando nenhum rótulo
+ * casa sozinho com a frase.
+ */
+function respostaNatural(pc: NonNullable<OrchestratorInput['pendingClarification']>, message: string):
+  { option: NonNullable<typeof pc.options>[number]; description?: string } | 'cancelar' | 'nao-sei' | undefined {
+  const t = normalizeName(message).replace(/[.!?]+$/g, '').trim()
+  const opcoes = pc.options || []
+  if (!t || opcoes.some(o => normalizeName(o.label) === t || normalizeName(o.value || '') === t)) return undefined
+  const porRotulo = (...rotulos: string[]) => opcoes.find(o => rotulos.includes(normalizeName(o.label)))
+  const entrada = porRotulo('ganhei', 'recebi')
+  const saida = porRotulo('gastei', 'paguei')
+  if (entrada && saida && t.split(/\s+/).length <= 8) {
+    const ganhou = /\b(?:corridas?|viagens?|uber|99|in\s*driver?|recebi|entrou|caiu|faturei|ganho|receita|foi\s+ganho|ganhei\s+mesmo)\b/.test(t)
+    const gastou = /\b(?:gastei|paguei|saiu|gasto|despesa|foi\s+gasto|comprei)\b/.test(t)
+    if (ganhou !== gastou) {
+      const app = /\buber\b/.test(t) ? 'Uber' : /\b(?:n[ao]|d[ao]|pel[ao])\s+99\b|^99$/.test(t) ? '99' : /\bin\s*driver?\b/.test(t) ? 'inDrive' : undefined
+      return { option: ganhou ? entrada : saida, ...(ganhou && app ? { description: app } : {}) }
+    }
+  }
+  const valores = opcoes.map(o => parseMoney(o.label.replace(/^R\$\s*/, '')))
+  if (valores.length >= 2 && valores.every(v => v > 0)) {
+    const dito = t.match(/^(?:(?:foi|era|e|eh|so|sao)\s+)?(?:r\$\s*)?(\d+(?:[.,]\d+)?)\s*(mil)?\s*(?:reais|conto?s?|pila)?\s*(?:mesmo|so|msm|isso|exato)?$/)
+    if (dito) {
+      const v = parseMoney(dito[1]) * (dito[2] ? 1000 : 1)
+      const i = valores.findIndex(x => Math.abs(x - v) < 0.005)
+      if (i >= 0) return { option: opcoes[i] }
+    }
+  }
+  if (/^(?:cancela|cancelar|cancele|esquece|esqueca|deixa\s+(?:pra\s+la|quieto)|nao\s+registra|apaga\s+isso|nada)$/.test(t)) return 'cancelar'
+  if (/^(?:nao\s+sei|sei\s+la|nao\s+lembro|nao\s+tenho\s+certeza|nem\s+sei)$/.test(t)) return 'nao-sei'
+  return undefined
+}
+
 async function paoOuMil(input: OrchestratorInput): Promise<OrchestratorOutput | undefined> {
   const text = normalizeNumberWords(input.message.replace(/\bmeio\s+pau\b/gi, '0,5 pau')).text
   const m = text.match(/(?<![\d.,])(\d(?:[.,]\d{1,2})?)\s+paus?\b/i)
@@ -3377,6 +3414,22 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
   // "Fiz 300 na uber, ou foi 350? não lembro": dúvida entre dois valores. Lida
   // como lista, os R$ 350 viravam uma DESPESA. O app pergunta qual foi, com a
   // proposta pronta em cada opção.
+  // "Paguei 80" → "DE LUZ": o complemento curto diz o que foi o gasto da
+  // proposta na tela, que estava sem descrição. Caía na ajuda genérica.
+  if (input.pending?.length === 1 && !input.pendingClarification) {
+    const [unica] = input.pending
+    const a = unica.action
+    const item = normalizeName(input.message).replace(/[.!]+$/, '').trim()
+      .match(/^(?:(?:foi|era)\s+)?(?:de|do|da|dos|das|com|no|na|nos|nas|em)\s+([a-z][a-z ]{1,30})$/)?.[1]
+    if (item && (a.kind === 'expense' || a.kind === 'income') && !a.description && item.split(' ').length <= 4
+      && !/\b(?:hoje|ontem|anteontem|semana|mes|dia|pix|cartao|dinheiro|debito|credito)\b/.test(item)) {
+      const raw = input.message.replace(/[.!]+$/, '').trim().replace(/^(?:(?:foi|era)\s+)?(?:de|do|da|dos|das|com|no|na|nos|nas|em)\s+/i, '')
+      const categoria = guessCategory(raw, a.kind)
+      const nova = { ...a, description: sentenceCase(raw), ...(categoria && (!a.category || a.category === 'outros-out' || a.category === 'outros-in') ? { category: categoria } : {}) } as ParsedAction
+      const result = proposeDatedActions({ ...input, pending: [] }, [nova], buildCapabilities(input.state), today)
+      if (result.response.mode === 'propose_actions') return { ...result, correctedPending: result.response.actions }
+    }
+  }
   if (!input.pending?.length && !input.pendingClarification) {
     const porDia = answerPerDayTarget(input.state, input.message, today)
     if (porDia) return { draft: input.draft || null, keepPending: true, focus: input.focus,
@@ -4037,6 +4090,18 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
         actions: [], unresolved: [], clarification: pc, reply: pc.question },
     }
   }
+  if (pc?.options?.length && (pc.field === undefined || pc.field === 'ambiguity' || pc.field === 'amount-slang') && !input.pending?.length) {
+    const natural = respostaNatural(pc, input.message)
+    if (natural === 'cancelar' || natural === 'nao-sei') {
+      return { draft: null, focus: input.focus, response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
+        reply: natural === 'cancelar' ? 'Descartei. Nada foi registrado.'
+          : 'Sem problema: não registrei nada. Quando lembrar, me diga de novo com o valor e o que foi.' } }
+    }
+    if (natural?.option.actions?.length) {
+      const acoes = natural.option.actions.map(a => natural.description && a.kind === 'income' ? { ...a, description: natural.description } as ParsedAction : a)
+      return proposeDatedActions(input, acoes, caps, today, true)
+    }
+  }
   if (pc?.options?.length) {
     const said = normalizeName(input.message)
     const financialEvent = pc.field === 'financial-event'
@@ -4056,8 +4121,9 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     const correctionChoice = pendingCorrection ? pendingCorrectionAnswer(pc, input.message, today) : undefined
     const direction = directionChoice && /^(?:foi\s+)?(?:gasto|despesa|saiu|gastei)$/.test(simpleAnswer) ? 'saida'
       : directionChoice && /^(?:foi\s+)?(?:receita|recebi|entrou|recebimento)$/.test(simpleAnswer) ? 'entrada' : undefined
-    const kitchenGas = gasChoice && /\b(?:cozinha|botijao|glp)\b/.test(simpleAnswer)
-    const vehicleGas = gasChoice && /\b(?:gnv|gas\s+veicular|gas\s+do\s+carro)\b/.test(simpleAnswer)
+    // "Do carro", "foi no posto", "em casa": a resposta raramente repete o rótulo.
+    const kitchenGas = gasChoice && /\b(?:cozinha|botijao|glp|fogao|(?:em|de|da|pra)\s+casa)\b/.test(simpleAnswer)
+    const vehicleGas = gasChoice && /\b(?:gnv|gas\s+veicular|gas\s+do\s+carro|(?:do|no|pro|para\s+o)\s+(?:carro|veiculo)|(?:no|do)\s+posto|abasteci)\b/.test(simpleAnswer)
     const gasLabel = kitchenGas !== vehicleGas && !/\b(?:nao|nem)\b/.test(simpleAnswer)
       ? kitchenGas ? 'gas de cozinha' : 'gnv' : undefined
     // "Horário ou mais um gasto?": a resposta raramente repete o rótulo.
