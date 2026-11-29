@@ -15330,6 +15330,212 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QK — consultas de recebimento usam o dia ou período pedido.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    state.transactions.push({ id: 'qk-ontem', type: 'income', category: 'aluguel', origin: 'Casa 2', amount: 351.25, date: '2026-11-24' })
+    for (const [i, [message, amount]] of ([
+      ['o aluguel da Casa 2 caiu ontem?', 351.25],
+      ['a Casa 2 pagou o aluguel mês passado?', 1200],
+      ['a Casa 2 pagou o aluguel anteontem?', undefined],
+      ['o aluguel da Casa 1 entrou ontem?', undefined],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('QK-aluguel-data-perguntada-' + i, { message, response }, amount ?? 'nenhum recebimento no período',
+        response.mode === 'answer' && !response.actions.length && /casa [12]/i.test(response.reply)
+        && (amount === undefined ? /^Não encontrei/.test(response.reply) && !response.reply.includes(fmtBRL(1200))
+          : /^Sim/.test(response.reply) && response.reply.includes(fmtBRL(amount)))))
+    }
+    const pending = await orchestrate({ state, message: 'recebi 350 de aluguel da Casa 1 ontem', today, remoteEnabled: false })
+    const answer = await orchestrate({ state, message: 'o aluguel da Casa 1 caiu ontem?', pending: pending.response.actions, today, remoteEnabled: false })
+    out.push(result('QK-consulta-nao-conta-proposta', answer.response, 'mostra que a proposta ainda aguarda confirmação',
+      answer.response.mode === 'answer' && !answer.response.actions.length && answer.keepPending === true
+      && /^Não encontrei/.test(answer.response.reply) && /aguarda confirmação/.test(answer.response.reply)))
+  }
+
+  // QL — a previsão de um imóvel não empresta datas ou valores de outro.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    state.recurring.push(
+      { id: 'ql-1', name: 'Aluguel da Casa 1', origin: 'Casa 1', amount: 1800, frequency: 'monthly', dueDay: 28, startDate: '2026-01-28', category: 'aluguel', kind: 'income', active: true },
+      { id: 'ql-10', name: 'Aluguel da Casa 10', amount: 910.35, frequency: 'monthly', dueDay: 10, startDate: '2026-01-10', category: 'aluguel', kind: 'income', active: true },
+    )
+    for (const [i, [message, amount, due]] of ([
+      ['quando cai o aluguel da Casa 10?', 910.35, '10/12/2026'],
+      ['quando vou receber o aluguel da Casa 1?', 1800, '28/11/2026'],
+      ['quando cai o aluguel da Casa 12?', undefined, undefined],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('QL-previsao-do-imovel-exato-' + i, { message, response }, { amount, due },
+        response.mode === 'answer' && !response.actions.length
+        && (amount === undefined ? /não tenho previsão.*Casa 12/i.test(response.reply) && !response.reply.includes('28/11/2026')
+          : /previsão/.test(response.reply) && response.reply.includes(fmtBRL(amount)) && response.reply.includes(due!))))
+    }
+    const { response } = await orchestrate({ state, message: 'a Casa 10 já pagou?', today, remoteEnabled: false })
+    out.push(result('QL-previsto-nao-e-recebido', response, 'Casa 10 ainda sem receita confirmada',
+      /^(?:Ainda não|Não encontrei)/.test(response.reply) && /Casa 10/i.test(response.reply) && !response.actions.length))
+  }
+
+  // QM — caução explicitamente reembolsável não aumenta a receita de aluguel.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    const deposit = await orchestrate({ state, message: 'recebi 200 de caução reembolsável da Casa 2', today, remoteEnabled: false })
+    const mixed = await orchestrate({ state, message: 'recebi 1200 de aluguel da Casa 2 mais 200 de caução reembolsável', today, remoteEnabled: false })
+    const a = mixed.response.actions[0]?.action
+    out.push(result('QM-caucao-reembolsavel-isolada', deposit.response, 'caução identificada sem classificar como aluguel',
+      deposit.response.mode === 'answer' && !deposit.response.actions.length && /caução/i.test(deposit.response.reply)
+      && /devolver|reembolsável/.test(deposit.response.reply) && deposit.response.reply.includes(fmtBRL(200))))
+    out.push(result('QM-caucao-separada-do-aluguel', mixed.response, 'só R$ 1.200 de aluguel viram proposta',
+      mixed.response.mode === 'propose_actions' && mixed.response.actions.length === 1 && a?.kind === 'income'
+      && a.amount === 1200 && a.category === 'aluguel' && normalizeName(a.origin) === 'casa 2'
+      && /caução/.test(mixed.response.reply) && mixed.response.reply.includes(fmtBRL(200))))
+  }
+
+  // QN — o vencimento consultado pertence a um cartão específico.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Nubank', limit: 4000, closingDay: 20, dueDay: 28 },
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 10 },
+      { name: 'Ana', limit: 5000, closingDay: 12, dueDay: 20 },
+    ] })
+    for (const [i, [message, label, due]] of ([
+      ['quando vence o cartão do Léo?', 'Cartão do Léo', '10/12/2026'],
+      ['que dia vence a fatura do cartão da Ana?', 'Ana', '20/12/2026'],
+      ['quando vence o cartão da Bia?', 'Bia', undefined],
+      ['quando vence o cartão do Léo Extra?', 'Léo Extra', undefined],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('QN-cartao-vencimento-consulta-' + i, { message, response }, { label, due },
+        !response.actions.length && response.reply.toLowerCase().includes(label.toLowerCase()) && !/Nubank/.test(response.reply)
+        && (due ? response.mode === 'answer' && response.reply.includes(due) : /não encontrei/i.test(response.reply))))
+    }
+  }
+
+  // QO — “3 de 99,90” com cartão é valor por parcela, com verificação do total.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 10 },
+    ] })
+    const send = (message: string) => orchestrate({ state, message, today, remoteEnabled: false })
+    const direct = await send('ontem comprei uma geladeira de 1.200 em 4 de 300 no cartão do Léo, vence dia 10')
+    const onlyParts = await send('comprei um ventilador em 3 de 99,90 no cartão do Léo, vence dia 28')
+    const invalid = await send('comprei uma TV de 900 em 3 de 200 no cartão do Léo')
+    const a = applyBatchPure(state, direct.response.actions, { now: { date: today, time: '12:00' } })
+    const b = applyBatchPure(a.state, onlyParts.response.actions, { now: { date: today, time: '12:01' } })
+    out.push(result('QO-compra-parcelas-confirmadas', { direct: direct.response, onlyParts: onlyParts.response, bills: b.state.installments }, '4 parcelas de R$ 300 e 3 de R$ 99,90 nos vencimentos informados',
+      direct.response.mode === 'propose_actions' && onlyParts.response.mode === 'propose_actions' && a.applied && b.applied
+      && a.state.installmentPlans[0]?.purchaseDate === '2026-11-24' && a.state.installmentPlans[0].firstDueDate === '2026-12-10'
+      && b.state.installmentPlans[0]?.firstDueDate === '2026-11-28' && b.state.installmentPlans[0].totalAmount === 299.70
+      && b.state.installments.filter(x => x.amount === 300).length === 4
+      && b.state.installments.filter(x => x.amount === 99.90).length === 3 && b.state.transactions.length === 0))
+    out.push(result('QO-compra-total-divergente', invalid.response, 'pede o total cobrado porque R$ 900 diverge de 3 x R$ 200',
+      invalid.response.mode === 'clarify' && invalid.response.clarification.field === 'reported-total'
+      && !invalid.response.actions.length && invalid.response.reply.includes(fmtBRL(600)) && invalid.response.reply.includes(fmtBRL(900))))
+  }
+
+  // QO — fala do inquilino separa promessa, atraso e dinheiro que entrou.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    state.recurring.push({ id: 'qo-bruno', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
+      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+    const before = JSON.stringify(state)
+    const send = (message: string, draft?: Awaited<ReturnType<typeof orchestrate>>['draft']) =>
+      orchestrate({ state, message, today, remoteEnabled: false, draft })
+    for (const [i, [message, date]] of ([
+      ['o inquilino falou que vai pagar dia 10', '10/12/2026'],
+      ['a inquilina disse que paga sexta-feira', '27/11/2026'],
+      ['o Bruno enrolou e falou que só paga sexta', '27/11/2026'],
+      ['o Bruno ficou de pagar o aluguel amanhã', '26/11/2026'],
+      ['o Bruno enrolou', undefined],
+    ] as const).entries()) {
+      const { response } = await send(message)
+      out.push(result('QO-inquilino-promessa-' + i, { message, response }, { date, state: 'pendente' },
+        response.mode === 'answer' && !response.actions.length && /pendente|aguardando/.test(response.reply)
+        && (date ? response.reply.includes(date) : !/\d{2}\/\d{2}/.test(response.reply))
+        && (!/bruno/i.test(message) || /Bruno/.test(response.reply)) && JSON.stringify(state) === before))
+    }
+
+    for (const [i, [message, day]] of ([
+      ['o aluguel do Bruno caiu 930 na segunda-feira', '2026-11-23'],
+      ['na terça caiu 930 de aluguel do Bruno', '2026-11-24'],
+    ] as const).entries()) {
+      const { response } = await send(message)
+      const a = response.actions[0]?.action
+      out.push(result('QO-inquilino-recebeu-na-semana-' + i, { message, response }, { day, amount: 930 },
+        response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'income'
+        && a.amount === 930 && a.date === day && a.category === 'aluguel' && normalizeName(a.origin) === 'bruno'))
+    }
+
+    const dated = await send('o aluguel do Bruno caiu na segunda')
+    const withValue = await send('931,25', dated.draft)
+    const missingDay = await send('o aluguel do Bruno caiu num dia de semana')
+    const withDay = await send('terça-feira', missingDay.draft)
+    const finished = await send('932,50', withDay.draft)
+    const first = withValue.response.actions[0]?.action
+    const second = finished.response.actions[0]?.action
+    out.push(result('QO-inquilino-dia-e-valor-a-confirmar', { dated: dated.response, withValue: withValue.response,
+      missingDay: missingDay.response, withDay: withDay.response, finished: finished.response }, 'pede o valor que entrou e, quando falta, o dia exato',
+      dated.response.mode === 'clarify' && dated.response.clarification.field === 'amount'
+      && missingDay.response.mode === 'clarify' && missingDay.response.clarification.field === 'date'
+      && withDay.response.mode === 'clarify' && withDay.response.clarification.field === 'amount'
+      && !dated.response.actions.length && !missingDay.response.actions.length && !withDay.response.actions.length
+      && first?.kind === 'income' && first.amount === 931.25 && first.date === '2026-11-23' && normalizeName(first.origin) === 'bruno'
+      && second?.kind === 'income' && second.amount === 932.50 && second.date === '2026-11-24' && normalizeName(second.origin) === 'bruno'))
+    const unknown = await send('o Rafael enrolou')
+    out.push(result('QO-inquilino-sem-vinculo-nao-inventa-imovel', unknown.response, 'nenhuma ação nem associação ao aluguel do Bruno',
+      !unknown.response.actions.length && !/Casa 3|Bruno/.test(unknown.response.reply)))
+  }
+
+  // QO — com promessa e pagamento no mesmo relato, prevalece o dia em que entrou.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    state.recurring.push({ id: 'qo-bruno-misto', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
+      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+    for (const [i, [message, origin, amount]] of ([
+      ['o Bruno enrolou, mas caiu na terça 930', 'Bruno', 930],
+      ['o Bruno ficou de pagar o aluguel sexta mas só caiu na terça 931', 'Bruno', 931],
+      ['o inquilino da Casa 2 enrolou mas pagou 950 na terça', 'Casa 2', 950],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QO-inquilino-recebeu-apos-atraso-' + i, { message, response }, { origin, amount, date: '2026-11-24' },
+        response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'income'
+        && a.category === 'aluguel' && normalizeName(a.origin) === normalizeName(origin) && a.amount === amount && a.date === '2026-11-24'))
+    }
+    const { response } = await orchestrate({ state, message: 'o inquilino falou que vai pagar 930 no dia 10', today, remoteEnabled: false })
+    out.push(result('QO-inquilino-promessa-com-valor', response, '930 prometidos para 10/12 continuam fora do saldo',
+      response.mode === 'answer' && !response.actions.length && response.reply.includes('10/12/2026')
+      && response.reply.includes(fmtBRL(930)) && /pendente/.test(response.reply)))
+  }
+
+  // QO — ditado curto do mercado leva compra, cartão, parcelas e vencimento juntos.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 5 },
+    ] })
+    for (const [i, [message, total, store]] of ([
+      ['mercado central 120 no cartão do Léo em 3 vezes vencimento dia 10', 120, 'mercado central'],
+      ['mercado central deu 120 em 3x no cartão do Léo, vence dia 10', 120, 'mercado central'],
+      ['gastei 120,90 no Supermercado São João, cartão do Léo, 3 vezes, vencimento dia 10', 120.90, 'supermercado sao joao'],
+      ['passei 300 no cartão do Léo em três vezes com vencimento todo dia 10', 300, undefined],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QO-mercado-ditado-cartao-vencimento-' + i, { message, response }, { total, store, due: '2026-12-10' },
+        response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'card-purchase'
+        && a.total === total && a.installments === 3 && (a.date || today) === today && a.firstDueDate === '2026-12-10'
+        && a.cardName === 'Cartão do Léo' && (store === undefined || normalizeName(a.description) === store)))
+    }
+  }
+
   return out
 }
 

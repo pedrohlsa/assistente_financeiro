@@ -1,12 +1,16 @@
-import { parseMoney } from '../utils/format'
+import type { AppState } from '../models/types'
+import { currentInvoice } from '../services/cards'
+import { brDate } from './dates'
+import { fmtBRL, parseMoney } from '../utils/format'
 import { normalizeNumberWords } from './numbers'
-import { normalizeName } from '../utils/text'
+import { normalizeName, sentenceCase } from '../utils/text'
 
 const NAME_END = '(?![\\p{L}\\p{M}\\d])'
 const escape = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const CARD_PREFIX = String.raw`(?<![\p{L}\p{M}])(?:no|na|pelo|pela)\s+`
 const INSTALLMENT = /(?<![\p{L}\d])(?:em\s+\d{1,3}\s*(?:vezes|parcelas)|\d{1,3}\s*x)(?![\p{L}\d])/iu
 const CREDIT = /(?<![\p{L}])(?:no|pelo)\s+(?:cart[ãa]o|cr[ée]dito)(?![\p{L}])/iu
+const NEXT_STATEMENT = /;|[!?]|\.\s+|\s+e\s+(?=(?:recebi|paguei|comprei|passei|gastei|torrei)\b)/i
 const CASH_PAYMENT = /(?<![\p{L}])(?:pix|d[ée]bito|dinheiro|fatura)(?![\p{L}])/iu
 
 /** Prefere o nome completo no mesmo ponto da frase, mesmo com cartões parecidos. */
@@ -24,13 +28,14 @@ export function spokenPurchaseCardName(text: string, names: string[]): string | 
 
 /** Verbos de gasto com crédito e parcelamento explícitos seguem o leitor de compras. */
 export function normalizeInstallmentSpend(text: string, names: string[]): string {
-  const first = text.split(/;|[!?]|\.\s+|\s+e\s+(?=(?:recebi|paguei|comprei|passei|gastei|torrei)\b)/i)[0]
+  const first = text.split(NEXT_STATEMENT)[0]
   if (text.trim().endsWith('?') || CASH_PAYMENT.test(first) || !INSTALLMENT.test(first)
     || !(CREDIT.test(first) || spokenPurchaseCardName(first, names))) return text
   return text.replace(/^(\s*(?:(?:eu|j[áa]|hoje|hj|ontem|anteontem)\s+)*)(?:gastei|torrei)\b(?=\s)/i, '$1passei')
 }
 
-const MARKET = /(?<![\p{L}])(?:no|na)\s+((?:supermercado|minimercado|hipermercado|mercado|atacad[ãa]o|feira|mercearia|sacol[ãa]o)(?![\p{L}])[\p{L}\p{M}'’ -]*?)(?=\s+(?:com\s+vencimento|n[oa]|pel[oa]|d[ao]\s+compra|em|hoje|hj|ontem|anteontem|dia|por|via|foi|deu|ficou|gastei|paguei|comprei|passei|deixei)(?![\p{L}\p{M}])|\s+[rR]\$|\s*\d|[.,;!?]|$)/iu
+const MARKET_WORD = String.raw`(?:supermercado|minimercado|hipermercado|mercado|atacad[ãa]o|feira|mercearia|sacol[ãa]o)`
+const MARKET = new RegExp(String.raw`(?<![\p{L}])(?:no|na)\s+(${MARKET_WORD}(?![\p{L}])[\p{L}\p{M}'’ -]*?)(?=\s+(?:com\s+vencimento|n[oa]|pel[oa]|d[ao]\s+compra|em|hoje|hj|ontem|anteontem|dia|por|via|foi|deu|ficou|gastei|paguei|comprei|passei|deixei)(?![\p{L}\p{M}])|\s+[rR]\$|\s*\d|[.,;!?]|$)`, 'iu')
 
 export function spokenMarketName(text: string): string | undefined {
   return text.match(MARKET)?.[1].trim()
@@ -71,4 +76,45 @@ export function normalizeGrocerySpend(text: string): string {
   if (!market) return text
   const placeFirst = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)(n[oa]\s+${escape(market)})\s+((?:${SPOKEN_DAY}\s+)?)(?:gastei|paguei|deixei)\s+(${AMOUNT})(?=\s|[.!]|$)(.*)$`, 'iu').exec(said)
   return placeFirst ? `${placeFirst[1]}${placeFirst[3]}gastei ${placeFirst[4]} ${placeFirst[2]}${placeFirst[5]}` : text
+}
+
+const MARKET_LEAD = new RegExp(String.raw`^(?:${SPOKEN_DAY}\s+)?${MARKET_WORD}(?![\p{L}])`, 'iu')
+const SPOKEN_MARKET_TOTAL = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)(${MARKET_WORD}(?![\p{L}])[\p{L}\p{M}'’ -]*?)\s+(?:(?:deu|ficou|foi)\s+)?(${AMOUNT})(?=\s|[,;.!]|$)(.*)$`, 'iu')
+
+/** O ditado curto só vira compra quando o meio de crédito e as parcelas estão na frase. */
+export function normalizeTelegraphicGroceryCard(text: string, names: string[]): string {
+  if (text.includes('?') || (!spokenMarketName(text) && !MARKET_LEAD.test(text))) return text
+  const said = normalizeNumberWords(text).text
+    .replace(/,\s*(?=cart[ãa]o\s+d[aoe]\s+)/iu, ' no ')
+    .replace(/,\s*(\d{1,3})\s+(vezes|parcelas)\b/i, ' em $1 $2')
+  const first = said.split(NEXT_STATEMENT)[0]
+  if (CASH_PAYMENT.test(first) || !INSTALLMENT.test(first) || !(CREDIT.test(first) || spokenPurchaseCardName(first, names))) return text
+  const match = said.match(SPOKEN_MARKET_TOTAL)
+  if (!match) return said
+  const [, day, market, amount, tail] = match
+  const preposition = /^feira(?:\s|$)/i.test(market) ? 'na' : 'no'
+  return `${day}passei ${amount} ${preposition} ${market}${tail}`
+}
+
+const SHORT_PARTS = /(\bem\s+)([2-9]|[1-9]\d|1[01]\d|120)\s+de\s+(?=(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais)?(?:\s+(?:n[oa]|pel[oa]|com\s+vencimento|vence|o\s+vencimento)\s|[.,;!]|$))/i
+
+export function normalizeShortInstallments(text: string, names: string[]): string {
+  if (text.includes('?') || !/^(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*(?:comprei|passei|parcelei|paguei|gastei)\s/i.test(text)) return text
+  return CREDIT.test(text) || spokenPurchaseCardName(text, names) ? text.replace(SHORT_PARTS, '$1$2x de ') : text
+}
+
+export function answerNamedCardDue(state: AppState, text: string, today: string): string | undefined {
+  const match = text.trim().match(/^(?:quando|que\s+dia|qual\s+dia)\s+vence\s+(?:(?:a\s+)?fatura\s+d[oa]\s+)?(?:o\s+)?(cart[ãa]o\s+.+?)[?!.]*$/iu)
+  if (!match) return undefined
+  const label = match[1]
+  const cards = state.cards.filter(card => !card.archived)
+  const full = normalizeName(label)
+  const short = full.replace(/^cartao\s+(?:d[aoe]\s+)?/, '')
+  const card = cards.find(candidate => normalizeName(candidate.name) === full)
+    || cards.find(candidate => normalizeName(candidate.name) === short)
+  if (!card) return `Não encontrei um cartão cadastrado com o nome “${sentenceCase(label)}”.`
+  const invoice = currentInvoice(state, card, today)
+  const date = brDate(invoice.dueDate)
+  if (invoice.dueDate < today) return `A fatura do ${card.name} venceu em ${date}. Em aberto: ${fmtBRL(invoice.pending)}.`
+  return `A fatura do ${card.name} vence em ${date}. ${invoice.status === 'aberta' ? 'Total até agora' : 'Total da fatura'}: ${fmtBRL(invoice.total)}.`
 }

@@ -39,8 +39,8 @@ import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/cloc
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
-import { normalizeGrocerySpend, normalizeInstallmentSpend, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
-import { readAutonomoRentStatement } from './autonomoRent'
+import { answerNamedCardDue, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicGroceryCard, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
+import { answerAutonomoRent, answerTenantPromise, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readRefundableRentDeposit } from './autonomoRent'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
@@ -3589,6 +3589,34 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
   if (semTotalDito !== input.message) input = { ...input, message: semTotalDito }
   const caps = buildCapabilities(input.state)
   if (caps.profile === 'autonomo' && !input.draft && !input.pendingClarification) {
+    const read = (state: AppState) => answerAutonomoRent(state, input.message, today) || answerNamedCardDue(state, input.message, today)
+    const answer = read(input.state)
+    if (answer) return withPendingAnswer(input, { draft: null, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: answer },
+    }, today, read)
+    const actualReceipt = normalizeReceiptAfterDelay(input.state, input.message, today)
+    if (actualReceipt) return orchestrate({ ...input, message: actualReceipt })
+    const promise = answerTenantPromise(input.state, input.message, today)
+    if (promise) return { draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: promise } }
+    const receipt = incompleteRentArrival(input.message, today)
+    if (receipt) {
+      const draft = newDraft(receipt, input.message, caps)
+      const [field] = draft.missingFields
+      return { draft, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: [], unresolved: [],
+          reply: field.question, clarification: { field: field.field, question: field.question, options: field.options } } }
+    }
+    const deposit = readRefundableRentDeposit(input.message)
+    if (deposit) {
+      const note = `Você informou ${fmtBRL(deposit.amount)} de caução reembolsável. Esse valor fica fora da receita de aluguel.`
+      if (deposit.rent) {
+        const output = await orchestrate({ ...input, message: deposit.rent })
+        return { ...output, response: { ...output.response, reply: note + '\n\n' + output.response.reply } }
+      }
+      return { draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: note } }
+    }
     const rent = readAutonomoRentStatement(input.message, today)
     if (rent?.kind === 'receipt') {
       const output = await orchestrate({ ...input, message: rent.message })
@@ -3724,6 +3752,10 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     return { draft: null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
         reply: 'Quando o pagamento do aluguel do veículo acontecer, diga o valor pago e o dia para preparar o lançamento.' } }
+  }
+  if (caps.profile === 'autonomo') {
+    const purchase = normalizeShortInstallments(normalizeTelegraphicGroceryCard(input.message, caps.cardNames), caps.cardNames)
+    if (purchase !== input.message) input = { ...input, message: purchase }
   }
   if (!input.draft && (!input.pendingClarification || input.pendingClarification.field === 'reported-total')) {
     const payout = readPlatformPayout(input.message)
