@@ -39,6 +39,7 @@ import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/cloc
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
+import { normalizeInstallmentSpend, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
@@ -624,6 +625,12 @@ function runLocal(
       // usuário gastou o dinheiro de verdade), ele vira despesa da categoria
       // correspondente. `work` e `odometer` não têm equivalente e são recusados.
       action = actionForProfile(action, caps, clause.text)
+      if (caps.profile === 'autonomo' && action.kind === 'card-purchase') {
+        const cardName = spokenPurchaseCardName(clause.text, caps.cardNames)
+        const market = spokenMarketName(clause.text)
+        action = { ...action, ...(cardName ? { cardName } : {}),
+          ...(market && !action.description ? { description: sentenceCase(market), category: 'alimentacao' } : {}) }
+      }
 
       // O vocabulário do usuário entra ANTES da validação: a categoria que ele
       // mesmo usa precisa passar pelas mesmas regras de qualquer outra.
@@ -3729,6 +3736,10 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
             dateWindow: window, pendingPaymentText: reconciled.text } } }
     }
     if (reconciled && 'text' in reconciled && reconciled.text) input = { ...input, message: reconciled.text }
+  }
+  if (caps.profile === 'autonomo') {
+    const purchase = normalizeInstallmentSpend(input.message, caps.cardNames)
+    if (purchase !== input.message) input = { ...input, message: purchase }
   }
   const command = input.message
   const due = await purchaseWithFirstDue(input, caps, today)

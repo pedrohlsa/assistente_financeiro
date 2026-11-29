@@ -15134,6 +15134,76 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       !question.response.actions.length && !Array.from<AssistantCandidateAction>(bill.response.actions).some(c => c.action.kind === 'card-purchase')))
   }
 
+  // QB — o cartão reconhecido é o cartão citado, mesmo com nomes parecidos.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Léo', limit: 3000, closingDay: 3, dueDay: 9 },
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 4, dueDay: 14 },
+      { name: 'Cartão do Léo Adicional', limit: 2000, closingDay: 11, dueDay: 19 },
+    ] })
+    for (const [i, [message, index, total]] of ([
+      ['comprei uma geladeira de 1.200 em 4x no cartão do Léo', 1, 1200],
+      ['comprei uma cadeira de 300 em 3x no cartão do Léo Adicional', 2, 300],
+      ['comprei uma mochila de 150 em 3x no Léo', 0, 150],
+      ['passei 299,70 no cartão do Léo em 3x com vencimento dia 10', 1, 299.70],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const [plan] = applied.state.installmentPlans
+      const action = response.actions[0]?.action
+      out.push(result('QB-cartao-cadastrado-' + i, { message, response, plan }, state.cards[index].name,
+        response.mode === 'propose_actions' && action?.kind === 'card-purchase' && action.cardName === state.cards[index].name
+        && applied.applied && plan?.cardId === state.cards[index].id && plan.totalAmount === total))
+    }
+  }
+
+  // QC — “gastei no cartão” com parcelas expressas é compra a crédito.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 5 },
+      { name: 'Nubank', limit: 2000, closingDay: 10, dueDay: 19 },
+    ] })
+    for (const [i, [message, total, parts, day, due]] of ([
+      ['gastei 120 no Mercado Central no cartão do Léo em 3x com vencimento dia 10', 120, 3, today, '2026-12-10'],
+      ['ontem gastei 89,99 no Atacadão em 2 vezes no cartão do Léo, vence dia 28', 89.99, 2, '2026-11-24', '2026-11-28'],
+      ['torrei 60 na feira em 2x no Nubank', 60, 2, today, undefined],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const a = response.actions[0]?.action
+      out.push(result('QC-gasto-no-credito-' + i, { message, response, bills: applied.state.installments }, { total, parts, day, due },
+        response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'card-purchase'
+        && a.total === total && a.installments === parts && a.firstDueDate === due && (a.date || today) === day
+        && applied.applied && applied.state.transactions.length === 0 && applied.state.installments.length === parts
+        && Math.round(applied.state.installments.reduce((sum, b) => sum + b.amount, 0) * 100) === Math.round(total * 100)))
+    }
+    const { response: cash } = await orchestrate({ state, message: 'gastei 120 no Mercado Central no débito ontem', today, remoteEnabled: false })
+    out.push(result('QC-debito-continua-no-caixa', cash, 'despesa de R$ 120 em 24/11',
+      cash.mode === 'propose_actions' && cash.actions[0]?.action.kind === 'expense'
+      && cash.actions[0].action.amount === 120 && cash.actions[0].action.date === '2026-11-24'))
+  }
+
+  // QD — o mercado nomeado continua identificável no plano parcelado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 10 },
+    ] })
+    for (const [i, [message, description, total]] of ([
+      ['comprei 120 no Mercado Central em 3x no cartão do Léo', 'mercado central', 120],
+      ['passei 80 no Supermercado São João no cartão do Léo em 2x', 'supermercado sao joao', 80],
+      ['ontem gastei 87,50 no Atacadão no cartão do Léo em 2x', 'atacadao', 87.50],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const [plan] = applied.state.installmentPlans
+      out.push(result('QD-mercado-no-plano-' + i, { message, response, plan }, { description, total },
+        applied.applied && normalizeName(plan?.description) === description && plan?.totalAmount === total && plan.categoryId === 'alimentacao'))
+    }
+  }
+
   return out
 }
 
