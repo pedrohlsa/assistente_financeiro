@@ -57,20 +57,25 @@ export function readAutonomoRentStatement(text: string, today: string): RentStat
   return { kind: 'receipt', message, note: outstanding > 0 ? `Ainda ficam ${fmtBRL(outstanding / 100)} pendentes desse aluguel.` : undefined }
 }
 
+const RENT_NAME = String.raw`[\p{L}][\p{L}\p{M}\d'’ -]{0,59}?`
 const NEXT_RENT = new RegExp(String.raw`^(?:quando\s+(?:cai|entra|vou receber|recebo)|quanto\s+(?:tempo\s+)?falta\s+(?:pro|para o)\s+aluguel\s+cair(?:\s+d[ao])?)\s+(?:(?:o\s+)?aluguel\s+d[ao]\s+)?(${PROPERTY})$`, 'u')
-const RENT_DEPOSITED = new RegExp(String.raw`^(?:o\s+)?aluguel\s+d[ao]\s+(${PROPERTY})\s+(?:ja\s+)?(?:caiu|entrou|pingou)(?:\s+(.*))?$`, 'u')
+const NEXT_NAMED_RENT = new RegExp(String.raw`^quando\s+(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:vai\s+pagar|paga)\s+(?:o\s+)?aluguel$`, 'u')
+const RENT_DEPOSITED = new RegExp(String.raw`^(?:o\s+)?aluguel\s+d[ao]\s+(${RENT_NAME})\s+(?:ja\s+)?(?:caiu|entrou|pingou)(?:\s+(.*))?$`, 'u')
 const TENANT_PAID = new RegExp(String.raw`^${SUBJECT}(?:ja\s+)?(?:(?:me\s+)?pagou|depositou)(?:\s+(?:o\s+)?aluguel)?(?:\s+(.*))?$`, 'u')
+const NAMED_TENANT_PAID = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:ja\s+)?(?:me\s+)?pagou\s+(?:o\s+)?aluguel(?:\s+(.*))?$`, 'u')
 
 /** Consulta só a origem identificada, usando a data do próprio turno. */
 export function answerAutonomoRent(state: AppState, text: string, today: string): string | undefined {
   const said = normalizeName(text).replace(/[?!.]+$/, '')
-  const next = said.match(NEXT_RENT)
-  const received = (text.trim().endsWith('?') || /\bja\b/.test(said)) && (said.match(RENT_DEPOSITED) || said.match(TENANT_PAID))
+  const next = said.match(NEXT_RENT) || said.match(NEXT_NAMED_RENT)
+  const received = (text.trim().endsWith('?') || /\bja\b/.test(said))
+    && (said.match(RENT_DEPOSITED) || said.match(TENANT_PAID) || said.match(NAMED_TENANT_PAID))
   const property = next?.[1] || (received ? received[1] : undefined)
   if (!property) return undefined
   const label = sentenceCase(property)
-  const planned = state.recurring.filter(item => item.kind === 'income' && item.category === 'aluguel'
-    && (normalizeName(item.origin) || normalizeName(item.name).replace(/^aluguel\s+d[ao]\s+/, '')) === property)
+  const rentals = state.recurring.filter(item => item.kind === 'income' && item.category === 'aluguel')
+  const planned = rentals.filter(item => normalizeName(item.origin) === property
+    || normalizeName(item.name).replace(/^aluguel\s+d[ao]\s+/, '') === property)
   if (next) {
     const active = planned.filter(item => item.active !== false)
     if (!active.length) return `Não tenho previsão cadastrada para ${label}.`
@@ -92,9 +97,15 @@ export function answerAutonomoRent(state: AppState, text: string, today: string)
     return undefined
   }
   const { from, to, label: periodLabel } = asked.period
+  // Um inquilino pode pagar mais de um imóvel. Sem vínculo no lançamento, a
+  // origem pelo nome dele só pertence a uma casa quando o cadastro é unívoco.
+  const planIds = new Set(planned.map(item => item.id))
+  const payers = new Set(planned.map(item => normalizeName(item.origin)).filter(origin => origin
+    && !rentals.some(item => !planIds.has(item.id) && normalizeName(item.origin) === origin)))
   const matches = state.transactions.filter(tx => tx.type === 'income' && tx.category === 'aluguel'
     && tx.date >= from && tx.date <= to && tx.date <= today
-    && (normalizeName(tx.origin) === property || (!tx.origin && planned.some(item => item.id === tx.recurringId))))
+    && (normalizeName(tx.origin) === property || planIds.has(tx.recurringId ?? '')
+      || (!tx.recurringId && payers.has(normalizeName(tx.origin)))))
   if (!matches.length) {
     const lead = when ? 'Não encontrei' : 'Ainda não. Não encontrei'
     return `${lead} recebimento de ${label} registrado ${periodLabel}.`

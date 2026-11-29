@@ -15591,6 +15591,44 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QC — o vínculo recorrente identifica imóvel e inquilino sem somar outra casa.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring = [
+      { id: 'qc-casa-3', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930, frequency: 'monthly',
+        dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true },
+      { id: 'qc-casa-4', name: 'Aluguel da Casa 4', origin: 'Bruno', amount: 700, frequency: 'monthly',
+        dueDay: 27, startDate: '2026-01-27', category: 'aluguel', kind: 'income', active: true },
+    ]
+    state.transactions = [
+      { id: 'qc-bruno-casa-3', type: 'income', amount: 913.33, category: 'aluguel', origin: 'Bruno', date: '2026-11-24', recurringId: 'qc-casa-3', occurrenceDate: '2026-11-20' },
+      { id: 'qc-bruno-sem-imovel', type: 'income', amount: 140.50, category: 'aluguel', origin: 'Bruno', date: '2026-11-24' },
+      { id: 'qc-pedro', type: 'income', amount: 500, category: 'aluguel', origin: 'Pedro', date: '2026-11-24' },
+    ]
+    for (const [i, [message, label, amount]] of ([
+      ['o aluguel da Casa 3 caiu ontem?', 'Casa 3', 913.33],
+      ['o aluguel da Casa 4 caiu ontem?', 'Casa 4', undefined],
+      ['o aluguel do Bruno caiu ontem?', 'Bruno', 1053.83],
+      ['o Bruno já pagou o aluguel?', 'Bruno', 1053.83],
+      ['o aluguel do Rafael caiu ontem?', 'Rafael', undefined],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QC-aluguel-imovel-e-inquilino-' + i, { message, response }, { label, amount },
+        response.mode === 'answer' && !response.actions.length && response.reply.includes(label)
+        && (amount ? /^Sim/.test(response.reply) && response.reply.includes(fmtBRL(amount)) : /Não encontrei/.test(response.reply))))
+    }
+    for (const [i, [message, label, due, amount]] of ([
+      ['quando cai o aluguel da Casa 3?', 'Casa 3', '20/12/2026', 930],
+      ['quando o Bruno vai pagar o aluguel?', 'Bruno', '27/11/2026', 700],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QC-aluguel-previsao-imovel-e-inquilino-' + i, { message, response }, { label, due, amount },
+        response.mode === 'answer' && !response.actions.length && response.reply.includes(label)
+        && /previsão/.test(response.reply) && response.reply.includes(due) && response.reply.includes(fmtBRL(amount))))
+    }
+  }
+
   return out
 }
 
