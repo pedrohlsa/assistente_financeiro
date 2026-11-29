@@ -588,6 +588,17 @@ function ondeCortar(s: AppState, t: string): string | undefined {
 }
 
 /**
+ * Dia sem rodar dito como aviso: "hj não rodei", "não ganhei nada hoje",
+ * "rodei 0 km", "a uber me bloqueou", "tô doente, não vou rodar". Não é
+ * pergunta nem lançamento. Recebe o texto sem acento e em minúsculas.
+ */
+export function ehDiaParado(t: string): boolean {
+  const zero = /\b(?:rodei|fiz|tirei|ganhei)\s+(?:0|zero)\s*(?:km|corridas?|viagens?|reais)?\b/.test(t)
+  if ((/\d/.test(t) && !zero) || /\?|\b(?:quant\w*|qual|quais|quando|como|posso|devo)\b/.test(t)) return false
+  return zero || /\bfolga\b|\bnao\s+(?:rodei|trabalhei|sai\s+(?:pra|para)\s+rodar|vou\s+(?:rodar|trabalhar|sair))\b|\bnao\s+(?:ganhei|fiz|tirei)\s+nada\b|\bzerei\b|\bfiquei\s+parad[oa]\b|\bdia\s+parad[oa]\b|\bcarro\s+(?:na\s+oficina|quebrado|quebrou|parado)\b|\b(?:me\s+)?bloque(?:ou|aram|ad[oa])\b|\bdoente\b/.test(t)
+}
+
+/**
  * "Se eu fizer mais 3 corridas de 25 eu bato?": a conta é com os números DA
  * FRASE contra a meta do dia. Caía em "esse tipo de cenário eu não sei
  * simular", e a pergunta mais comum do fim de turno ficava sem resposta.
@@ -2195,8 +2206,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   }
   // "Hj não rodei, folga", "carro na oficina, fiquei parado": aviso do dia, não
   // pergunta nem lançamento. Caía na lista de exemplos.
-  if (driverMode && !/\d|\?|\b(?:quant\w*|qual|quais|quando|como|posso|devo)\b/.test(t)
-    && /\bfolga\b|\bnao\s+(?:rodei|trabalhei|sai\s+(?:pra|para)\s+rodar)\b|\bfiquei\s+parad[oa]\b|\bdia\s+parad[oa]\b|\bcarro\s+(?:na\s+oficina|quebrado|quebrou|parado)\b/.test(t)) {
+  if (driverMode && ehDiaParado(t)) {
     const oficina = /\boficina|quebr|mecanic/.test(t)
     return { text: 'Anotado aqui na conversa: dia sem rodar não precisa de lançamento, então não registrei nada.'
       + (oficina ? ' Se o conserto teve custo, me diga quanto foi — por exemplo "paguei 300 na oficina" — que eu lanço como manutenção.' : '')

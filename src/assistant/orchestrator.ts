@@ -56,7 +56,7 @@ import type { AssistantDraft } from './drafts'
 import { applyCorrection, parseCorrection } from './corrections'
 import type { CorrectionPlan } from './corrections'
 import { findGoalByName, planAssistantActions } from './execute'
-import { askAssistant, listaDeLancamentos, normalizeQuestion, respostaDeCorridasAMais, respostaDeMetaCitada } from '../services/ai'
+import { askAssistant, ehDiaParado, listaDeLancamentos, normalizeQuestion, respostaDeCorridasAMais, respostaDeMetaCitada } from '../services/ai'
 import { contaDeclarada, perguntaDeFatura, perguntaNominal } from './cashQuestions'
 import { buildCapabilities } from './capabilities'
 import { describeAction, META_OUTRA, NEXT_RIDE_DISTANCE, SAQUE, partesDoDia, totalComDoisPontos } from '../services/nlp'
@@ -5654,6 +5654,10 @@ Confirmar?`,
       reply = respostaDeIntencaoDeReduzir(input.state, mensagem, today)
     } else if (localNotes && !notUnderstood.length) {
       reply = localNotes
+    } else if (caps.isDriver && ehDiaParado(normalizeName(mensagem))) {
+      // "Hoje não rodei", "não ganhei nada hoje": aviso de dia parado, não uma
+      // negação de algo que o app tivesse proposto.
+      reply = respostaLocal(input.state, mensagem, today, true)?.text || 'Dia sem rodar não precisa de lançamento, então não registrei nada.'
     } else if (SAQUE.test(mensagem) && !/\b(?:paguei|gastei|comprei|recebi|ganhei|faturei)\b/i.test(mensagem)) {
       // "Saquei 200 PRA TROCAR": o "trocar" parecia pedido de correção, e a
       // resposta dizia que não havia proposta para corrigir.

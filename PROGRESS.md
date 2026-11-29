@@ -7988,3 +7988,7 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - "Troquei a lâmpada do farol 25" e "troquei a lampada da seta por 12" registram a manutenção. Antes, caíam na ajuda. Só as lâmpadas do veículo contam (farol, seta, freio): "troquei a lâmpada da sala" nunca vira manutenção do carro.
 - "Paguei 15 de ducha" vai para Manutenção, como a lavagem. Antes, ia para Outros.
+
+### Dia parado dito como aviso (`BC`)
+
+- "Hoje não rodei", "não ganhei nada hoje", "rodei 0 km hoje", "a uber me bloqueou hoje" e "tô doente, não vou rodar essa semana" respondem, no motorista, que dia sem rodar não precisa de lançamento. Antes, as respostas eram "isso não aconteceu" (como se o app tivesse proposto algo) ou a ajuda. O reconhecimento mora em `ehDiaParado()` (`services/ai.ts`), usado pelo roteador antigo e pelo orquestrador. Fora do motorista, nada muda.

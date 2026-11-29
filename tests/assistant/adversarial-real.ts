@@ -15168,6 +15168,24 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BC — dia parado dito como aviso.
+  {
+    const today = '2026-11-25'
+    for (const [i, message] of ['hoje não rodei', 'não ganhei nada hoje', 'rodei 0 km hoje', 'a uber me bloqueou hoje', 'tô doente, não vou rodar essa semana'].entries()) {
+      // Diziam "isso não aconteceu" ou caíam na ajuda.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('BC-dia-parado-' + i, { message, reply: r.response.reply }, 'dia sem rodar, nada registrado',
+        r.response.actions.length === 0 && /dia sem rodar não precisa de lançamento/i.test(r.response.reply)))
+    }
+    {
+      // Fora do motorista, a negação continua com a resposta de antes.
+      const r = await orchestrate({ state: autonomoRico(today), message: 'não ganhei nada hoje', today, remoteEnabled: false })
+      out.push(result('BC-nao-motorista', { reply: r.response.reply }, 'sem resposta de motorista',
+        r.response.actions.length === 0 && !/rodar/.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 
