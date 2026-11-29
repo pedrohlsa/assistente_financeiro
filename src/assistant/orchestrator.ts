@@ -2902,7 +2902,7 @@ function proposeDatedActions(input: OrchestratorInput, actions: ParsedAction[], 
     }
     const action = validated.action
     if (action.kind === 'card-purchase' && dueText !== undefined) {
-      const firstDueDate = resolveCardPurchaseDue(dueText, action.date || today, today)
+      const firstDueDate = resolveCardPurchaseDue(dueText, action.date || today, today, caps.profile === 'autonomo')
       if (firstDueDate) return [candidate({ ...action, firstDueDate }, 'local')]
       dueDraft = newDraft({ partial: action, missing: ['firstDueDate'] }, input.message, caps)
       return []
@@ -3041,7 +3041,7 @@ async function purchaseWithFirstDue(input: OrchestratorInput, caps: AssistantCap
   const openDraft = pureDue ? activeDraft : result.draft
   if (openDraft?.partial.kind === 'card-purchase') {
     const datePending = openDraft.missingFields.some(f => f.field === 'date')
-    const firstDueDate = datePending ? undefined : resolveCardPurchaseDue(mention.answer, openDraft.partial.date || today, today)
+    const firstDueDate = datePending ? undefined : resolveCardPurchaseDue(mention.answer, openDraft.partial.date || today, today, caps.profile === 'autonomo')
     const fields = openDraft.missingFields.filter(f => f.field !== 'firstDueDate')
     const dueField = questionFor('card-purchase', 'firstDueDate', caps)
     const draft = { ...openDraft, partial: { ...openDraft.partial, firstDueDate },
@@ -3075,7 +3075,7 @@ async function purchaseWithFirstDue(input: OrchestratorInput, caps: AssistantCap
   const [target] = purchases
   const ambiguous = purchases.length + held > 1
   if (target?.action.kind === 'card-purchase' && !ambiguous) {
-    const firstDueDate = resolveCardPurchaseDue(mention.answer, target.action.date || today, today)
+    const firstDueDate = resolveCardPurchaseDue(mention.answer, target.action.date || today, today, caps.profile === 'autonomo')
     const updated = firstDueDate && validateAction({ ...target.action, firstDueDate }, caps, today)
     if (updated && !isValidationFailure(updated) && result.response.mode !== 'answer') {
       const actions = candidates.map(c => c.id === target.id ? { ...c, action: updated.action } : c)

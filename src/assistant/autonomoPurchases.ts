@@ -1,8 +1,9 @@
 import type { AppState } from '../models/types'
-import { currentInvoice } from '../services/cards'
+import { cardInvoice, currentInvoice } from '../services/cards'
 import { brDate } from './dates'
-import { fmtBRL, parseMoney } from '../utils/format'
+import { fmtBRL, monthKey, parseMoney } from '../utils/format'
 import { normalizeNumberWords } from './numbers'
+import { parseFutureMonth, parsePeriod } from './query/period'
 import { normalizeName, sentenceCase } from '../utils/text'
 
 const NAME_END = '(?![\\p{L}\\p{M}\\d])'
@@ -126,10 +127,25 @@ export function answerNamedCardDue(state: AppState, text: string, today: string)
   const cards = state.cards.filter(card => !card.archived)
   const full = normalizeName(label)
   const short = full.replace(/^cartao\s+(?:d[aoe]\s+)?/, '')
-  const card = cards.find(candidate => normalizeName(candidate.name) === full)
-    || cards.find(candidate => normalizeName(candidate.name) === short)
-  if (!card) return `Não encontrei um cartão cadastrado com o nome “${sentenceCase(label)}”.`
-  const invoice = currentInvoice(state, card, today)
+  const names = cards.map(card => ({ card, name: normalizeName(card.name) }))
+    .sort((a, b) => b.name.length - a.name.length)
+  let invoice = undefined
+  const exact = names.find(({ name }) => name === full) || names.find(({ name }) => name === short)
+  if (exact) invoice = currentInvoice(state, exact.card, today)
+  else {
+    for (const { card, name } of names) {
+      const qualified = [full, short].find(candidate => candidate.startsWith(name + ' '))
+      if (!qualified) continue
+      const when = qualified.slice(name.length + 1)
+      const month = parsePeriod(when, today)
+      if (month?.period.grain !== 'month' || normalizeName(month.span || month.matched) !== when) continue
+      const requested = parseFutureMonth(when, today) || month.period
+      invoice = cardInvoice(state, card, monthKey(requested.from), today)
+      break
+    }
+  }
+  if (!invoice) return `Não encontrei um cartão cadastrado com o nome “${sentenceCase(label)}”.`
+  const { card } = invoice
   const date = brDate(invoice.dueDate)
   if (invoice.dueDate < today) return `A fatura do ${card.name} venceu em ${date}. Em aberto: ${fmtBRL(invoice.pending)}.`
   return `A fatura do ${card.name} vence em ${date}. ${invoice.status === 'aberta' ? 'Total até agora' : 'Total da fatura'}: ${fmtBRL(invoice.total)}.`

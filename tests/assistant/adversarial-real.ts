@@ -15560,6 +15560,37 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QB — mês de fatura e dia da semana do primeiro vencimento têm calendários próprios.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 10 },
+      { name: 'Nubank', limit: 5000, closingDay: 12, dueDay: 20 },
+    ] })
+    for (const [i, [message, due]] of ([
+      ['quando vence o cartão do Léo em dezembro?', '10/12/2026'],
+      ['quando vence o cartão do Léo mês que vem?', '10/12/2026'],
+      ['que dia vence o cartão do Léo em janeiro?', '10/01/2027'],
+      ['quando vence o cartão do Léo em fevereiro de 2027?', '10/02/2027'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QB-cartao-consulta-mes-' + i, { message, response }, due,
+        response.mode === 'answer' && !response.actions.length && response.reply.includes('Cartão do Léo')
+        && response.reply.includes(due) && !/Nubank|Não encontrei/.test(response.reply)))
+    }
+    for (const [i, [message, date, due]] of ([
+      ['passei 120 no cartão do Léo em 3x na terça e vence na sexta', '2026-11-24', '2026-11-27'],
+      ['passei 120 no cartão do Léo em 3x ontem, com vencimento na segunda', '2026-11-24', '2026-11-30'],
+      ['comprei a TV de 300 em 3x no cartão do Léo na quinta passada, primeira parcela vence no sábado', '2026-11-19', '2026-11-21'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QB-cartao-primeira-parcela-na-semana-' + i, { message, response }, { date, due },
+        response.mode === 'propose_actions' && response.actions.length === 1
+        && a?.kind === 'card-purchase' && a.date === date && a.firstDueDate === due && a.installments === 3))
+    }
+  }
+
   return out
 }
 
