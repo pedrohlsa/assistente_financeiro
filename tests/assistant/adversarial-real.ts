@@ -15629,6 +15629,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QD — o valor de um aluguel que não caiu fica fora dos lançamentos.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    for (const [i, message] of [
+      'o aluguel de 930 do Bruno não caiu sexta',
+      'o aluguel da Casa 4 não entrou ontem',
+      'o pix de 930 do aluguel da casa 2 ainda não caiu na conta',
+      'o aluguel de R$ 1.930,50 do Bruno não caiu sexta',
+      'o pix de 1.930,50 do aluguel da Casa 2 não entrou sexta',
+    ].entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QD-aluguel-nao-depositado-' + i, { message, response }, 'resposta sobre pendência sem movimento',
+        response.mode === 'answer' && !response.actions.length && /aluguel.*pendente|pendente.*aluguel/i.test(response.reply)))
+    }
+    const spend = await orchestrate({ state, today, message: 'o aluguel de 930 do Bruno não caiu sexta e gastei 35 no mercado', remoteEnabled: false })
+    const rent = await orchestrate({ state, today, message: 'o pix de 930 do aluguel da casa 2 não entrou sexta, mas a casa 4 pagou 700 do aluguel hoje', remoteEnabled: false })
+    const x = spend.response.actions[0]?.action, y = rent.response.actions[0]?.action
+    out.push(result('QD-aluguel-negado-data-e-companheiro', { spend: spend.response, rent: rent.response }, 'sem os R$ 930; os dois registros efetivos mantêm os valores e as datas',
+      spend.response.actions.length === 1 && x?.kind === 'expense' && x.amount === 35 && (x.date || today) === today
+      && rent.response.actions.length === 1 && y?.kind === 'income' && y.amount === 700 && (y.date || today) === today
+      && y.category === 'aluguel' && normalizeName(y.origin) === 'casa 4'))
+  }
+
   return out
 }
 

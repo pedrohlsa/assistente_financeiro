@@ -57,6 +57,14 @@ export function readAutonomoRentStatement(text: string, today: string): RentStat
   return { kind: 'receipt', message, note: outstanding > 0 ? `Ainda ficam ${fmtBRL(outstanding / 100)} pendentes desse aluguel.` : undefined }
 }
 
+const RENT_STILL_UNPAID = /^(?:o\s+)?(?:aluguel|(?:pix|pagamento|dep[oó]sito|dinheiro)\s+(?:(?:\.(?=\d))|[^.?!;])*?\baluguel)(?![\p{L}])(?:(?:\.(?=\d))|[^.?!;])*?(?<![\p{L}])(?:n[ãa]o|nem)\s+(?:caiu|entrou|foi\s+creditado)(?![\p{L}])/iu
+
+export function answerUnreceivedRent(text: string): string | undefined {
+  if (!RENT_STILL_UNPAID.test(text)) return undefined
+  return text.includes('?') ? 'O histórico mostra só os aluguéis já registrados. Diga o imóvel e a data que você quer conferir.'
+    : 'O aluguel continua pendente pelo seu relato. Quando cair, me diga o valor e o dia em que entrou.'
+}
+
 const RENT_NAME = String.raw`[\p{L}][\p{L}\p{M}\d'’ -]{0,59}?`
 const NEXT_RENT = new RegExp(String.raw`^(?:quando\s+(?:cai|entra|vou receber|recebo)|quanto\s+(?:tempo\s+)?falta\s+(?:pro|para o)\s+aluguel\s+cair(?:\s+d[ao])?)\s+(?:(?:o\s+)?aluguel\s+d[ao]\s+)?(${PROPERTY})$`, 'u')
 const NEXT_NAMED_RENT = new RegExp(String.raw`^quando\s+(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:vai\s+pagar|paga)\s+(?:o\s+)?aluguel$`, 'u')
