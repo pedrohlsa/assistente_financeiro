@@ -476,7 +476,8 @@ function lerFonte(t: string, driver: boolean, metas: string[] = []): { valor: Fo
       [/\b(?:mais|menos)\s+(?:km|quilometros?)\b/, { source: 'work', field: 'km' }],
       [/\b(?:mais|menos)\s+horas\b/, { source: 'work', field: 'hours' }],
       [/\b(?:mais|menos)\s+(?:viagens?|corridas?)\b(?!\s+(?:d[ao]|n[ao])\s+(?:uber|99))/, { source: 'work', field: 'trips' }],
-      [/\blitros?\b|\bconsumo\b|\bkm\s*\/\s*l\b/, { source: 'fuel', field: 'liters' }],
+      // "Quanto meu carro faz POR LITRO" é consumo (km/L), não litros somados.
+      [/(?<!\bpor\s|\bfaz\s|\bfazendo\s|\brende\s)\blitros?\b|\bconsumo\b|\bkm\s*\/\s*l\b/, { source: 'fuel', field: 'liters' }],
       // "Média de horas por dia", "média de km por dia": a medida do trabalho.
       // Sobrava "horas" como pedaço não entendido.
       [/\bmedia\s+de\s+horas\b/, { source: 'work', field: 'hours' }],

@@ -6903,7 +6903,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       extra.actions.length === 2 && extra.actions.some(a => a.kind === 'card-payment' && a.referenceMonth === antiga && a.date === pagamento)
         && extra.actions.some(a => a.kind === 'expense' && a.amount === 50 && a.date === pagamento && !a.origin)
         && mais.actions.length === 3 && mais.actions.filter(a => a.kind === 'expense' && !a.origin).map(a => a.amount).join(',') === '50,20'
-        && juros.actions.length === 1 && juros.actions[0].kind === 'card-payment' && /R\$ 50,00.*O que aconteceu/.test(juros.reply)
+        && juros.actions.length === 1 && juros.actions[0].kind === 'card-payment' && /R\$\s50,00.*O que aconteceu/.test(juros.reply)
         && duvida.actions.length === 0 && /Qual foi o valor/.test(duvida.reply) && negacao.actions.length === 0))
     const diasDiferentes = await turnoHoje(st, `Paguei 80 da fatura do Inter de ${mesNumerico} em ${pagamento.split('-').reverse().join('/')} e 50 no mercado em ${addDays(hoje, -2).split('-').reverse().join('/')}`)
     out.push(result('FREF-datas-concorrentes-nao-datam-despesa-no-chute', diasDiferentes,
@@ -14829,6 +14829,52 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const a = (r.response.actions as any[])[0]?.action
       out.push(result('AM-caixinha-' + i, { message, response: r.response }, 'receita Gorjeta',
         a?.kind === 'income' && a.amount === 20 && a.description === 'Gorjeta'))
+    }
+  }
+
+
+  // AO — corrida perguntada, hodômetro no passado, tipo de combustível pareado,
+  // consumo por litro e a última troca.
+  {
+    const today = '2026-11-25'
+    for (const [i, message] of ['quanto fica uma corrida de 18 reais com 9 km?', 'quanto sobra de uma corrida de 18 com 9 km?', 'quanto eu lucro numa corrida de 25 com 12 km?'].entries()) {
+      // Virava registro de 9 km e 1 viagem (regra 33a).
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('AO-corrida-perguntada-' + i, { message, response: r.response }, 'análise, sem ação',
+        r.response.actions.length === 0 && /Análise da corrida/.test(r.response.reply)))
+    }
+    for (const [i, message] of ['coloquei 150 de gasolina, painel tava 45.800', 'abasteci 150, o painel estava em 45800'].entries()) {
+      // O hodômetro virava "R$ 45800,00 — o que aconteceu com ele?".
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      const a = (r.response.actions as any[])[0]?.action
+      out.push(result('AO-painel-passado-' + i, { message, response: r.response }, 'abastecimento com hodômetro 45800',
+        r.response.mode === 'propose_actions' && a?.kind === 'fuel' && a.amount === 150 && a.odometer === 45800))
+    }
+    for (const [i, [message, tipos]] of ([
+      ['abasteci 100 de álcool', ['Etanol']],
+      ['abasteci 100 de álcool e 50 de gasolina', ['Etanol', undefined]],
+      ['abasteci 50 de gasolina e 100 de etanol', [undefined, 'Etanol']],
+      ['abasteci 80 de gnv e 40 de gasolina', ['GNV', undefined]],
+    ] as const).entries()) {
+      // "Álcool" ficava sem tipo (`\b` antes de "á"), e na lista nenhum tipo era pareado.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      const fuels = (r.response.actions as any[]).map(x => x.action).filter(a => a.kind === 'fuel')
+      out.push(result('AO-tipo-de-combustivel-' + i, { message, response: r.response }, JSON.stringify(tipos),
+        fuels.length === tipos.length && fuels.every((f, k) => f.fuelType === tipos[k])))
+    }
+    const hoje = todayISO()
+    for (const [i, message] of ['quanto meu carro faz por litro?', 'quanto o carro tá rendendo por litro?'].entries()) {
+      // Respondia a soma de litros do mês.
+      const r = await turnoHoje(motoristaRico(hoje), message)
+      out.push(result('AO-consumo-' + i, { message, reply: r.reply }, 'km/L', /km\/L/.test(r.reply) && !/ L \(dado real\)/.test(r.reply)))
+    }
+    for (const [i, message] of ['quando foi a última troca de óleo?', 'quando troquei o óleo?', 'quando foi a última manutenção?'].entries()) {
+      // Respondia só a próxima troca, ou caía na ajuda.
+      const s = motoristaRico(hoje)
+      const oleo = [...s.maintenance].sort((a, b) => b.date.localeCompare(a.date))[0]
+      const r = await turnoHoje(s, message)
+      out.push(result('AO-ultima-troca-' + i, { message, reply: r.reply }, 'data da última troca',
+        /^A última (?:troca|manutenção)/.test(r.reply) && r.reply.includes(fromISO(oleo.date).toLocaleDateString('pt-BR'))))
     }
   }
 

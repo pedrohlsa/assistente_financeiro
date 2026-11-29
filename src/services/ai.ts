@@ -1993,7 +1993,8 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   // "quando preciso trocar meu óleo"
   // "Falta muito pra TROCA de óleo?" é o mesmo pedido com o substantivo.
   if (driverMode && !/\btenho\s+(?:dinheiro|grana|saldo|bala)\b|\b(?:d[aá]|daria)\s+(?:pra|para)\s+(?:pagar|bancar|trocar)\b|\bconsigo\s+(?:pagar|bancar)\b/.test(t)
-    && (/trocar.*(óleo|oleo|pneu|pastilha|filtro)/.test(t) || /quando.*troca/.test(t) || perguntaDeManutencao(t))) {
+    && (/trocar.*(óleo|oleo|pneu|pastilha|filtro)/.test(t) || /quando.*troca/.test(t) || perguntaDeManutencao(t)
+      || /\bultim[ao]s?\s+(?:troca|manuten)|\bquando\s+(?:foi\s+(?:que\s+)?)?(?:eu\s+)?troquei\b|\bquando\s+(?:eu\s+)?fiz\s+a\s+(?:ultima\s+)?(?:troca|revisao|manutencao)\b/.test(t))) {
     if (!s.maintenance.length) return { text: 'Você ainda não registrou manutenções. Diga por exemplo: "troquei o óleo por 280 com 84 mil km".' }
     const odo = s.vehicle?.odometer || 0
     // Sem o intervalo (`lifeKm`), NÃO existe "próxima troca": a conta virava
@@ -2020,6 +2021,20 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
       return { text: `Não tenho ${pedida[1]} cadastrado em Manutenção, então não sei quando é a próxima troca. `
         + `Quando trocar, diga por exemplo "troquei ${pedida[1] === 'pneu' ? 'os pneus' : `o ${pedida[1]}`} por 800 com ${fmtNum(odo || 100000, 0)} km" que eu passo a acompanhar.\n\n`
         + `O que está cadastrado (hodômetro em ${fmtNum(odo, 0)} km):\n\n${lines.join('\n')}` }
+    }
+    // "Quando foi a ÚLTIMA troca de óleo?", "quando troquei o óleo?": a
+    // pergunta é do passado. Respondia só a próxima troca, sem a data.
+    if (/\bultim[ao]s?\s+(?:troca|manuten)|\bquando\s+(?:foi\s+(?:que\s+)?)?(?:eu\s+)?troquei\b|\bquando\s+(?:eu\s+)?fiz\s+a\s+(?:ultima\s+)?(?:troca|revisao|manutencao)\b/.test(t)) {
+      const alvo = pedida ? s.maintenance.filter(mi => normalizeName(mi.name).includes(normalizeName(pedida[1]).slice(0, 4))) : s.maintenance
+      const ultima = [...alvo].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0]
+      if (ultima) {
+        const dias = Math.round((fromISO(todayISO()).getTime() - fromISO(ultima.date).getTime()) / 86400000)
+        const quando = `${fromISO(ultima.date).toLocaleDateString('pt-BR')}${dias > 1 ? `, há ${dias} dias` : dias === 1 ? ', ontem' : dias === 0 ? ', hoje' : ''}`
+        const proxima = ultima.lifeKm > 0
+          ? ` A próxima é aos ${fmtNum(ultima.kmInstalled + ultima.lifeKm, 0)} km${odo ? ` (${ultima.kmInstalled + ultima.lifeKm - odo > 0 ? `faltam ${fmtNum(ultima.kmInstalled + ultima.lifeKm - odo, 0)} km` : 'já vencida'})` : ''}.`
+          : ''
+        return { text: `${pedida ? `A última troca de ${pedida[1] === 'pneu' ? 'pneus' : pedida[1]} registrada foi em` : `A última manutenção registrada (${ultima.name.toLowerCase()}) foi em`} ${quando}, aos ${fmtNum(ultima.kmInstalled, 0)} km${ultima.cost > 0 ? `, por ${fmtBRL(ultima.cost)}` : ''} (dado real).${proxima}` }
+      }
     }
     return { text: `Com o hodômetro em ${fmtNum(odo, 0)} km:\n\n${lines.join('\n')}` }
   }
@@ -2164,7 +2179,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
 
   // consumo
   // "Meu carro tá BEBENDO muito?" é a pergunta do consumo dita como se fala.
-  if (driverMode && /consumo|km\/l|quantos km por litro|\bbeb(?:endo|e|eu)\s+(?:muito|demais|bastante)|\bfazendo\s+quantos\s+km\b|\bquantos\s+km\s+(?:ele|o\s+carro|a\s+moto)\s+faz\b/.test(t)) {
+  if (driverMode && /consumo|km\/l|quantos km por litro|\b(?:faz|fazendo|rende|rendendo)\s+(?:quantos\s+km\s+)?(?:por|o)\s+litro\b|\bbeb(?:endo|e|eu)\s+(?:muito|demais|bastante)|\bfazendo\s+quantos\s+km\b|\bquantos\s+km\s+(?:ele|o\s+carro|a\s+moto)\s+faz\b/.test(t)) {
     const eff = fuelEfficiency(s)
     if (!eff) return { text: 'Registre pelo menos 2 abastecimentos com o KM do hodômetro para eu calcular seu consumo real.' }
     return { text: `Seu carro está fazendo ${fmtNum(eff)} km/L, calculado com base nos seus abastecimentos (dado real).` }

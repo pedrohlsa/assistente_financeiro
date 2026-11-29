@@ -873,7 +873,9 @@ export const MULTA_CHEGOU = /(?<![\wÀ-ÿ])(?:chegou|chegaram|veio|vieram|recebi
 
 export const CORRIDA_CANCELADA = /(?<![\wÀ-ÿ])(?:cancel(?:aram|ou|ei|amos)\b[^.;!?]*\bcorridas?\b|corridas?\b[^.;!?]*\bcancelad[ao]s?\b)/i
 
-export const RIDE_EVALUATION_REQUEST = /\b(?:vale(?:\s+a\s+pena)?|compensa|aceito|pego|(?:devo|posso|vale)\s+(?:aceitar|pegar)|(?:d[áa]|serve)\s+(?:pra|para)\s+(?:aceitar|pegar))\b/i
+// "QUANTO SOBRA de uma corrida de 18 com 9 km?" também pede a análise: sem
+// isto, a pergunta virava registro de 9 km e 1 viagem (regra 33a).
+export const RIDE_EVALUATION_REQUEST = /\b(?:vale(?:\s+a\s+pena)?|compensa|aceito|pego|(?:devo|posso|vale)\s+(?:aceitar|pegar)|(?:d[áa]|serve)\s+(?:pra|para)\s+(?:aceitar|pegar)|quanto\s+(?:fica|sobra|rende|lucro|d[áa]|eu\s+(?:lucro|ganho|tiro))\s+(?:(?:de|d[ae]|em|n[ao]|numa?|com)\s+)?(?:uma\s+|essa\s+|esta\s+)?corrida)\b/i
 export const RIDE_COMPARISON_REQUEST = /\b(?:compara|compare|comparar|comparando|qual\s+(?:dessas?\s+)?(?:corrida|oferta)s?\s+(?:paga|rende)\s+mais)\b/i
 export const RIDE_CONDITIONAL = /^(?:eu\s+)?(?:tiraria|ganharia|receberia|renderia|pagaria)\b[^.;!?]*\bcorrida\b/i
 export const NEXT_RIDE_DISTANCE = /^\s*(?:a\s+)?outra(?=\s+(?:de|por)\s+[^.;!?]*\d\s*(?:kms?|quil[oô]metros?)\b)/i
@@ -1725,7 +1727,7 @@ function parseClause(input: string): ParsedAction[] {
     // com 2 problemas" não é quilometragem.
     // "O PAINEL marca 45320", "odômetro mostrando 45.320": o mostrador é o
     // hodômetro, e o número virava R$ 45.320,00 sem ação.
-    String.raw`(?:(?:carro|ve[ií]culo|moto)\s+(?:t[aá]|est[aá])\s+(?:com|marcando|em|rodado)|(?:painel|od[oô]metro|marcador)(?:\s+(?:(?:t[aá]|est[aá])\s+)?(?:com|marca(?:ndo)?|mostra(?:ndo)?|em|no))?\s*:?)\s*(?:${NUM}\s*(?:mil\s*(?:km|quil[oô]metros?)?|km|quil[oô]metros?)|(\d{1,3}(?:\.\d{3})+|\d{4,}))(?![\wÀ-ÿ\d]|[.,]\d)`,
+    String.raw`(?:(?:carro|ve[ií]culo|moto)\s+(?:t[aá]|est[aá])\s+(?:com|marcando|em|rodado)|(?:painel|od[oô]metro|marcador)(?:\s+(?:(?:t[aá]|est[aá]|tava|estava)\s+)?(?:com|marca(?:ndo|va)?|mostra(?:ndo|va)?|em|no))?(?:\s+(?:tava|estava))?\s*:?)\s*(?:${NUM}\s*(?:mil\s*(?:km|quil[oô]metros?)?|km|quil[oô]metros?)|(\d{1,3}(?:\.\d{3})+|\d{4,}))(?![\wÀ-ÿ\d]|[.,]\d)`,
     'i',
   ))
   if (odoM) {
@@ -2268,10 +2270,28 @@ function parseClause(input: string): ParsedAction[] {
 
   // "Abasteci 100 de ETANOL": o tipo dito acompanha o abastecimento. Gasolina é
   // o padrão e não é anotada; dois tipos na frase não se pareiam aqui.
-  const tiposDitos = [...new Set([...text.matchAll(/\b(gasolina|etanol|[áa]lcool|diesel|gnv)\b/gi)].map(m => m[1].toLowerCase().replace(/^[áa]lcool$/, 'etanol')))]
-  if (tiposDitos.length === 1 && tiposDitos[0] !== 'gasolina') {
-    const tipo = tiposDitos[0] === 'gnv' ? 'GNV' : tiposDitos[0].charAt(0).toUpperCase() + tiposDitos[0].slice(1)
-    for (const a of actions) if (a.kind === 'fuel' && !(a as any).fuelType) (a as any).fuelType = tipo
+  // `\b` não casa antes de "á" (regra 67): "100 de álcool" ficava sem tipo.
+  const TIPO = /(?<![\wÀ-ÿ])(gasolina|etanol|[áa]lcool|diesel|gnv)(?![\wÀ-ÿ])/gi
+  const nomeDoTipo = (raw: string) => {
+    const t = raw.toLowerCase().replace(/^[áa]lcool$/, 'etanol')
+    return t === 'gnv' ? 'GNV' : t.charAt(0).toUpperCase() + t.slice(1)
+  }
+  const tiposDitos = [...new Set([...text.matchAll(TIPO)].map(m => nomeDoTipo(m[1])))]
+  if (tiposDitos.length === 1 && tiposDitos[0] !== 'Gasolina') {
+    for (const a of actions) if (a.kind === 'fuel' && !(a as any).fuelType) (a as any).fuelType = tiposDitos[0]
+  } else if (tiposDitos.length > 1) {
+    // "100 de ÁLCOOL e 50 de GASOLINA": cada tipo fica com o valor que o
+    // antecede, até o próximo número. Sem par claro, nada é anotado.
+    const numeros = [...text.matchAll(/\d+(?:[.,]\d+)*/g)]
+    for (const a of actions) {
+      if (a.kind !== 'fuel' || (a as any).fuelType || !a.amount) continue
+      const idx = numeros.findIndex(n => parseNum(n[0]) === a.amount)
+      if (idx < 0 || numeros.filter(n => parseNum(n[0]) === a.amount).length > 1) continue
+      const fim = numeros[idx + 1]?.index ?? text.length
+      const trecho = text.slice(numeros[idx].index, fim)
+      const tipos = [...trecho.matchAll(TIPO)].map(m => nomeDoTipo(m[1]))
+      if (tipos.length === 1 && tipos[0] !== 'Gasolina') (a as any).fuelType = tipos[0]
+    }
   }
 
   // dedupe: receita detectada dentro de frase de meta

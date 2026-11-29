@@ -7913,3 +7913,11 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - "15 de água e salgado", "comprei uma água 4" e "garrafa de água" vão para Alimentação. "Paguei 80 de água" e "luz e água" continuam em Casa.
 - Numa lista com vários valores, o último pode pagar dois itens: "60 de gnv e 15 de café e pão" descreve "Café e pão". Antes, o "e pão" sumia.
 - "O passageiro me deu 20 de caixinha" registra a receita com a descrição Gorjeta.
+
+### Veículo: corrida perguntada, hodômetro, combustível, consumo e última troca (`AO`)
+
+- "Quanto fica uma corrida de 18 reais com 9 km?", "quanto sobra de uma corrida…" e "quanto eu lucro numa corrida…" vão para a análise da corrida. Antes, a pergunta virava registro de 9 km e 1 viagem (regra 33a).
+- "Painel tava 45.800" e "o painel estava em 45800" são lidos como hodômetro do abastecimento. Antes, o número virava "R$ 45800,00 — o que aconteceu com ele?". Essa pergunta agora formata o valor com `fmtBRL`.
+- "Abasteci 100 de álcool" anota Etanol. O `\b` antes do "á" nunca casava (regra 67). Em "100 de álcool e 50 de gasolina", cada tipo fica com o seu valor.
+- "Quanto meu carro faz por litro?" e "quanto tá rendendo por litro?" respondem o consumo em km/L. Antes, a resposta era a soma de litros do mês.
+- "Quando foi a última troca de óleo?", "quando troquei o óleo?" e "quando foi a última manutenção?" dizem a data, o km e o valor da última troca, e a próxima quando há intervalo. Antes, só a próxima troca, ou a ajuda.

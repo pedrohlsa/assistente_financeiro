@@ -2629,7 +2629,7 @@ export function analyzeMessage(
     if (clauses[i + 1] && (clauses[i + 1].intent === 'correction' || CORRECTION_START.test(clauses[i + 1].text))) continue
     const missing = unaccountedMoney(c, today)
     if (!missing.length) continue
-    const values = missing.map(v => `R$ ${v.toFixed(2).replace('.', ',')}`).join(', ')
+    const values = missing.map(v => fmtBRL(v)).join(', ')
     c.ambiguity = { question: `Você mencionou ${values} nesta parte, mas não consegui ligar esse valor a uma ação. O que aconteceu com ele?`, options: [] }
     c.handled = true
   }

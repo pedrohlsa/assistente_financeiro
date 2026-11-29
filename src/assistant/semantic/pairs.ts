@@ -38,6 +38,7 @@ interface Entidade {
   category?: string
   description?: string
   combustivel?: boolean
+  fuelType?: string
 }
 
 type Item =
@@ -99,7 +100,9 @@ function tokeniza(message: string): Item[] | null {
       continue
     }
     if (COMBUSTIVEL.test(t)) {
-      itens.push({ k: 'ent', ent: { tipo: 'expense', category: 'combustivel', combustivel: true } })
+      // O tipo dito acompanha o valor: "100 de ÁLCOOL e 50 de gasolina".
+      const tipoDito = /^(?:[áa]lcool|etanol)$/i.test(t) ? 'Etanol' : /^gnv$/i.test(t) ? 'GNV' : /^diesel$/i.test(t) ? 'Diesel' : undefined
+      itens.push({ k: 'ent', ent: { tipo: 'expense', category: 'combustivel', combustivel: true, ...(tipoDito ? { fuelType: tipoDito } : {}) } })
       continue
     }
     if (VERBO_RENDA.test(t)) { itens.push({ k: 'verbo', tipo: 'income' }); continue }
@@ -156,7 +159,7 @@ function acaoDe(g: Grupo, driver: boolean, sozinho: boolean): ParsedAction | nul
   const combustivel = !!(ent?.combustivel || verbo?.combustivel)
   if (combustivel) {
     if (tipo !== 'expense') return null
-    return driver ? { kind: 'fuel', amount: g.valor } : { kind: 'expense', amount: g.valor, category: 'combustivel' }
+    return driver ? { kind: 'fuel', amount: g.valor, ...(ent?.fuelType ? { fuelType: ent.fuelType } : {}) } as ParsedAction : { kind: 'expense', amount: g.valor, category: 'combustivel' }
   }
   if (!ent) return null
   const base: any = { kind: tipo, amount: g.valor }
