@@ -15265,6 +15265,71 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('QG-pergunta-nao-movimenta', response, 'a pergunta sobre pagamento nunca cria receita', !response.actions.length))
   }
 
+  // QH — quilos e gramas não entram como reais.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    for (const [i, [message, description, amount, day]] of ([
+      ['comprei 2 kg de arroz a 8,50 o quilo no Mercado Central', 'arroz', 17, today],
+      ['comprei 1,5 kg de carne a 39,90 o quilo no mercado ontem', 'carne', 59.85, '2026-11-24'],
+      ['comprei 750 gramas de queijo a 40 reais o quilo na feira', 'queijo', 30, today],
+      ['comprei 2 kg de arroz por 28 no mercado', 'arroz', 28, today],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QH-compra-por-peso-' + i, { message, response }, { description, amount, day },
+        response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
+        && a?.kind === 'expense' && a.amount === amount && a.category === 'alimentacao'
+        && normalizeName(a.description).includes(description) && (a.date || today) === day))
+    }
+    const missing = await orchestrate({ state, message: 'comprei 2 kg de arroz no Mercado Central ontem', today, remoteEnabled: false })
+    const finished = await orchestrate({ state, message: '28 reais', today, draft: missing.draft, remoteEnabled: false })
+    const a = finished.response.actions[0]?.action
+    out.push(result('QH-peso-sem-valor', { missing: missing.response, finished: finished.response }, 'pede o preço, e os R$ 28 mantêm o dia e o mercado',
+      missing.response.mode === 'clarify' && missing.response.clarification.field === 'amount' && !missing.response.actions.length
+      && a?.kind === 'expense' && a.amount === 28 && a.date === '2026-11-24' && /mercado central/i.test(a.description || '')))
+  }
+
+  // QI — o estabelecimento antes do verbo continua no lançamento e na busca.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    for (const [i, [message, store, amount]] of ([
+      ['ontem no Mercado Central paguei 123,45', 'Mercado Central', 123.45],
+      ['no Atacadão ontem gastei 84,90', 'Atacadão', 84.90],
+      ['no Supermercado São João ontem deixei 78,90', 'Supermercado São João', 78.90],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const recorded = applied.state.transactions.find(x => !state.transactions.some(old => old.id === x.id))
+      const search = await orchestrate({ state: applied.state, message: 'quanto gastei no ' + store + ' ontem?', today, remoteEnabled: false })
+      out.push(result('QI-lugar-despesa-e-busca-' + i, { message, response, recorded, reply: search.response.reply }, { store, amount },
+        response.mode === 'propose_actions' && response.actions.length === 1 && applied.applied
+        && normalizeName(recorded?.description) === normalizeName(store) && recorded?.date === '2026-11-24'
+        && recorded.amount === amount && recorded.category === 'alimentacao'
+        && !search.response.actions.length && search.response.reply.includes(fmtBRL(amount))))
+    }
+  }
+
+  // QJ — fazer a feira ou o mercado relata uma despesa de alimentação.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    for (const [i, [message, amount, store, date]] of ([
+      ['fiz mercado 1.230 no Atacadão ontem', 1230, 'atacadao', '2026-11-24'],
+      ['fiz a feira 85 ontem', 85, 'feira', '2026-11-24'],
+      ['fiz compras no Mercado Central deu 120', 120, 'mercado central', today],
+      ['fiz mercado de 120', 120, 'mercado', today],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QJ-feira-e-mercado-' + i, { message, response }, { amount, store, date },
+        response.mode === 'propose_actions' && response.actions.length === 1
+        && a?.kind === 'expense' && a.amount === amount && a.category === 'alimentacao'
+        && normalizeName(a.description) === store && (a.date || today) === date))
+    }
+  }
+
   return out
 }
 

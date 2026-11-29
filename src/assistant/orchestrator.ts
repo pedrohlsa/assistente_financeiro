@@ -39,7 +39,7 @@ import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/cloc
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
-import { normalizeInstallmentSpend, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
+import { normalizeGrocerySpend, normalizeInstallmentSpend, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
 import { readAutonomoRentStatement } from './autonomoRent'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
@@ -631,6 +631,13 @@ function runLocal(
         const market = spokenMarketName(clause.text)
         action = { ...action, ...(cardName ? { cardName } : {}),
           ...(market && !action.description ? { description: sentenceCase(market), category: 'alimentacao' } : {}) }
+      }
+      if (caps.profile === 'autonomo' && action.kind === 'expense' && clause.actions.length === 1) {
+        const market = spokenMarketName(clause.text)
+        if (market && (!action.description || normalizeName(action.description) === normalizeName(market))) {
+          action = { ...action, description: sentenceCase(market),
+            category: !action.category || action.category === 'outros-out' ? 'alimentacao' : action.category }
+        }
       }
 
       // O vocabulário do usuário entra ANTES da validação: a categoria que ele
@@ -3767,7 +3774,7 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     if (reconciled && 'text' in reconciled && reconciled.text) input = { ...input, message: reconciled.text }
   }
   if (caps.profile === 'autonomo') {
-    const purchase = normalizeInstallmentSpend(input.message, caps.cardNames)
+    const purchase = normalizeInstallmentSpend(normalizeGrocerySpend(input.message), caps.cardNames)
     if (purchase !== input.message) input = { ...input, message: purchase }
   }
   const command = input.message
