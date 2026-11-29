@@ -945,7 +945,7 @@ export function extractOrigins(originalClause: string): { value: string; at: num
   // imóvel existir duas vezes.
   // "Casa da DONA Maria": o pronome de tratamento não é o nome — parar nele
   // gravava a origem "casa da dona".
-  for (const m of originalClause.matchAll(new RegExp(String.raw`\bd[ao]s?\s+((?:${ORIGIN_NOUNS})\s+(?:d[aeo]s?\s+)?(?:(?:dona|seu|sr|sra|dr|dra)\.?\s+)?[\wçãõáéíóúâê\d]+)`, 'gi'))) {
+  for (const m of originalClause.matchAll(new RegExp(String.raw`\bd[ao]s?\s+((?:${ORIGIN_NOUNS})\s+(?:d[aeo]s?\s+)?(?:(?:dona|seu|sr|sra|dr|dra)\.?\s+)?(?!(?:que|onde|aonde)(?![\wçãõáéíóúâê]))[\wçãõáéíóúâê\d]+)`, 'gi'))) {
     if (m.index !== undefined) add(m[1], m.index, m.index + m[0].length)
   }
   // A fonte como SUJEITO de quem pagou: "a Casa 1 pagou 1800".
@@ -963,7 +963,7 @@ export function extractOrigins(originalClause: string): { value: string; at: num
 /** Compatibilidade: a primeira origem do trecho. */
 export const extractOrigin = (t: string): string | undefined => extractOrigins(t)[0]?.value
 
-const SPOKEN_PAYER_END = /\s+(?:ontem|anteontem|hoje|amanh[ãa]|agora|cedo|tarde|noite|[àa]s|j[áa]|via|por|pra|para|pelo|pela|porque|mas|depois|viu|mesmo|certo|na\s+conta|no\s+banco|no\s+pix|em\s+dinheiro|e\s+(?:mais|\d|eu|paguei|gastei|recebi|ganhei|trabalhei|rodei)|d[ao]\s+(?:aluguel|sal[áa]rio|freela))\b|[;,!?]/i
+const SPOKEN_PAYER_END = /\s+(?:onde|aonde|que\s+eu|em\s+que|ontem|anteontem|hoje|amanh[ãa]|agora|cedo|tarde|noite|[àa]s|j[áa]|via|por|pra|para|pelo|pela|porque|mas|depois|viu|mesmo|certo|na\s+conta|no\s+banco|no\s+pix|em\s+dinheiro|e\s+(?:mais|\d|eu|paguei|gastei|recebi|ganhei|trabalhei|rodei)|d[ao]\s+(?:aluguel|sal[áa]rio|freela))\b|[;,!?]/i
 const NON_NAME = /^(?:minh[ao]|meu|noss[ao]|seu|su[ao]|a|o|os|as|ele|ela|eles|elas|alguem|ninguem|nada|quem|todo|toda|um|uma|me|nos|banco|pix|conta|cartao|credito|debito|bolso|reembolso|estorno|emprestimo|financiamento|reserva|extrato|total|agora|hoje|ontem|ontm|anteontem|dinheiro|pagamento|saldo|trabalho|dia|mes|semana|ano|cliente|empresa|patrao|inquilino|cobra[nd][co]a?)$/
 
 /** Nome dito junto a uma indicação explícita de quem pagou. */

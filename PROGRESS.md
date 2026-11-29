@@ -7961,3 +7961,12 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - "Saquei 200 pra trocar" responde que saque não é ganho nem gasto. Antes, o "trocar" parecia pedido de correção, e a resposta dizia que não havia proposta na tela para corrigir.
 - "Quanto eu tenho em dinheiro vivo?" e "quanto tenho na carteira?" explicam que o app acompanha um saldo só e dizem qual é. Antes, a consulta procurava lançamentos com o texto "dinheiro vivo". Vale para todos os perfis.
 - "Quanto tenho na carteira da uber?" diz que esse saldo fica no app da plataforma e mostra como registrar quando o dinheiro cair. Antes, a consulta se recusava a responder por não ler "carteira da".
+
+### Entregador de moto, corridas omitidas, bico e "onde trabalho" (`AY`)
+
+- "Fiz 15 entregas, deu 210" registra 15 viagens e R$ 210. Antes, os 15 viravam R$ 15 de receita, e os R$ 210 ficavam sem ação. No motorista, "N entregas" é viagem, e "uma entrega de 18" é corrida.
+- Os apps de entrega viram a origem da receita, como Uber e 99: "180 de entrega no iFood", "120 no 99Food" e "corrida no Lalamove de 65". Também valem Rappi, Loggi e Zé Delivery. Antes, a receita ficava sem nome, e a do Lalamove caía na ajuda.
+- "Hoje fiz 12 corridas na uber e 3 na 99, 260" registra 15 viagens e R$ 260, sem plataforma, porque o total é das duas. Antes, o 3 virava R$ 3 de receita, e o total ia para a Uber. Isso já acontecia com corridas, não só com entregas.
+- "Troquei a relação da moto, 280" registra a manutenção. Kit relação, corrente, coroa e pinhão entraram nos itens. "Paguei 280 na relação da moto" vai para Manutenção.
+- "Fiz um bico de pedreiro, 200" e "fiz uma diária de garçom, 150" registram receita de Freelance com a descrição. Antes, caíam na ajuda. "Diária de carro" fica de fora, porque é locação.
+- "Recebi meu salário do mercado onde trabalho" grava a origem "Mercado". Antes, o corretor trocava "trabalho" por "trabalhei", e a oração inteira entrava na origem. Uma oração relativa ("onde", "que eu") agora encerra o nome do pagador.

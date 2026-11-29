@@ -56,10 +56,13 @@ const APROX = String.raw`(?:(?:mais\s+ou\s+menos|uns|umas|cerca\s+de|em\s+torno\
 // "gazolina" não pode tirar o gasto do custo de combustível do motorista.
 const COMBUSTIVEL = String.raw`(?:ga[sz]olina|gasolna|etanol|[áa]lcool|alcool|diesel|d[ie]zel|gnv|combust[íi]vel)`
 
-const MAINT_ITEMS = ['óleo', 'oleo', 'pneu', 'pneus', 'pastilha', 'pastilhas', 'freio', 'freios', 'correia', 'filtro', 'filtros', 'vela', 'velas', 'amortecedor', 'amortecedores', 'bateria', 'embreagem']
+// Moto: "troquei a RELAÇÃO" (kit relação), corrente, coroa e pinhão caíam na ajuda.
+const MAINT_ITEMS = ['óleo', 'oleo', 'pneu', 'pneus', 'pastilha', 'pastilhas', 'freio', 'freios', 'correia', 'filtro', 'filtros', 'vela', 'velas', 'amortecedor', 'amortecedores', 'bateria', 'embreagem', 'kit relação', 'kit relacao', 'relação', 'relacao', 'corrente', 'coroa', 'pinhão', 'pinhao']
 function normalizeMaint(item: string): string {
   const i = item.toLowerCase().replace(/s$/, '')
   if (i === 'oleo') return 'óleo'
+  if (/^(?:kit\s+)?rela[çc][ãa]o$/.test(i)) return 'relação'
+  if (i === 'pinhao') return 'pinhão'
   return i
 }
 
@@ -1025,6 +1028,12 @@ export function parseNaturalFull(
   if (CORRIDA_CANCELADA.test(input) && !/\btaxa\s+de\s+cancelamento\b/i.test(input)) return { actions: [] }
   if (COBRADO_SEM_PAGAR.test(input)) return { actions: [] }
   if (MULTA_SEM_PAGAR.test(input) && MULTA_CHEGOU.test(input) && !MULTA_PAGA.test(input)) return { actions: [] }
+  // "Fiz um BICO DE PEDREIRO, 200": o serviço vem antes do valor, com vírgula.
+  // Caía na ajuda; "fiz um bico de 200" já funcionava.
+  const bico = input.match(/^\s*(?:eu\s+)?(?:fiz|peguei|trabalhei\s+n(?:um|uma))\s+(?:um|uma)?\s*(bico|freela|servi[çc]o|di[áa]ria|job)\s+(?:de|como)\s+([a-zà-úç]+(?:\s+[a-zà-úç]+)?)\s*[,:–-]\s*(?:(?:deu|foi|ganhei|recebi|tirei)\s+)?(?:r\$\s*)?(\d+(?:[.,]\d+)?)\s*(?:reais|conto?s?)?\s*[.!]?\s*$/i)
+  if (bico && parseNum(bico[3]) > 0 && !/\b(?:carro|moto|ve[ií]culo|aluguel)\b/i.test(bico[2])) {
+    return { actions: [{ kind: 'income', amount: parseNum(bico[3]), category: 'freelance', description: sentenceCase(`${bico[1]} de ${bico[2]}`) }] }
+  }
   // "Meu salário É (de) 3.200": o valor do salário, não um recebimento.
   if (/^\s*(?:o\s+)?meu\s+sal[áa]rio\s+(?:é|e|eh|est[áa]|fica)\s+(?:de\s+|em\s+)?(?:r\$\s*)?\d/i.test(input)) return { actions: [] }
   if (RIDE_OFFER_NOTICE.test(input) && !/\b(?:paguei|gastei|recebi|ganhei|faturei|entrou|me\s+pagaram)\b/i.test(input.replace(RIDE_OFFER_NOTICE, ' '))) {

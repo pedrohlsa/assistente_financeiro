@@ -15069,6 +15069,37 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // AY — entregador de moto, corridas com substantivo omitido, bico e "onde trabalho".
+  {
+    const today = '2026-11-25'
+    const acoes = async (message: string, s = motoristaRico(today)) => {
+      const r = await orchestrate({ state: s, message, today, remoteEnabled: false })
+      return { r: r.response, a: (r.response.actions as any[]).map(x => x.action) }
+    }
+    for (const [i, [message, conf]] of ([
+      // "15 entregas" virava R$ 15 de receita, e os R$ 210 ficavam sem ação.
+      ['fiz 15 entregas, deu 210', (a: any[]) => a.some(x => x.kind === 'work' && x.trips === 15) && a.some(x => x.kind === 'income' && x.amount === 210) && a.length === 2],
+      ['fiz 180 de entrega no ifood', (a: any[]) => a.length === 1 && a[0].kind === 'income' && a[0].description === 'iFood'],
+      ['ganhei 120 no 99food', (a: any[]) => a.length === 1 && a[0].description === '99Food'],
+      ['fiz uma corrida no lalamove de 65', (a: any[]) => a.some(x => x.kind === 'income' && x.amount === 65 && x.description === 'Lalamove')],
+      // O segundo número é corrida com o substantivo omitido; virava R$ 3 e o total ia para a Uber.
+      ['hoje fiz 12 corridas na uber e 3 na 99, 260', (a: any[]) => a.length === 2 && a.some(x => x.kind === 'work' && x.trips === 15) && a.some(x => x.kind === 'income' && x.amount === 260 && !x.description)],
+      ['troquei a relação da moto, 280', (a: any[]) => a.length === 1 && a[0].kind === 'maintenance' && a[0].item === 'relação' && a[0].cost === 280],
+      ['paguei 280 na relação da moto', (a: any[]) => a.length === 1 && a[0].category === 'manutencao'],
+      ['fiz um bico de pedreiro, 200', (a: any[]) => a.length === 1 && a[0].kind === 'income' && a[0].category === 'freelance' && a[0].description === 'Bico de pedreiro'],
+    ] as const).entries()) {
+      const { r, a } = await acoes(message)
+      out.push(result('AY-moto-e-entrega-' + i, { message, response: r }, 'leitura do relato', conf(a)))
+    }
+    for (const [i, [message, origem]] of ([['recebi meu salário 1.800 do mercado onde trabalho', 'Mercado'], ['recebi 1.800 da loja que eu trabalho', 'Loja']] as const).entries()) {
+      // "Onde trabalho" virava "onde trabalhei" e entrava inteiro na origem.
+      const { r, a } = await acoes(message, autonomoRico(today))
+      out.push(result('AY-onde-trabalho-' + i, { message, response: r }, `origem ${origem}`,
+        a.length === 1 && a[0].amount === 1800 && normalizeName(a[0].origin || '') === normalizeName(origem) && !/trabalhei/i.test(r.reply)))
+    }
+  }
+
   return out
 }
 

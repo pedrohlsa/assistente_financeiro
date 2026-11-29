@@ -378,6 +378,14 @@ function actionForProfile(action: ParsedAction, caps: AssistantCapabilities, men
       && /(?<![\wÀ-ÿ])(?:particular(?:es)?|privad[ao]s?|por\s+fora)(?![\wÀ-ÿ])/i.test(mensagem)) {
       return { ...action, description: 'Corrida particular' }
     }
+    // App de ENTREGA dito ("180 de entrega no iFood", "120 no 99Food"): vira a
+    // origem da receita, como Uber e 99. Sem isto a receita ficava sem nome.
+    if (action.kind === 'income' && action.category === 'corridas' && (!action.description || /^(?:Corridas?|99)$/.test(action.description))) {
+      const n = normalizeName(mensagem)
+      const app = /\b99\s*food\b/.test(n) ? '99Food' : /\bi\s*food\b/.test(n) ? 'iFood' : /\brappi\b/.test(n) ? 'Rappi'
+        : /\blalamove\b/.test(n) ? 'Lalamove' : /\bloggi\b/.test(n) ? 'Loggi' : /\bze\s+delivery\b/.test(n) ? 'Zé Delivery' : undefined
+      if (app) return { ...action, description: app }
+    }
     return action
   }
   if (action.kind === 'fuel' && action.amount > 0) {

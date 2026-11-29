@@ -149,6 +149,18 @@ export function normalizeDriverShorthand(message: string): string {
   let text = message.replace(/(?<![\p{L}\p{M}\d])(?:n(?:\/|\u0303)?|ñ|nao|não|num|nem)\s+(me\s+)?(caiu|caio|ca[ií]ram|entrou|entraram|pingou|pingô|liberou|liberô|repassou|depositou|depositô|depô|pagou|pagô|recebi)(?![\p{L}\p{M}\d])/giu,
     (_, dative: string | undefined, verb: string) => `não ${dative || ''}${SPOKEN_PAYOUT_VERBS[verb.toLowerCase()] || verb}`)
   text = text.replace(/(?<![\p{L}\p{M}\d])(não\s+(?:caiu|entrou|recebi))\s+n[ãa]o(?=\s*(?:$|[;,.!?])|\s+(?:e|mas)\s+)/giu, '$1')
+  // Entregador: "fiz 15 ENTREGAS, deu 210" é a viagem dele. O número virava
+  // R$ 15 de receita e os R$ 210 ficavam sem ação.
+  text = text.replace(/(?<![\p{L}\p{M}\d.,])(\d+)\s+entregas(?![\p{L}\p{M}])/giu, '$1 corridas')
+    .replace(/\b(uma)\s+entrega\s+(de\s+(?:r\$\s*)?\d)/gi, '$1 corrida $2')
+    // "12 corridas na uber E 3 NA 99, 260": o segundo número é corrida também,
+    // com o substantivo omitido. Virava R$ 3 de receita, e o total ia para a Uber.
+    .replace(/(?<![\p{L}\p{M}\d.,])(\d+)\s+(corridas|viagens)\s+((?:n[ao]|pel[ao])\s+(?:uber|99|in\s*drive[r]?|ifood|i\s+food|99\s*food|rappi|lalamove|loggi))\s+e\s+(\d+)\s+((?:n[ao]|pel[ao])\s+(?:uber|99|in\s*drive[r]?|ifood|i\s+food|99\s*food|rappi|lalamove|loggi))(?![\p{L}\p{M}])(?!\s*(?:reais|r\$))/giu,
+      // A viagem não guarda plataforma: soma, e o total dito depois fica sem
+      // plataforma, porque é das duas.
+      (_m, a: string, unidade: string) => `${Number(a) + Number(_m.match(/\be\s+(\d+)/)![1])} ${unidade}`)
+    // "Corrida NO LALAMOVE de 65": app de entrega entre a corrida e o valor.
+    .replace(/\b(corridas?|entregas?)\s+((?:n[oa]|pel[oa]|d[oa])\s+(?:ifood|i\s+food|99\s*food|rappi|lalamove|loggi|z[ée]\s+delivery))\s+(de\s+(?:r\$\s*)?\d+(?:[.,]\d+)?)/gi, 'corrida $3 $2')
   // "Na NOV E NOVE": o reconhecedor de voz também corta o "noventa".
   text = text.replace(/\b(n[ao]|d[ao]|pel[ao]|[ao])\s+(?:noventa|nov)[- ]?e[- ]?nove\b/gi, '$1 99')
     .replace(/\b(n[ao]|d[ao]|pel[ao]|[ao])\s+in[-\s]*draiver?\b/gi, '$1 inDrive')
@@ -344,6 +356,9 @@ export function repairStructuralTypos(message: string, state: AppState): Repaire
     // Numero por extenso e VALOR, nao vocabulario: "cento", "sete", "vinte" e
     // "cinco" nunca podem ser trocados por palavra parecida.
     if (NUMBER_WORD_RE.test(token)) return bruto
+    // "Do mercado ONDE TRABALHO", "a loja que eu trabalho": verbo no presente
+    // de oração relativa, não relato. Virava "trabalhei" e entrava na origem.
+    if (/^trabalh[oa]m?$/.test(token) && /\b(?:onde|que|aonde|em\s+que)\s+(?:eu\s+)?$/i.test(message.slice(0, at))) return bruto
 
     const emRelato = ANTES_DE_RELATO.test(message.slice(0, at)) && VALOR_DE_RELATO.test(message.slice(at + bruto.length))
     const semRepeticao = emRelato ? token.replace(/([a-z])\1+/g, '$1') : token
