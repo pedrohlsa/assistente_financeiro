@@ -4,11 +4,12 @@ import { dateAnswerCorrection, dateInAnswer, findDate } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
 
 const MARKER = /(?<![\p{L}\p{M}])(?:com\s+)?(?:(?:o\s+)?(?:primeiro|1[ºo°])\s+vencimento|(?:a\s+)?(?:primeira|1[ªa°])\s*(?:parcela\s+(?:(?:vai\s+)?vence[r]?|(?:tem|com)\s+vencimento)|parcela\s+fica\s+para))(?![\p{L}\p{M}])\s*(?:[:=]\s*|(?:[ée]|ser[áa]|para)\s+)?/iu
+const SPOKEN_DUE = /(?<![\p{L}\p{M}])(?:(?:com\s+|o\s+)?vencimento|vence)(?![\p{L}\p{M}])\s*(?:[:=]\s*|(?:[ée]|ser[áa]|para)\s+)?(?=(?:(?:em|no|na)\s+)?(?:dia\b|\d|amanh[ãa](?![\p{L}\p{M}])|pr[óo]xim[oa]\b))/iu
 const PREP_DATE = /^(?:(?:foi|era|e|para)(?:\s+|$))?(?:em|no|na)?$/i
 
 /** Separa o vencimento expresso da data em que a compra aconteceu. */
-export function readCardPurchaseDue(text: string, today: string) {
-  const marker = text.match(MARKER)
+export function readCardPurchaseDue(text: string, today: string, spoken = false) {
+  const marker = text.match(MARKER) || (spoken && !text.trim().endsWith('?') ? text.match(SPOKEN_DUE) : null)
   if (!marker) return undefined
   const tail = text.slice(marker.index + marker[0].length)
   const date = findDate(tail, today)

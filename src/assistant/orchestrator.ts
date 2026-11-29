@@ -3004,7 +3004,7 @@ function compraNoCartao(mensagem: string, candidates: AssistantCandidateAction[]
 
 /** Um vencimento explicitamente dito pertence ao parcelamento, não ao registro de caixa. */
 async function purchaseWithFirstDue(input: OrchestratorInput, caps: AssistantCapabilities, today: string): Promise<OrchestratorOutput | undefined> {
-  const mention = readCardPurchaseDue(input.message, today)
+  const mention = readCardPurchaseDue(input.message, today, caps.profile === 'autonomo')
   if (!mention) return undefined
   const prev = segment(mention.before, today).slice(-1)[0]?.text || ''
   const normalized = normalizeName(prev)

@@ -15100,6 +15100,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QA — o dia da compra e o vencimento dito são campos separados.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    state.cards = [{ id: 'qa-leo', name: 'Cartão do Léo', closingDay: 2, dueDay: 5, limit: 5000, createdAt: '2026-01-01' }]
+    const send = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) => orchestrate({
+      state, message, today, remoteEnabled: false, pending: prior?.response.actions, draft: prior?.draft,
+    })
+    for (const [i, [message, date, due, total, count]] of ([
+      ['passei 120 no cartão do Léo em 3x, vence dia 10', today, '2026-12-10', 120, 3],
+      ['ontem comprei uma geladeira de 1.200 em 4x no cartão do Léo e vence dia 10', '2026-11-24', '2026-12-10', 1200, 4],
+      ['comprei uma cadeira de 300 em 3x no cartão do Léo e o vencimento é em 10/12', today, '2026-12-10', 300, 3],
+      ['no cartão do Léo passei 120 de mercado em 3x com vencimento dia 28', today, '2026-11-28', 120, 3],
+    ] as const).entries()) {
+      const { response } = await send(message)
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const [plan] = applied.state.installmentPlans
+      out.push(result('QA-cartao-compra-e-vencimento-' + i, { message, response, plan }, { date, due, total, count },
+        response.mode === 'propose_actions' && response.actions.length === 1 && applied.applied
+        && plan?.purchaseDate === date && plan.firstDueDate === due && plan.cardId === 'qa-leo'
+        && plan.totalAmount === total && plan.installmentCount === count && applied.state.transactions.length === state.transactions.length))
+    }
+    const bad = await send('passei 120 no cartão do Léo em 3x, vence 31/11')
+    const fixed = await send('10 de dezembro', bad)
+    const a = fixed.response.actions[0]?.action
+    out.push(result('QA-cartao-vencimento-inexistente', { bad: bad.response, fixed: fixed.response }, 'aguarda vencimento válido e mantém os R$ 120 em 3x',
+      bad.response.mode === 'clarify' && bad.response.clarification.field === 'firstDueDate' && !bad.response.actions.length
+      && a?.kind === 'card-purchase' && a.total === 120 && a.installments === 3 && a.firstDueDate === '2026-12-10'))
+    const question = await send('quando vence o cartão do Léo?')
+    const bill = await send('paguei 100 da fatura do cartão do Léo que vence dia 10')
+    out.push(result('QA-cartao-vencimento-fora-da-compra', { question: question.response, bill: bill.response }, 'consulta não compra e pagamento de fatura não parcela',
+      !question.response.actions.length && !Array.from<AssistantCandidateAction>(bill.response.actions).some(c => c.action.kind === 'card-purchase')))
+  }
+
   return out
 }
 
