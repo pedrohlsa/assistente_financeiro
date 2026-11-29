@@ -800,7 +800,15 @@ function driverDayResult(input: string, actions: ParsedAction[], dayHint?: boole
   // "foi 400 hoje" vira despesa porque `foi` é verbo de gasto no parser. Sem
   // verbo de gasto explícito na frase, essa despesa é o faturamento do dia.
   const weak = monetary.length === 1 && monetary[0].kind === 'expense' ? monetary[0] : null
-  if (monetary.length && !weak) return null
+  if (monetary.length && !weak) {
+    // "Hoje DEU 320, 80 de gasolina": o resultado abre a frase e o gasto vem
+    // depois, já entendido. Antes, os R$ 320 sumiam e só o abastecimento ficava.
+    const abre = t.match(/^\s*(?:(?:hoje|hj|ontem|anteontem)\s+)?(?:deu|fiz|foi|fechei|tirei|rendeu|faturei)\s+(\d+(?:[.,]\d+)?)(?:\s*(?:reais|conto?s?|brutos?))?\s*[,;]/)
+    const valor = abre ? parseMoney(abre[1]) : NaN
+    const gastos = monetary.every(a => a.kind === 'expense' || a.kind === 'fuel' || a.kind === 'maintenance')
+    if (!(valor > 0) || !gastos || monetary.some(a => ('amount' in a ? a.amount : 'cost' in a ? a.cost : undefined) === valor)) return null
+    return { actions: [{ kind: 'income', amount: valor, category: 'corridas' }, ...actions] }
+  }
 
   const withoutPlatformId = t.replace(/\b(?:n[ao]|d[ao]|pel[ao])\s+99\b/g, ' ')
   const odometros = actions.filter(a => a.kind === 'odometer').map(a => (a as Extract<ParsedAction, { kind: 'odometer' }>).value)

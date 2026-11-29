@@ -7899,3 +7899,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Se o valor antigo dito não bate com o salvo, o app mostra o que está salvo e não propõe nada. Se a jornada mudar entre a proposta e a confirmação, o executor recusa a correção.
 - Sem jornada salva naquele dia, "ontem rodei 200 km e não 180" registra 200 km, porque é um relato com autocorreção. "Os km de ontem foram 200" explica que não há jornada e como registrar.
 - Isso fecha a pendência aberta no lote `AJ`.
+
+### Resultado do dia antes dos gastos e corridas para a meta (`AL`)
+
+- "Hoje deu 320, 80 de gasolina" e "ontem fiz 410, 30 de almoço e 100 de gnv" registram a receita de corridas junto com os gastos. Antes, os R$ 320 sumiam e só o abastecimento ficava. Vale só para o motorista, e só quando o valor abre a frase e não é o mesmo de um gasto.
+- "Quantas corridas faltam pra bater a meta?" e "quantas viagens ainda preciso fazer pra meta?" respondem "Cerca de N corridas", com o ganho médio por viagem dos últimos 30 dias e a base. Antes, a primeira começava por "Ainda não" e a segunda mostrava a composição da meta. Sem 20 viagens registradas no período, o app diz que falta amostra (regra 43).
+- A composição da meta escrevia "Restam 1 dias". Agora escreve "Resta 1 dia".

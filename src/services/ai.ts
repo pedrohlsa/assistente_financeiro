@@ -1310,6 +1310,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
       || (/\b(?:ja\s+)?fech(?:ei|ou|o)\s+o\s+dia\b/.test(t) && !/\d/.test(t))
       || /\bmeta\b[^?]{0,20}\bbat(?:eu|ida)\b/.test(t)
       || pedeQuantoFalta
+      || /\bquant[ao]s\s+(?:corridas?|viagens?)\b[^?]*\b(?:falta|faltam|preciso|tenho\s+que|devo)\b[^?]*\bmeta\b/.test(t)
       || /\b(?:to|tou|estou|ta|esta|t[oa]\s+indo|estou\s+indo|vou)\s+(?:bem|mal|perto|longe)\s+(?:d?[ao]\s+|n[ao]\s+)?(?:minha\s+)?meta\b/.test(t)
       || /\bcomo\s+(?:eu\s+)?(?:to|tou|estou|ta|esta)\s+(?:n[ao]\s+|com\s+a\s+)?(?:minha\s+)?meta\b/.test(t))) {
     const g = dailyGoal(s)
@@ -1346,6 +1347,21 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
     const ts = todayStats(s)
     const falta = round2(g.total - ts.profit)
     const conta = `lucro de ${fmtBRL(ts.profit)} hoje contra a meta de ${fmtBRL(g.total)} (dado real)`
+    // "QUANTAS CORRIDAS faltam pra bater a meta?" pede contagem, não sim ou
+    // não. Antes, a resposta começava por "Ainda não". A conta usa o ganho
+    // médio por viagem dos últimos 30 dias, só com viagens informadas (regra 34),
+    // e cala sem amostra (regra 43).
+    if (/\bquant[ao]s\s+(?:corridas?|viagens?)\b/.test(t)) {
+      if (falta <= 0.009) return { text: `Nenhuma — você já bateu a meta de hoje: ${conta}. O que vier agora é lucro.` }
+      const de = addDays(hoje, -30), ate = addDays(hoje, -1)
+      const st = periodStats(s, de, ate, hoje)
+      if (st.tripsWithIncome < 20 || !(st.perTrip > 0)) {
+        return { text: `Faltam ${fmtBRL(falta)}: ${conta}. Não tenho viagens suficientes registradas nos últimos 30 dias para dizer quantas corridas isso dá. Registre as viagens do dia ("fiz 12 corridas") que eu passo a calcular.` }
+      }
+      const n = Math.ceil(falta / st.perTrip)
+      const palavra = /\bviage/.test(t) ? (n === 1 ? 'viagem' : 'viagens') : (n === 1 ? 'corrida' : 'corridas')
+      return { text: `Cerca de ${n} ${palavra}. Faltam ${fmtBRL(falta)}: ${conta}. Sua média é ${fmtBRL(st.perTrip)} por viagem.\n\nBase: ${fmtNum(st.tripsWithIncome)} viagens com receita entre ${fromISO(de).toLocaleDateString('pt-BR')} e ${fromISO(ate).toLocaleDateString('pt-BR')}. A média é a receita bruta; o combustível dessas corridas sai do lucro, então pode ser preciso uma ou duas a mais.` }
+    }
     // "Quanto falta?" não é pergunta de sim ou não: a resposta é o valor.
     if (pedeQuantoFalta) {
       return {
@@ -1392,7 +1408,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
         `• Metas pessoais: ${fmtBRL(g.personal)}\n` +
         `• Déficits acumulados: ${fmtBRL(g.deficit)}\n` +
         `• Margem de segurança: ${fmtBRL(g.margin)}\n\n` +
-        `Restam ${g.workDaysLeft} dias de trabalho neste mês.`,
+        (g.workDaysLeft === 1 ? 'Resta 1 dia de trabalho neste mês.' : `Restam ${g.workDaysLeft} dias de trabalho neste mês.`),
     }
   }
 

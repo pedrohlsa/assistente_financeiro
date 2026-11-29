@@ -14757,6 +14757,38 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // AL — resultado do dia antes dos gastos; quantas corridas faltam para a meta.
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, renda, gasto]] of ([
+      ['hoje deu 320, 80 de gasolina', 320, 80],
+      ['hoje deu 320 bruto, 80 de gasolina, sobrou 240', 320, 80],
+      ['ontem fiz 410, 30 de almoço e 100 de gnv', 410, 130],
+    ] as const).entries()) {
+      // Os R$ 320 sumiam: só o abastecimento ficava.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      const acts = (r.response.actions as any[]).map(x => x.action)
+      const receitas = acts.filter(a => a.kind === 'income')
+      const gastos = acts.filter(a => a.kind !== 'income' && a.kind !== 'work').reduce((s, a) => s + (a.amount ?? a.cost ?? 0), 0)
+      out.push(result('AL-resultado-antes-dos-gastos-' + i, { message, response: r.response }, `receita ${renda} + gastos ${gasto}`,
+        receitas.length === 1 && receitas[0].amount === renda && receitas[0].category === 'corridas' && gastos === gasto))
+    }
+    {
+      // Não-motorista: "deu 320" continua sem virar corrida.
+      const r = await orchestrate({ state: autonomoRico(today), message: 'hoje deu 320, 80 de gasolina', today, remoteEnabled: false })
+      out.push(result('AL-resultado-nao-motorista', { response: r.response }, 'sem receita de corridas',
+        !(r.response.actions as any[]).some(x => x.action.kind === 'income' && x.action.category === 'corridas')))
+    }
+    const hoje = todayISO()
+    for (const [i, message] of ['quantas corridas faltam pra bater a meta?', 'quantas viagens ainda preciso fazer pra meta?'].entries()) {
+      // Respondia "Ainda não: …" e a composição da meta, sem a contagem pedida.
+      const r = await turnoHoje(motoristaRico(hoje), message)
+      out.push(result('AL-corridas-para-meta-' + i, { message, reply: r.reply }, 'Cerca de N … por viagem, com base',
+        /^(?:Cerca de \d+ (?:corridas?|viagens?|viagem)\.|Nenhuma)/.test(r.reply) && (/por viagem/.test(r.reply) || /^Nenhuma/.test(r.reply)) && !/^Ainda não/.test(r.reply)))
+    }
+  }
+
   return out
 }
 
