@@ -2303,6 +2303,14 @@ function parseClause(input: string): ParsedAction[] {
     }
   }
 
+  // "30 de lanche E 20 DE ÁGUA": com comida ao lado, a água é a de beber, não
+  // a conta. Ia para Casa.
+  if (actions.some(a => a.kind === 'expense' && a.category === 'alimentacao')) {
+    for (const a of actions) {
+      if (a.kind === 'expense' && a.category === 'casa' && /^[áa]gua$/i.test(a.description || '')) a.category = 'alimentacao'
+    }
+  }
+
   // dedupe: receita detectada dentro de frase de meta
   return actions
 }

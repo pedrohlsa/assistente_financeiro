@@ -153,6 +153,10 @@ export function normalizeDriverShorthand(message: string): string {
   // R$ 15 de receita e os R$ 210 ficavam sem ação.
   text = text.replace(/(?<![\p{L}\p{M}\d.,])(\d+)\s+entregas(?![\p{L}\p{M}])/giu, '$1 corridas')
     .replace(/\b(uma)\s+entrega\s+(de\s+(?:r\$\s*)?\d)/gi, '$1 corrida $2')
+    // "Óleo 2T 35": o "2" do óleo de moto virava valor, e a frase caía na ajuda.
+    .replace(/(?<![\p{L}\p{M}\d])([óo]leo)\s+2\s*t(?![\p{L}\p{M}\d])/giu, '$1 dois tempos')
+    // "Calibrei os pneus 5": o verbo não era de gasto, e os R$ 5 ficavam soltos.
+    .replace(/\bcalibrei\s+(?:os\s+)?pneus?\s*,?\s*(?:por\s+)?((?:r\$\s*)?\d+(?:[.,]\d+)?)/gi, 'gastei $1 de calibragem')
     // "12 corridas na uber E 3 NA 99, 260": o segundo número é corrida também,
     // com o substantivo omitido. Virava R$ 3 de receita, e o total ia para a Uber.
     .replace(/(?<![\p{L}\p{M}\d.,])(\d+)\s+(corridas|viagens)\s+((?:n[ao]|pel[ao])\s+(?:uber|99|in\s*drive[r]?|ifood|i\s+food|99\s*food|rappi|lalamove|loggi))\s+e\s+(\d+)\s+((?:n[ao]|pel[ao])\s+(?:uber|99|in\s*drive[r]?|ifood|i\s+food|99\s*food|rappi|lalamove|loggi))(?![\p{L}\p{M}])(?!\s*(?:reais|r\$))/giu,

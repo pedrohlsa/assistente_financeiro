@@ -13514,7 +13514,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       ['driver', 'uber 45, 99 30 e 20 de lanche', [['income', 45, 'corridas', 'Uber'], ['income', 30, 'corridas', '99'], ['expense', 20, 'alimentacao', '']]],
       // O lanche e o pedágio eram gravados como receita de corrida.
       ['driver', 'ganhei 45 na uber, 5 de pedágio', [['income', 45, 'corridas', 'Uber'], ['expense', 5, 'pedagio', '']]],
-      ['driver', 'ganhei 300 na uber, 20 de lanche e 10 de agua', [['income', 300, 'corridas', 'Uber'], ['expense', 20, 'alimentacao', ''], ['expense', 10, 'casa', '']]],
+      ['driver', 'ganhei 300 na uber, 20 de lanche e 10 de agua', [['income', 300, 'corridas', 'Uber'], ['expense', 20, 'alimentacao', ''], ['expense', 10, 'alimentacao', '']]], // BA: água ao lado do lanche é a de beber
       ['driver', 'ganhei 45 na uber e 5 de gorjeta', [['income', 45, 'corridas', 'Uber'], ['income', 5, 'corridas', '']]],
       // A frase inteira dava "aluguel" aos R$ 900 do freela.
       ['autonomo', 'recebi 900 de freela e 300 de aluguel', [['income', 900, 'freelance', ''], ['income', 300, 'aluguel', '']]],
@@ -15128,6 +15128,25 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const r = await orchestrate({ state: motoristaRico(today), message: 'quanto eu economizei esse mês?', today, remoteEnabled: false })
       out.push(result('AZ-nada-guardado', { reply: r.response.reply }, 'nada guardado; sobra não conta',
         /^Nada guardado este mês/.test(r.response.reply) && /sobra do mês/.test(r.response.reply)))
+    }
+  }
+
+
+  // BA — água ao lado de comida, óleo 2T e calibragem.
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, conf]] of ([
+      // A água ia para Casa mesmo com o lanche na mesma frase.
+      ['gastei 30 de lanche e 20 de água', (a: any[]) => a.length === 2 && a.every(x => x.category === 'alimentacao')],
+      ['paguei 120 de luz e 80 de água', (a: any[]) => a.length === 2 && a.every(x => x.category === 'casa')],
+      // O "2" do óleo de moto virava valor, e a frase caía na ajuda.
+      ['comprei um óleo 2T 35', (a: any[]) => a.length === 1 && a[0].amount === 35 && a[0].category === 'manutencao'],
+      // "Calibrei" não era verbo de gasto: os R$ 5 ficavam sem ação.
+      ['abasteci 120 e calibrei os pneus 5', (a: any[]) => a.length === 2 && a.some(x => x.kind === 'fuel' && x.amount === 120) && a.some(x => x.amount === 5 && x.category === 'manutencao')],
+    ] as const).entries()) {
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('BA-' + i, { message, response: r.response }, 'leitura do gasto',
+        r.response.mode === 'propose_actions' && conf((r.response.actions as any[]).map(x => x.action))))
     }
   }
 

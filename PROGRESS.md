@@ -7977,3 +7977,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Comparação de melhor ou pior com diferença abaixo de 2% começa por sim ou não (regra 57) e diz que foi por pouco (regra 56): "Sim, melhorou, mas por pouco: a diferença é de R$ 6,96, menos de 2%." Os oráculos `H-` e `J-` aceitam esse acréscimo.
 - "Como foi minha semana?" com diferença abaixo de 2% diz "Praticamente igual à semana anterior". Antes, dizia "Semana boa!" por R$ 18 em R$ 2.200. "Resume minha semana" dá o mesmo resumo; antes, caía na ajuda.
 - "Quanto eu economizei esse mês?" sem nada guardado diz "Nada guardado este mês" e explica que a sobra do mês não conta como guardada (regra 5). O oráculo `RV-` aceita essa frase.
+
+### Água com comida, óleo 2T e calibragem (`BA`)
+
+- "Gastei 30 de lanche e 20 de água" põe a água em Alimentação, porque, com comida na mesma frase, é a água de beber. "Paguei 120 de luz e 80 de água" continua em Casa. O caso `YB-…-4`, "20 de lanche e 10 de agua", passou a esperar Alimentação.
+- "Comprei um óleo 2T 35" registra R$ 35 em Manutenção. Antes, o "2" do óleo de moto virava valor, e a frase caía na ajuda. O normalizador usa lookbehind, porque `\b` não casa antes de "ó" (regra 67).
+- "Abasteci 120 e calibrei os pneus 5" registra a calibragem em Manutenção. Antes, os R$ 5 ficavam sem ação.
