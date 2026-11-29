@@ -15018,6 +15018,33 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // AW — "semana passada deu N", "quanto deu essa semana" e "quanto deu o mecânico".
+  {
+    const today = '2026-11-25'
+    for (const [i, message] of ['semana passada deu 2.400', 'semana passada inteira deu 2.400'].entries()) {
+      // Caía na ajuda; com "fiz" no lugar de "deu", o app já perguntava o dia.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      const c = r.response.mode === 'clarify' ? r.response.clarification : undefined
+      out.push(result('AW-semana-deu-' + i, { message, response: r.response }, 'pergunta o dia da semana passada, receita de 2.400 pendente',
+        c?.field === 'date' && c.pendingActions?.[0]?.kind === 'income' && (c.pendingActions[0] as any).amount === 2400))
+    }
+    {
+      // "Deu", no motorista, é faturamento (regra 34). Respondia o total gasto.
+      const s = motoristaRico(today)
+      const r = await orchestrate({ state: s, message: 'quanto deu essa semana?', today, remoteEnabled: false })
+      const recebido = periodStats(s, '2026-11-19', today, today).income
+      out.push(result('AW-quanto-deu-semana', { reply: r.response.reply }, `Total recebido ${fmtBRL(recebido)}`,
+        /^Total recebido/.test(r.response.reply) && r.response.reply.includes(fmtBRL(recebido))))
+    }
+    for (const [i, message] of ['quanto deu o mecânico?', 'quanto saiu a revisão esse mês?'].entries()) {
+      // O assunto sem preposição se perdia, e a resposta era o total gasto do mês inteiro.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('AW-assunto-sem-preposicao-' + i, { message, reply: r.response.reply }, 'Total gasto - Manutenção',
+        /^Total gasto - Manutenção/.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 

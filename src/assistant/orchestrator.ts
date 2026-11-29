@@ -3396,6 +3396,10 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
         .replace(/^(\s*(?:(?:hoje|hj|ontem|anteontem)\s+)?)fechei\s+(?=(?:r\$\s*)?\d+(?:[.,]\d+)?(?!\s*(?:h|hrs?|horas?|km|corridas?|viagens?)\b))/i, '$1fiz ')
         .replace(/^(\s*(?:(?:hoje|hj|ontem|anteontem)\s+)?)(?:fiz|bati)\s+a\s+meta\s*[,:;-]?\s*(?:com\s+)?(?=(?:r\$\s*)?\d)/i, '$1fiz ')
       if (fechou !== input.message) input = { ...input, message: fechou }
+      // "Semana passada (inteira) DEU 2.400": o período é jornada, como em "fiz".
+      // Caía na ajuda; com "fiz", o app pergunta o dia, como já fazia.
+      const semana = input.message.replace(/^(\s*(?:(?:n?essa|n?esta|na|a)\s+)?(?:semana(?:\s+passada|\s+retrasada)?|fim\s+de\s+semana(?:\s+passado)?)(?:\s+inteira|\s+inteiro|\s+toda|\s+todo)?\s+)(?:deu|rendeu|foi)\s+(?=(?:r\$\s*)?\d)/i, '$1fiz ')
+      if (semana !== input.message) input = { ...input, message: semana }
     }
     // "Tirei 400 MAS 100 FOI gasolina": o resultado e o gasto que saiu dele.
     // Os R$ 400 sumiam e a gasolina virava despesa "Foi gasolina".

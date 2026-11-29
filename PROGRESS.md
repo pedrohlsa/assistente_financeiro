@@ -7949,3 +7949,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - "Fiz uma corrida particular de 80", "fiz 2 corridas particulares de 50", "levei um passageiro por fora, 60" e "peguei uma passageira particular de 45" registram a receita com a descrição "Corrida particular" e as viagens. Antes, o normalizador apagava o adjetivo e a descrição ficava "Corrida". Com isso, "quanto fiz de particular?" não achava nada. "Passageiro por fora" caía na ajuda.
 - "Quanto a uber ficou de mim essa semana?", "quanto a 99 comeu de comissão?" e "qual a comissão da uber?" dizem que a comissão retida pelo app não passa pelo app de finanças, que registra o que caiu na conta. Antes, a consulta procurava lançamentos com "mim" ou "comissao", ou respondia o total recebido na Uber como se fosse a comissão.
+
+### "Deu" da semana e o assunto sem preposição (`AW`)
+
+- "Semana passada deu 2.400" e "semana passada inteira deu 2.400" perguntam o dia, como "semana passada fiz 2.400" já fazia. Antes, caíam na ajuda.
+- "Quanto deu essa semana?", no motorista, responde o total recebido (regra 34). Antes, respondia o total gasto.
+- "Quanto deu o mecânico?" e "quanto saiu a revisão esse mês?" respondem o gasto com Manutenção. Antes, o assunto sem preposição se perdia, e a resposta era o total gasto do mês inteiro, com cara de dado do mecânico. A troca só vale quando o assunto é coisa de gasto conhecida. "Quanto deu a uber" e "quanto foi a semana" continuam como estavam.

@@ -137,6 +137,12 @@ export function normalizeQuery(input: string): string {
   // "Quanto SOBROU tirando os gastos": a sobra já é entrada menos saída. Com
   // "gastos" na frase, a resposta virava o total gasto.
   if (/\bsobr(?:ou|a|aram|am|ando)\b/.test(t)) t = t.replace(/\s*,?\s*(?:tirando|descontando|depois\s+de\s+(?:tirar|descontar)|menos)\s+(?:todos?\s+)?(?:os\s+|as\s+)?(?:gastos|despesas|custos|contas|tudo)\b/g, '')
+  // "Quanto DEU O MECÂNICO?", "quanto saiu a revisão": o assunto vem sem
+  // preposição e se perdia — a resposta era o total gasto do mês INTEIRO.
+  // Só quando o assunto é coisa de gasto conhecida: "quanto deu a semana" e
+  // "quanto deu a uber" continuam como estavam.
+  t = t.replace(/^(\s*(?:e\s+)?quanto\s+(?:que\s+)?)(?:deu|foi|saiu|custou|ficou)\s+(?:o|a|os|as)\s+([a-z][a-z ]{2,30}?)(?=\s*(?:\?|$|\b(?:hoje|ontem|anteontem|esse|essa|este|esta|nesse|nessa|neste|nesta|no|na|em|do|da|de|semana|mes|ano)\b))/,
+    (m, ini: string, coisa: string) => guessCategory(coisa, 'expense') && !/^(?:semana|mes|dia|ano|uber|99|corridas?|viagens?)\b/.test(coisa) ? `${ini}gastei com ${coisa}` : m)
   // "Quanto falta PRA QUITAR o computador": o verbo ficava no filtro de texto,
   // e a resposta era "você não tem parcelamentos com 'quitar o computador'".
   t = t.replace(/\b(?:pra|para)\s+(?:quitar|terminar\s+de\s+pagar|acabar\s+de\s+pagar)\s+(o|a|os|as)\s+/g, (_m, art: string) => `d${art} `)
@@ -1107,6 +1113,14 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
     metric = 'net'
     metrica.valor.txType = ['income', 'expense']
     metrica.valor.label = 'Resultado'
+  }
+
+  // "Quanto DEU essa semana?", no motorista, é o faturamento (regra 34): sem
+  // verbo de gasto nem coisa de gasto como assunto. Respondia o total gasto.
+  if (driver && semVerbo && metric === 'sum' && /\bquanto\s+(?:que\s+)?(?:deu|rendeu|fechou)\b/.test(t0)
+    && !guessCategory(rest.texto, 'expense') && !categoriaSolta(state, rest.texto, 'expense')) {
+    metrica.valor.txType = ['income']
+    metrica.valor.label = 'Total recebido'
   }
 
   // Dois cartões citados numa pergunta é comparação entre eles, não filtro por

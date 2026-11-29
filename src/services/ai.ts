@@ -44,7 +44,7 @@ import { findAllDates, findUnresolvedTemporalHint } from '../assistant/dates'
 import { currentMonthToDate, parsePeriod } from '../assistant/query/period'
 import { GASTO_CONTRA_GANHO } from '../assistant/query/parse'
 import { adaptiveEnabled, buildPersonalModel } from '../assistant/personalModel'
-import { catById } from '../data/categories'
+import { catById, guessCategory } from '../data/categories'
 import { isDriver } from './profile'
 import {
   activeCards, cardInvoice, cardOutstanding, cardsOverview, currentInvoice, monthlyCommitments, activePlans,
@@ -1680,6 +1680,9 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   if (/quanto\s+(?:eu\s+)?(?:j[áa]\s+)?(?:gastei|gastou|torrei|saiu|foi)\b(?!\s*(?:com|de|em)\s+[a-zà-ú])/.test(t)
     && !/\b(?:com|de|em|no|na|nos|nas)\s+(?!r\$)[a-zà-ú]{3,}/.test(semPeriodo.slice(semPeriodo.search(/gastei|gastou|torrei|saiu|foi/)))
     && !/quanto\s+(?:eu\s+)?(?:posso|da\s+para|consigo)/.test(t)
+    // "Quanto saiu A REVISÃO": o assunto sem preposição é filtro, e quem
+    // responde é a consulta. Aqui saía o total gasto do mês inteiro.
+    && !(() => { const a = t.match(/\b(?:saiu|foi|deu|custou)\s+(?:o|a|os|as)\s+([a-zà-ú][a-zà-ú ]{2,30}?)(?=\s*(?:\?|$|\b(?:esse|essa|este|esta|nesse|nessa|hoje|ontem|semana|mes)\b))/); return !!a && !!guessCategory(a[1], 'expense') })()
     && !/\bpor\s+(?:dia|semana|mes)\b|\bao\s+dia\b|\bdiari[oa]\b|\bmedia\b/.test(t)
     // "Quanto FOI meu faturamento/lucro/resultado": o verbo é de ligação, e o
     // assunto é o dinheiro que entrou — não o gasto.
