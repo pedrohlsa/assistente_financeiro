@@ -1593,7 +1593,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
     const pct = g.total > 0 ? Math.round((ts.profit / g.total) * 100) : 0
     return { text: `Hoje: lucro de ${fmtBRL(ts.profit)} (real) contra meta de ${fmtBRL(g.total)} — ${pct}% concluída.${pct >= 100 ? ' 🎉 Meta batida!' : ` Faltam ${fmtBRL(g.total - ts.profit)}.`}` }
   }
-  if (/semana foi boa|como foi (?:a |minha |essa |esta )?semana|como (?:ta|t[aá]|esta|est[aá]|anda) (?:a |minha |essa |esta )?semana|semana (?:foi|t[aá]|esta|est[aá]) (?:boa|ruim|fraca|forte)|t[oô] melhor|estou melhor/.test(t)) {
+  if (/semana foi boa|como foi (?:a |minha |essa |esta )?semana|^(?:me\s+)?(?:resume|resuma|resumo\s+d[ae])\s+(?:a\s+|minha\s+|essa\s+|esta\s+)?semana\b|como (?:ta|t[aá]|esta|est[aá]|anda) (?:a |minha |essa |esta )?semana|semana (?:foi|t[aá]|esta|est[aá]) (?:boa|ruim|fraca|forte)|t[oô] melhor|estou melhor/.test(t)) {
     if (/\bm[eê]s\b/.test(t)) {
       const cur = monthStats(s), prev = prevMonthStats(s)
       const diff = cur.profit - prev.profit
@@ -1604,7 +1604,11 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
     const diff = cur.profit - prev.profit
     return {
       text: `Últimos 7 dias: ${fmtBRL(cur.income)} de receitas, ${fmtBRL(cur.expense)} de despesas, lucro de ${fmtBRL(cur.profit)} (dados reais).\n\n` +
-        (prev.profit !== 0 ? (diff >= 0 ? `Isso é ${fmtBRL(diff)} a mais que na semana anterior. Semana boa! 💪` : `Ficou ${fmtBRL(-diff)} abaixo da semana anterior.`) : 'Ainda não tenho a semana anterior completa para comparar.'),
+        (prev.profit === 0 ? 'Ainda não tenho a semana anterior completa para comparar.'
+          // Diferença abaixo de 2% é empate (regra 56): "Semana boa!" com R$ 18
+          // de diferença em R$ 2.200 coroava o acaso.
+          : Math.abs(diff) / Math.max(Math.abs(cur.profit), Math.abs(prev.profit)) < 0.02 ? `Praticamente igual à semana anterior: a diferença é de ${fmtBRL(Math.abs(diff))}.`
+          : diff > 0 ? `Isso é ${fmtBRL(diff)} a mais que na semana anterior. Semana boa! 💪` : `Ficou ${fmtBRL(-diff)} abaixo da semana anterior.`),
     }
   }
 

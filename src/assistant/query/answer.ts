@@ -204,7 +204,12 @@ export function leadSimNao(t: string, plan: AssistantQueryPlan, total: number, c
   const custo = plan.metric !== 'net' && plan.filter.txType?.length === 1 && plan.filter.txType[0] === 'expense'
   const piorou = custo ? d > 0 : d < 0
   if (pior || melhor) {
+    // "Fui melhor essa semana?" com R$ 18 de diferença em R$ 2.200: a
+    // separação não tem significado, e "Sim, melhorou" coroava o acaso (regra 56).
+    // A resposta ainda começa por sim ou não (regra 57).
+    const base = Math.max(Math.abs(total), Math.abs(compareTotal))
     const sim = pior ? piorou : !piorou
+    if (base > 0 && Math.abs(d) / base < 0.02) return `${sim ? 'Sim' : 'Não'}, ${piorou ? 'piorou' : 'melhorou'}, mas por pouco: a diferença é de ${fmtBRL(Math.abs(d))}, menos de 2%. `
     return `${sim ? 'Sim' : 'Não'}, ${piorou ? 'piorou' : 'melhorou'}. `
   }
   const sim = sobe ? d > 0 : d < 0
@@ -227,6 +232,11 @@ export function composeAnswer(r: AssistantQueryResult): string {
       && r.caveats.length) return r.caveats.join('\n\n')
     if (p.source === 'recurring' && p.filter.plannedOnly && p.filter.txType?.[0] === 'income') {
       return `Não há entradas recorrentes previstas em aberto ${periodo}. Cadastre as entradas em Planejamento para eu calcular essa previsão.`
+    }
+    // "Quanto eu ECONOMIZEI esse mês?" sem nada guardado: a sobra do mês não é
+    // dinheiro guardado (regra 5), e "não tenho lançamento" não explicava isso.
+    if (p.source === 'transactions' && p.filter.txType?.length === 1 && p.filter.txType[0] === 'saving' && !p.filter.text && !p.filter.categories?.length) {
+      return `Nada guardado ${periodo}: você não registrou nenhum valor como guardado. A sobra do mês (o que entrou menos o que saiu) não conta como guardada.\n\nQuando separar dinheiro, diga, por exemplo, "guardei 200", que eu registro.`
     }
     const base = FONTE_VAZIA[p.source] || 'Não tenho dados para isso'
     const origins = p.filter.origins?.join(', ')

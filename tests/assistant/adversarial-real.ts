@@ -4229,7 +4229,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const texto = limpa(r.reply)
       out.push(result(id, r.reply, `${brl(atual)} nos últimos 7 dias contra ${brl(anterior)} na semana anterior`,
         // A pergunta de sim ou não ganha "Sim, …"/"Não, …" na frente (regra 57).
-        rotuloEsperado.test(texto.replace(/^(?:Sim|Não), [a-z]+\. /, ''))
+        rotuloEsperado.test(texto.replace(/^(?:Sim|Não), [a-z]+(?:, mas por pouco: [^.]*\d,\d{2}, menos de 2%)?\. /, ''))
           && texto.includes(brl(atual)) && texto.includes(`Na semana passada: ${brl(anterior)}`)
           && !/este m[êe]s/i.test(texto) && r.actions.length === 0))
     }
@@ -4259,7 +4259,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const gasto7 = soma(sete[0], sete[1], 'expense'); const gastoAntes = soma(antes[0], antes[1], 'expense')
     const melhor = await turnoHoje(st, 'to melhor que semana passada?')
     out.push(result('J-sim-nao-melhor', melhor.reply, net7 > netAntes ? 'Sim, melhorou.' : 'Não, piorou.',
-      limpa(melhor.reply).startsWith(net7 > netAntes ? 'Sim, melhorou.' : 'Não, piorou.')))
+      /^(?:Sim, melhorou|Não, piorou)(?:\.|, mas por pouco)/.test(limpa(melhor.reply)) && limpa(melhor.reply).startsWith(net7 > netAntes ? 'Sim, melhorou' : 'Não, piorou')))
     const gastou = await turnoHoje(st, 'gastei mais que semana passada?')
     out.push(result('J-sim-nao-gastei-mais', gastou.reply, gasto7 > gastoAntes ? 'Sim, subiu.' : 'Não, caiu.',
       limpa(gastou.reply).startsWith(gasto7 > gastoAntes ? 'Sim, subiu.' : 'Não, caiu.')))
@@ -5771,7 +5771,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const r = limpa((await turnoHoje(rico, msg)).reply)
       out.push(result(id, r, doMes > 0 ? `${fmt(doMes)} guardados no mês` : 'sem depósito até hoje: diz que não há lançamento, nunca "Total gasto"',
         doMes > 0 ? r.includes(fmt(doMes)) && !/Não tenho nenhum lançamento|Total gasto/.test(r)
-          : /Não tenho nenhum lançamento|R\$ 0,00/.test(r) && !/Total gasto/.test(r)))
+          : /Não tenho nenhum lançamento|R\$ 0,00|^Nada guardado/.test(r) && !/Total gasto/.test(r)))
     }
   }
 
@@ -15097,6 +15097,37 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const { r, a } = await acoes(message, autonomoRico(today))
       out.push(result('AY-onde-trabalho-' + i, { message, response: r }, `origem ${origem}`,
         a.length === 1 && a[0].amount === 1800 && normalizeName(a[0].origin || '') === normalizeName(origem) && !/trabalhei/i.test(r.reply)))
+    }
+  }
+
+
+  // AZ — "fui melhor essa semana ou na passada", empate no resumo e nada guardado.
+  {
+    const today = '2026-11-25'
+    {
+      // Respondia o total GASTO da semana.
+      const r = await orchestrate({ state: motoristaRico(today), message: 'fui melhor essa semana ou na passada?', today, remoteEnabled: false })
+      out.push(result('AZ-melhor-ou-passada', { reply: r.response.reply }, 'compara o resultado das duas semanas',
+        /Resultado nos últimos 7 dias/.test(r.response.reply) && /semana passada/i.test(r.response.reply) && !/^Total gasto/.test(r.response.reply)))
+    }
+    {
+      // Diferença abaixo de 2% é empate (regra 56), na comparação e no resumo.
+      const hoje = todayISO()
+      const s = motoristaRico(hoje)
+      const cur = periodStats(s, addDays(hoje, -6), hoje, hoje).profit
+      const prev = periodStats(s, addDays(hoje, -13), addDays(hoje, -7), hoje).profit
+      s.transactions.push({ id: 'ajuste-empate', type: 'income', amount: Math.round((cur - prev - 10) * 100) / 100, category: 'corridas', date: addDays(hoje, -10) } as any)
+      const r = await turnoHoje(s, 'como foi minha semana?')
+      out.push(result('AZ-resumo-empate', { reply: r.reply }, 'praticamente igual à semana anterior',
+        /Praticamente igual à semana anterior/.test(r.reply) && !/Semana boa/.test(r.reply)))
+      const r2 = await turnoHoje(s, 'resume minha semana')
+      out.push(result('AZ-resume-semana', { reply: r2.reply }, 'resumo da semana', /^Últimos 7 dias:/.test(r2.reply)))
+    }
+    {
+      // "Não tenho nenhum lançamento" não dizia que sobra não é dinheiro guardado (regra 5).
+      const r = await orchestrate({ state: motoristaRico(today), message: 'quanto eu economizei esse mês?', today, remoteEnabled: false })
+      out.push(result('AZ-nada-guardado', { reply: r.response.reply }, 'nada guardado; sobra não conta',
+        /^Nada guardado este mês/.test(r.response.reply) && /sobra do mês/.test(r.response.reply)))
     }
   }
 

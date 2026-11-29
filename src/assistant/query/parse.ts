@@ -134,6 +134,10 @@ export function normalizeQuery(input: string): string {
   // projeção dos próximos meses (que respondia com parcelas futuras).
   t = t.replace(/\b(?:qual|que)\s+(?:foi|era)\s+(?:o\s+)?(?:meu\s+)?mes\s+mais\s+(?:apertado|pesado|dificil|ruim|complicado|puxado)\b/g, 'qual foi meu pior mes')
     .replace(/\b(?:o\s+)?mes\s+mais\s+(?:apertado|pesado|dificil|ruim|complicado|puxado)\s+(?:foi|que\s+(?:eu\s+)?(?:tive|passei))\b/g, 'meu pior mes foi')
+  // "FUI MELHOR essa semana OU na passada?": a escolha entre dois períodos é a
+  // comparação de resultado (regra 56). Respondia o total gasto da semana.
+  t = t.replace(/\b(?:(?:eu\s+)?(?:fui|fiquei|estive|andei)\s+)?(melhor|pior)\s+(?:n?ess[ae]|n?est[ae])\s+(semana|mes|quinzena)\s+ou\s+(?:n[ao]\s+)?(?:a\s+|o\s+)?(?:(?:semana|mes|quinzena)\s+)?(passad[ao]|anterior|retrasad[ao])\b/,
+    (_m, cmp: string, unidade: string, qual: string) => `${unidade === 'mes' ? 'este' : 'esta'} ${unidade} foi ${cmp} que ${unidade === 'mes' ? 'o' : 'a'} ${unidade} ${qual}`)
   // "Quanto SOBROU tirando os gastos": a sobra já é entrada menos saída. Com
   // "gastos" na frase, a resposta virava o total gasto.
   if (/\bsobr(?:ou|a|aram|am|ando)\b/.test(t)) t = t.replace(/\s*,?\s*(?:tirando|descontando|depois\s+de\s+(?:tirar|descontar)|menos)\s+(?:todos?\s+)?(?:os\s+|as\s+)?(?:gastos|despesas|custos|contas|tudo)\b/g, '')

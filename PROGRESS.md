@@ -7970,3 +7970,10 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - "Troquei a relação da moto, 280" registra a manutenção. Kit relação, corrente, coroa e pinhão entraram nos itens. "Paguei 280 na relação da moto" vai para Manutenção.
 - "Fiz um bico de pedreiro, 200" e "fiz uma diária de garçom, 150" registram receita de Freelance com a descrição. Antes, caíam na ajuda. "Diária de carro" fica de fora, porque é locação.
 - "Recebi meu salário do mercado onde trabalho" grava a origem "Mercado". Antes, o corretor trocava "trabalho" por "trabalhei", e a oração inteira entrava na origem. Uma oração relativa ("onde", "que eu") agora encerra o nome do pagador.
+
+### Escolha entre semanas, empate e nada guardado (`AZ`)
+
+- "Fui melhor essa semana ou na passada?" e "fui pior esse mês ou no passado?" comparam o resultado dos dois períodos. Antes, a primeira respondia o total gasto da semana.
+- Comparação de melhor ou pior com diferença abaixo de 2% começa por sim ou não (regra 57) e diz que foi por pouco (regra 56): "Sim, melhorou, mas por pouco: a diferença é de R$ 6,96, menos de 2%." Os oráculos `H-` e `J-` aceitam esse acréscimo.
+- "Como foi minha semana?" com diferença abaixo de 2% diz "Praticamente igual à semana anterior". Antes, dizia "Semana boa!" por R$ 18 em R$ 2.200. "Resume minha semana" dá o mesmo resumo; antes, caía na ajuda.
+- "Quanto eu economizei esse mês?" sem nada guardado diz "Nada guardado este mês" e explica que a sobra do mês não conta como guardada (regra 5). O oráculo `RV-` aceita essa frase.
