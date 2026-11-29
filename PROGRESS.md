@@ -7905,3 +7905,11 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - "Hoje deu 320, 80 de gasolina" e "ontem fiz 410, 30 de almoço e 100 de gnv" registram a receita de corridas junto com os gastos. Antes, os R$ 320 sumiam e só o abastecimento ficava. Vale só para o motorista, e só quando o valor abre a frase e não é o mesmo de um gasto.
 - "Quantas corridas faltam pra bater a meta?" e "quantas viagens ainda preciso fazer pra meta?" respondem "Cerca de N corridas", com o ganho médio por viagem dos últimos 30 dias e a base. Antes, a primeira começava por "Ainda não" e a segunda mostrava a composição da meta. Sem 20 viagens registradas no período, o app diz que falta amostra (regra 43).
 - A composição da meta escrevia "Restam 1 dias". Agora escreve "Resta 1 dia".
+
+### Multa, água de beber e caixinha (`AM`)
+
+- "Multa de 195 que chegou hoje", "tomei uma multa de 130" e "chegou uma multa de 88,38" respondem que a multa ainda não é pagamento e não registram nada. A resposta mostra a frase para quando ela for paga, com o valor dito. Antes, o app perguntava se os R$ 195 foram ganho ou gasto, e "Ganhei" virava receita de corrida (regra 69). Vale para todos os perfis.
+- "Paguei a multa de 195 que chegou" registra a despesa. Antes, o "que chegou" barrava o registro e a frase caía na ajuda. Com verbo de pagar no início, a oração "que chegou/veio" só identifica a conta.
+- "15 de água e salgado", "comprei uma água 4" e "garrafa de água" vão para Alimentação. "Paguei 80 de água" e "luz e água" continuam em Casa.
+- Numa lista com vários valores, o último pode pagar dois itens: "60 de gnv e 15 de café e pão" descreve "Café e pão". Antes, o "e pão" sumia.
+- "O passageiro me deu 20 de caixinha" registra a receita com a descrição Gorjeta.

@@ -32,7 +32,7 @@ import {
   planoDeGuardar, prazoDasContas, RESERVE_WITHDRAWAL_REPLY, retiraDaReserva,
 } from '../assistant/cashQuestions'
 import type { PerguntaDeConta, PerguntaDeFatura, PlanoDeGuardar } from '../assistant/cashQuestions'
-import { COBRADO_SEM_PAGAR, CORRIDA_CANCELADA, describeAction, parseNaturalFull, REAJUSTE, SAQUE } from './nlp'
+import { COBRADO_SEM_PAGAR, CORRIDA_CANCELADA, MULTA_CHEGOU, MULTA_SEM_PAGAR, MULTA_PAGA, describeAction, parseNaturalFull, REAJUSTE, SAQUE } from './nlp'
 import { answerFuelPrice, answerOdometer, answerTarget, answerWorkedDays, COMBUSTIVEL_POR_DIA_TRABALHADO, driverInsight, PEDE_MINIMO_POR_KM } from '../assistant/driverInsights'
 import { answerVehicleCost, answerVehicleMonthly } from '../assistant/vehicleCost'
 import { answerDrivingShift, perceivesDrivingFatigue, FALTAM_VIAGENS_POR_APP, PARE_PARA_DESCANSAR } from '../assistant/driverAdvice'
@@ -1490,6 +1490,12 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
     const valor = v ? parseMoney(v[1]) : NaN
     return { text: `Entendi: ${Number.isFinite(valor) && valor > 0 ? `${fmtBRL(valor)} ` : ''}a receber — não registrei, porque o dinheiro ainda não entrou.\n\n`
       + `Quando pagar, diga "recebi ${Number.isFinite(valor) && valor > 0 ? fmtNum(valor, valor % 1 ? 2 : 0) : '150'} do cliente" que eu lanço.` }
+  }
+  if (MULTA_SEM_PAGAR.test(input) && MULTA_CHEGOU.test(input) && !MULTA_PAGA.test(input) && !/\?\s*$/.test(input)) {
+    const dito = t.match(/(?<![\d.,])(\d+(?:[.,]\d+)*)(?![\d.,])/)
+    const exemplo = dito ? `paguei a multa de ${dito[1]}` : 'paguei a multa de 130'
+    return { text: 'Multa que chegou ainda não é pagamento: não registrei nada.\n\n'
+      + `Quando pagar, diga "${exemplo}", que eu lanço. Se quiser lembrar do prazo, cadastre o vencimento em Planejamento.` }
   }
   if (CORRIDA_CANCELADA.test(input) && !/\btaxa\s+de\s+cancelamento\b/.test(t)) {
     return { text: 'Corrida cancelada não é receita: não registrei nada.\n\n'

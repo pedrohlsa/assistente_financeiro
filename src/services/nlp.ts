@@ -862,6 +862,15 @@ function driverDayResult(input: string, actions: ParsedAction[], dayHint?: boole
  */
 export const COBRADO_SEM_PAGAR = /(?<![\wÀ-ÿ])(?:cobrei|mandei\s+a\s+cobran[çc]a|emiti\s+(?:a\s+)?(?:nota|cobran[çc]a))\b[^.;!?]*?(?:\b(?:mas|e|so\s+que|só\s+que)\s+)?(?:ele|ela|eles|elas|o\s+cliente|a\s+cliente|ninguem|ningu[ée]m)?\s*(?:ainda\s+)?n[ãa]o\s+(?:me\s+)?(?:pagou|pagaram|caiu|entrou|recebi)/i
 
+/**
+ * "Multa de 195 que chegou hoje", "tomei uma multa de 130": a multa CHEGOU, não
+ * foi paga. Perguntava se os R$ 195 foram ganho ou gasto — e "Ganhei" virava
+ * corrida. Regra 69: dinheiro dito não é dinheiro que saiu.
+ */
+export const MULTA_SEM_PAGAR = /(?<![\wÀ-ÿ])multa(?![\wÀ-ÿ])/i
+export const MULTA_PAGA = /(?<![\wÀ-ÿ])(?:paguei|pago|pagamos|quitei|gastei|acertei|pagou|pagar(?:ei)?|debitou|descontou)(?![\wÀ-ÿ])/i
+export const MULTA_CHEGOU = /(?<![\wÀ-ÿ])(?:chegou|chegaram|veio|vieram|recebi|tomei|levei|ganhei|apareceu|caiu)(?![\wÀ-ÿ])/i
+
 export const CORRIDA_CANCELADA = /(?<![\wÀ-ÿ])(?:cancel(?:aram|ou|ei|amos)\b[^.;!?]*\bcorridas?\b|corridas?\b[^.;!?]*\bcancelad[ao]s?\b)/i
 
 export const RIDE_EVALUATION_REQUEST = /\b(?:vale(?:\s+a\s+pena)?|compensa|aceito|pego|(?:devo|posso|vale)\s+(?:aceitar|pegar)|(?:d[áa]|serve)\s+(?:pra|para)\s+(?:aceitar|pegar))\b/i
@@ -913,6 +922,16 @@ export const UMA_CORRIDA_NOMEADA = /(?<![\p{L}\p{M}])(?:(?:uma|1|numa|outra|mais
  * item só ("Pão", "Luz", "Ovo"). Com DOIS valores são dois gastos, e nada muda.
  */
 function descricaoComItens(input: string, actions: ParsedAction[]): ParsedAction[] {
+  // "60 de gnv e 15 de CAFÉ E PÃO": o último valor da lista também pode pagar
+  // dois itens. O "e pão" sumia da descrição.
+  if (actions.length > 1) {
+    const ultimo = actions[actions.length - 1]
+    const valores = [...input.matchAll(/\d+(?:[.,]\d+)*/g)]
+    const fim = valores[valores.length - 1]
+    if (ultimo.kind !== 'expense' || !fim || parseNum(fim[0]) !== ultimo.amount) return actions
+    const [corrigido] = descricaoComItens(input.slice(fim.index), [ultimo])
+    return corrigido === ultimo ? actions : [...actions.slice(0, -1), corrigido]
+  }
   if (actions.length !== 1 || actions[0].kind !== 'expense') return actions
   const numeros = input.match(/\d+(?:[.,]\d+)*/g) || []
   if (numeros.length !== 1) return actions
@@ -925,7 +944,12 @@ function descricaoComItens(input: string, actions: ParsedAction[]): ParsedAction
   const nomes = itens.map(x => x.trim()).filter(Boolean)
   const descricao = sentenceCase(nomes.length > 2 ? `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}` : nomes.join(' e '))
   const a = actions[0] as Extract<ParsedAction, { kind: 'expense' }>
-  const categoria = a.category && a.category !== 'outros-out' ? a.category : (guessCategory(nomes.join(' '), 'expense') || a.category)
+  // "15 de ÁGUA E SALGADO": com comida do lado, a água é a de beber, não a
+  // conta. Antes ia para Casa.
+  const aguaDeBeber = a.category === 'casa' && nomes.some(n => /^[áa]gua$/i.test(n))
+    && nomes.some(n => guessCategory(n, 'expense') === 'alimentacao')
+  const categoria = aguaDeBeber ? 'alimentacao'
+    : a.category && a.category !== 'outros-out' ? a.category : (guessCategory(nomes.join(' '), 'expense') || a.category)
   return [{ ...a, description: descricao, ...(categoria ? { category: categoria } : {}) }]
 }
 
@@ -940,6 +964,11 @@ export function parseNaturalFull(
   // "A Casa 1 atrasou o aluguel": o único número é o NOME do imóvel. Lido
   // como valor, o app perguntava se foram R$ 1,00 recebidos ou pagos.
   if (soNumeroDeNome(input)) return { actions: [] }
+  // "Paguei a multa de 195 QUE CHEGOU": com verbo de pagar, a oração relativa só
+  // identifica a conta. Sem ela, o "chegou" barrava o registro e caía na ajuda.
+  if (/^\s*(?:eu\s+)?(?:j[áa]\s+)?(?:paguei|quitei)(?![\wÀ-ÿ])/i.test(input)) {
+    input = input.replace(/\s+que\s+(?:tinha\s+)?(?:chegou|chegado|veio|vindo)(?![\wÀ-ÿ])/i, '')
+  }
   // "Gastei ENTRE 40 E 50 no bar": o valor não foi dito. Registrar 50 e
   // perguntar pelos 40 era escolher sozinho; a pergunta oferece os dois.
   const faixa = input.match(/(?<![\wÀ-ÿ])entre\s+(?:r\$\s*)?(\d+(?:[.,]\d+)?)\s+e\s+(?:r\$\s*)?(\d+(?:[.,]\d+)?)(?![\d.,])(?!\s*(?:km|h(?![\wÀ-ÿ])|horas?|dias?|min))/i)
@@ -993,6 +1022,7 @@ export function parseNaturalFull(
   if (SAQUE.test(input) && !/\b(?:paguei|gastei|comprei|recebi|ganhei|faturei)\b/i.test(input)) return { actions: [] }
   if (CORRIDA_CANCELADA.test(input) && !/\btaxa\s+de\s+cancelamento\b/i.test(input)) return { actions: [] }
   if (COBRADO_SEM_PAGAR.test(input)) return { actions: [] }
+  if (MULTA_SEM_PAGAR.test(input) && MULTA_CHEGOU.test(input) && !MULTA_PAGA.test(input)) return { actions: [] }
   // "Meu salário É (de) 3.200": o valor do salário, não um recebimento.
   if (/^\s*(?:o\s+)?meu\s+sal[áa]rio\s+(?:é|e|eh|est[áa]|fica)\s+(?:de\s+|em\s+)?(?:r\$\s*)?\d/i.test(input)) return { actions: [] }
   if (RIDE_OFFER_NOTICE.test(input) && !/\b(?:paguei|gastei|recebi|ganhei|faturei|entrou|me\s+pagaram)\b/i.test(input.replace(RIDE_OFFER_NOTICE, ' '))) {
@@ -1397,7 +1427,7 @@ function matchCardName(text: string, compra = false): string | undefined {
 }
 
 /** Dinheiro que o motorista recebe além da corrida: gorjeta, bônus, promoção, taxas. */
-const EXTRA_DE_CORRIDA = String.raw`gorjeta|b[oô]nus|promo[cç][aã]o|incentivo|taxa\s+de\s+(?:cancelamento|limpeza|espera)`
+const EXTRA_DE_CORRIDA = String.raw`gorjeta|caixinha|b[oô]nus|promo[cç][aã]o|incentivo|taxa\s+de\s+(?:cancelamento|limpeza|espera)`
 const WORK_KM = String.raw`(km|quil[oô]metros?|m|metros?)\b`
 /** Frase que relata o turno: só nela um "190km" solto é distância trabalhada. */
 const TURNO_DITO = /\b(?:rodei|rodando|trabalhei|corridas|viagens|horas?|turno|hj|hoje|fechei|faturei|encerrei)\b|\d\s*h\b/i
@@ -1814,7 +1844,7 @@ function parseClause(input: string): ParsedAction[] {
         : platform === '99' ? '99'
           : /^indriver?$/.test(platform) ? 'inDrive'
             : platform.includes('privada') ? 'Corrida privada'
-              : extra ? sentenceCase(extra.toLowerCase().replace(/^bonus\b/, 'bônus').replace(/^promocao\b/, 'promoção'))
+              : extra ? sentenceCase(extra.toLowerCase().replace(/^caixinha\b/, 'gorjeta').replace(/^bonus\b/, 'bônus').replace(/^promocao\b/, 'promoção'))
                 : undefined
       const context = platform || (VERBO_DE_PAGAR.test(text) ? janelaLocal(text, at, at + inc[0].trimEnd().length) : text)
       valoresLidos.add(posicaoDoValor(at, inc[1]))

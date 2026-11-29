@@ -14789,6 +14789,49 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // AM — multa que chegou, água de beber, último item da lista e caixinha.
+  {
+    const today = '2026-11-25'
+    for (const perfil of ['driver', 'autonomo'] as const) {
+      const state = perfil === 'driver' ? motoristaRico(today) : autonomoRico(today)
+      for (const [i, message] of ['multa de 195 que chegou hoje', 'tomei uma multa de 130', 'chegou uma multa de 88,38'].entries()) {
+        // Perguntava se os R$ 195 foram ganho ou gasto, e "Ganhei" virava corrida.
+        const r = await orchestrate({ state, message, today, remoteEnabled: false })
+        out.push(result(`AM-multa-chegou-${perfil}-${i}`, { message, response: r.response }, 'não registra e diz como registrar',
+          r.response.actions.length === 0 && r.response.mode === 'answer' && /não registrei/i.test(r.response.reply)
+          && r.response.reply.includes(`paguei a multa de ${message.match(/\d+(?:,\d+)?/)![0]}`)))
+      }
+    }
+    for (const [i, [message, valor]] of ([['paguei a multa de 195 que chegou', 195], ['paguei a multa de 130', 130]] as const).entries()) {
+      // A oração "que chegou" barrava o registro e caía na ajuda.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      const a = (r.response.actions as any[])[0]?.action
+      out.push(result('AM-multa-paga-' + i, { message, response: r.response }, `despesa de ${valor}`, a?.kind === 'expense' && a.amount === valor))
+    }
+    for (const [i, [message, cat, desc]] of ([
+      ['gastei 15 de água e salgado', 'alimentacao', 'Água e salgado'],
+      ['comprei uma água 4', 'alimentacao', undefined],
+      ['gastei 60 de gnv e 15 de água e salgado', 'alimentacao', 'Água e salgado'],
+      ['gastei 60 de gnv e 15 de café e pão', 'alimentacao', 'Café e pão'],
+      ['paguei 80 de água', 'casa', undefined],
+      ['paguei 50 de luz e água', 'casa', 'Luz e água'],
+    ] as const).entries()) {
+      // A água ao lado de comida ia para Casa, e o "e pão" do último item sumia.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      const gastos = (r.response.actions as any[]).map(x => x.action).filter(a => a.kind === 'expense')
+      const a = gastos[gastos.length - 1]
+      out.push(result('AM-item-' + i, { message, response: r.response }, `${cat} ${desc ?? ''}`,
+        a?.category === cat && (desc === undefined || a.description === desc)))
+    }
+    for (const [i, message] of ['o passageiro me deu 20 de caixinha', 'ganhei 20 de caixinha'].entries()) {
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      const a = (r.response.actions as any[])[0]?.action
+      out.push(result('AM-caixinha-' + i, { message, response: r.response }, 'receita Gorjeta',
+        a?.kind === 'income' && a.amount === 20 && a.description === 'Gorjeta'))
+    }
+  }
+
   return out
 }
 
