@@ -7992,3 +7992,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 ### Dia parado dito como aviso (`BC`)
 
 - "Hoje não rodei", "não ganhei nada hoje", "rodei 0 km hoje", "a uber me bloqueou hoje" e "tô doente, não vou rodar essa semana" respondem, no motorista, que dia sem rodar não precisa de lançamento. Antes, as respostas eram "isso não aconteceu" (como se o app tivesse proposto algo) ou a ajuda. O reconhecimento mora em `ehDiaParado()` (`services/ai.ts`), usado pelo roteador antigo e pelo orquestrador. Fora do motorista, nada muda.
+
+### Preço de cada com "a" (`BD`)
+
+- "Comprei 2 águas a 3 reais", "comprei 3 coxinhas a 6" e "paguei 4 pedágios a 5,40" registram um gasto com o total (R$ 6, R$ 18, R$ 21,60). Antes, a primeira virava R$ 2 com a descrição "Águas a 3", e os R$ 3 ficavam sem ação. O "a" antes do valor marca o preço de cada; `precoPorUnidade()` (`clauses.ts`) só deixa o "cada" explícito para o leitor que já existia.
+- "2 águas" fica em Outros. A palavra "águas" não virou palavra-chave de Alimentação, porque "as águas do condomínio" iria junto.

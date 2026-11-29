@@ -15186,6 +15186,19 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BD — "N coisas a M reais" é preço de cada.
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, total]] of ([['comprei 2 águas a 3 reais', 6], ['comprei 3 coxinhas a 6', 18], ['paguei 4 pedágios a 5,40', 21.6]] as const).entries()) {
+      // Virava R$ 2 com a descrição "Águas a 3", e os R$ 3 ficavam sem ação.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      const a = (r.response.actions as any[]).map(x => x.action)
+      out.push(result('BD-preco-de-cada-' + i, { message, response: r.response }, `um gasto de ${total}`,
+        r.response.mode === 'propose_actions' && a.length === 1 && a[0].kind === 'expense' && a[0].amount === total && !/\sa\s\d/.test(a[0].description || '')))
+    }
+  }
+
   return out
 }
 

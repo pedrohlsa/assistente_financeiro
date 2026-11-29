@@ -1679,14 +1679,23 @@ export function appAntesDoValor(input: string): string {
     `${lead}ganhei ${amount}${qual ? ' ' + qual.toLowerCase() : ''} na ${plat(app)}`)
 }
 
+/**
+ * "Comprei 2 águas A 3 reais": o "a" antes do valor marca o preço de cada.
+ * Sem o "cada", virava R$ 2 com a descrição "Águas a 3". A forma com "cada"
+ * já era lida; aqui ela só fica explícita.
+ */
+function precoPorUnidade(text: string): string {
+  return text.replace(/^(\s*(?:eu\s+)?(?:(?:hoje|ontem)\s+)?(?:comprei|paguei|peguei|tomei|comi)\s+(?:[2-9]|[1-9]\d)\s+[a-zà-úç]+(?:\s+de\s+[a-zà-úç]+)?\s+a\s+(?:r\$\s*)?\d+(?:[.,]\d+)?(?:\s*(?:reais|real|conto?s?))?)(?!\s*cada)(?=\s*[.!]?\s*$)/i, '$1 cada')
+}
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
 ): MessageAnalysis {
   const today = opts?.today || todayISO()
   // "Meu 13º caiu 1600": o 13 é o NOME do salário extra, não R$ 13,00.
-  const original = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(input.trim(), today)) : input.trim())
-    .replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1')))))))))))
+  const original = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(input.trim(), today)) : input.trim())
+    .replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1'))))))))))))
   // Números por extenso viram algarismos ANTES dos regex, para reaproveitar
   // todo o parser já testado em vez de duplicá-lo.
   const { text: normalized } = normalizeNumberWords(original)
