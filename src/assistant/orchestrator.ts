@@ -13,6 +13,7 @@ import { isRevertFailure, lastReversibleBatch, revertBatchPure } from './journal
 import { editActionFor, findEditCandidates, parseEditRequest, parseSpokenCorrection } from './editSaved'
 import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
+import { answerPerDayTarget } from './perDayTarget'
 import { editBlockReason, findGoalByExactName } from './execute'
 import { matchInvoiceChoice, prepareInvoicePayments } from './invoicePayment'
 import type {
@@ -3377,6 +3378,9 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
   // como lista, os R$ 350 viravam uma DESPESA. O app pergunta qual foi, com a
   // proposta pronta em cada opção.
   if (!input.pending?.length && !input.pendingClarification) {
+    const porDia = answerPerDayTarget(input.state, input.message, today)
+    if (porDia) return { draft: input.draft || null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: porDia } }
     const duvida = await valorEmDuvida(input, today)
     if (duvida) return duvida
     const gorjeta = await gorjetaDentroOuFora(input)

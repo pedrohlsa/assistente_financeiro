@@ -14899,6 +14899,51 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // AQ — quanto por dia até um prazo, folga que "atrapalha" e "tirando tudo".
+  {
+    const today = '2026-11-25' // quarta-feira; o motorista do fixture trabalha de segunda a sábado
+    for (const [i, [message, porDia]] of ([
+      ['preciso juntar 550 até sexta, quanto por dia?', 'R$ 183,34'],
+      ['quanto preciso fazer por dia pra pagar 550 do aluguel do carro até sexta?', 'R$ 183,34'],
+      ['quanto preciso tirar por dia até dia 5 pra juntar 800?', 'R$ 80,00'],
+    ] as const).entries()) {
+      // A primeira criava uma meta "Objetivo"; a segunda perguntava se os R$ 550 foram recebidos ou pagos.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('AQ-por-dia-' + i, { message, response: r.response }, `${porDia} por dia, sem ação`,
+        r.response.actions.length === 0 && r.response.mode === 'answer' && r.response.reply.replace(/\u00a0/g, ' ').startsWith(`${porDia} por dia`)
+        && /Nada foi registrado/.test(r.response.reply)))
+    }
+    {
+      // Sem valor e sem conta cadastrada: pergunta o valor. Com a conta cadastrada, usa o valor e o vencimento dela.
+      const semConta = await orchestrate({ state: motoristaRico(today), message: 'quanto preciso fazer por dia pra pagar o aluguel do carro?', today, remoteEnabled: false })
+      const comConta = motoristaRico(today)
+      comConta.recurring = [{ id: 'carro', name: 'Aluguel do carro', amount: 600, frequency: 'monthly', dueDay: 28, startDate: '2026-11-28', category: 'aluguel-veiculo', active: true } as any]
+      const r = await orchestrate({ state: comConta, message: 'quanto preciso fazer por dia pra pagar o aluguel do carro?', today, remoteEnabled: false })
+      out.push(result('AQ-por-dia-conta-cadastrada', { semConta: semConta.response, comConta: r.response }, 'pergunta o valor; depois R$ 150,00 por dia até 28/11',
+        semConta.response.actions.length === 0 && /^Quanto é esse valor\?/.test(semConta.response.reply)
+        && r.response.actions.length === 0 && r.response.reply.replace(/\u00a0/g, ' ').startsWith('R$ 150,00 por dia') && r.response.reply.includes('28/11/2026')))
+    }
+    {
+      const r = await orchestrate({ state: autonomoRico(today), message: 'preciso juntar 900 até dia 10, quanto por dia?', today, remoteEnabled: false })
+      // Fora do motorista, "por dia" é dia corrido: 16 dias de 25/11 a 10/12.
+      out.push(result('AQ-por-dia-autonomo', { response: r.response }, 'R$ 56,25 por dia em 16 dias',
+        r.response.actions.length === 0 && r.response.reply.replace(/\u00a0/g, ' ').startsWith('R$ 56,25 por dia') && /16 dias/.test(r.response.reply)))
+    }
+    for (const [i, [message, inicio]] of ([['se eu folgar amanhã atrapalha?', 'Sim, um pouco.'], ['se eu folgar no domingo prejudica?', 'Não, para a meta não.']] as const).entries()) {
+      // Caía em "esse tipo de cenário eu ainda não sei simular".
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('AQ-folga-atrapalha-' + i, { message, response: r.response }, inicio,
+        r.response.actions.length === 0 && r.response.reply.startsWith(inicio)))
+    }
+    for (const [i, message] of ['quanto sobrou limpo esse mês tirando tudo?', 'quanto sobrou esse mês tirando os gastos?'].entries()) {
+      // A primeira dizia "Resultado sem tudo"; a segunda respondia o total GASTO.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('AQ-sobrou-tirando-' + i, { message, reply: r.response.reply }, 'Resultado este mês',
+        /^Resultado este mês/.test(r.response.reply) && !/sem tudo|Total gasto/.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 

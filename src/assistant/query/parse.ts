@@ -134,6 +134,9 @@ export function normalizeQuery(input: string): string {
   // projeção dos próximos meses (que respondia com parcelas futuras).
   t = t.replace(/\b(?:qual|que)\s+(?:foi|era)\s+(?:o\s+)?(?:meu\s+)?mes\s+mais\s+(?:apertado|pesado|dificil|ruim|complicado|puxado)\b/g, 'qual foi meu pior mes')
     .replace(/\b(?:o\s+)?mes\s+mais\s+(?:apertado|pesado|dificil|ruim|complicado|puxado)\s+(?:foi|que\s+(?:eu\s+)?(?:tive|passei))\b/g, 'meu pior mes foi')
+  // "Quanto SOBROU tirando os gastos": a sobra já é entrada menos saída. Com
+  // "gastos" na frase, a resposta virava o total gasto.
+  if (/\bsobr(?:ou|a|aram|am|ando)\b/.test(t)) t = t.replace(/\s*,?\s*(?:tirando|descontando|depois\s+de\s+(?:tirar|descontar)|menos)\s+(?:todos?\s+)?(?:os\s+|as\s+)?(?:gastos|despesas|custos|contas|tudo)\b/g, '')
   // "Quanto falta PRA QUITAR o computador": o verbo ficava no filtro de texto,
   // e a resposta era "você não tem parcelamentos com 'quitar o computador'".
   t = t.replace(/\b(?:pra|para)\s+(?:quitar|terminar\s+de\s+pagar|acabar\s+de\s+pagar)\s+(o|a|os|as)\s+/g, (_m, art: string) => `d${art} `)
@@ -728,6 +731,9 @@ function extrairExclusao(t: string): { valor: string; matched: string } | undefi
   // casa com nada — e o total saía igual, com cara de total sem o cimento.
   const m = t.match(new RegExp(String.raw`\b(?:tirando|sem|fora|exceto|desconsiderando|descontando)\s+(?:contar\s+|considerar\s+|incluir\s+|botar\s+|por\s+)?(?:o\s+|a\s+|os\s+|as\s+)?([a-z0-9çãõáéíóúâêô][a-z0-9\s\-çãõáéíóúâêô]{1,30}?)${PARADA}`))
   if (!m) return undefined
+  // "Quanto sobrou TIRANDO TUDO": excluir tudo não é filtro, é ênfase do
+  // resultado líquido. O rótulo saía "Resultado sem tudo".
+  if (/^(?:tudo|todos?|todas?|tudo\s+isso|as\s+despesas|os\s+gastos|gastos|despesas)$/.test(m[1].trim())) return undefined
   const valor = soUteis(m[1])
   return valor ? { valor, matched: m[0] } : undefined
 }

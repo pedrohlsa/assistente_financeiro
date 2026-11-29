@@ -280,7 +280,7 @@ const RE_COMBUSTIVEL_TIPICO = /\b(?:costum\w+|tipic\w+|em m[ée]dia|quanto)\b[^?
  * Sem pelo menos dois desses dias registrados, cala (regra 43).
  */
 const DIAS_DA_SEMANA = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']
-export const PEDE_FOLGA_NO_DIA = /\b(?:tirar|tirasse|der|desse|fizer|fizesse|ficar|ficasse)\s+(?:de\s+)?folga\s+(?:n[oa]s?\s+|de\s+|aos?\s+)?(domingo|segunda|terca|quarta|quinta|sexta|sabado)s?(?:-feiras?|\s+feiras?)?\b[^?]*\b(?:perco|perderia|deixo\s+de\s+(?:ganhar|fazer)|deixaria\s+de\s+(?:ganhar|fazer)|quanto\s+(?:eu\s+)?(?:perco|deixo))|\bquanto\s+(?:eu\s+)?(?:perco|deixo\s+de\s+ganhar|perderia)\b[^?]*\bfolga\s+(?:n[oa]s?\s+|de\s+)?(domingo|segunda|terca|quarta|quinta|sexta|sabado)/
+export const PEDE_FOLGA_NO_DIA = /\b(?:tirar|tirasse|der|desse|fizer|fizesse|ficar|ficasse)\s+(?:de\s+)?folga\s+(?:n[oa]s?\s+|de\s+|aos?\s+)?(domingo|segunda|terca|quarta|quinta|sexta|sabado)s?(?:-feiras?|\s+feiras?)?\b[^?]*\b(?:perco|perderia|deixo\s+de\s+(?:ganhar|fazer)|deixaria\s+de\s+(?:ganhar|fazer)|quanto\s+(?:eu\s+)?(?:perco|deixo))|\bquanto\s+(?:eu\s+)?(?:perco|deixo\s+de\s+ganhar|perderia)\b[^?]*\bfolga\s+(?:n[oa]s?\s+|de\s+)?(domingo|segunda|terca|quarta|quinta|sexta|sabado)|\bse\s+(?:eu\s+)?(?:folgar|tirar\s+(?:uma\s+)?folga|der\s+(?:uma\s+)?folga|parar|n[aã]o\s+(?:rodar|trabalhar|sair))\s+(?:n[oa]\s+|de\s+)?(amanha|hoje|domingo|segunda|terca|quarta|quinta|sexta|sabado)\b[^?]*\b(?:atrapalha|prejudica|faz\s+falta|tem\s+problema|da\s+problema|compensa|perco|perderia|deixo\s+de\s+ganhar)/
 
 function folgaNoDia(s: AppState, dia: string | undefined, today: string): string {
   const nome = dia || 'domingo'
@@ -306,7 +306,21 @@ export function driverInsight(s: AppState, input: string, today = todayISO()): s
   // diria que a noite rende tudo. Sem esse dado, o app diz o que sabe medir.
   if (PEDE_PREJUIZO_DE_RODAR.test(t)) return rodandoNoPrejuizo(s, today, t)
   const folga = t.match(PEDE_FOLGA_NO_DIA)
-  if (folga) return folgaNoDia(s, folga[1] || folga[2], today)
+  if (folga) {
+    const dito = folga[1] || folga[2] || folga[3]
+    const relativo = dito === 'amanha' ? addDays(today, 1) : dito === 'hoje' ? today : undefined
+    const dia = relativo ? DIAS_DA_SEMANA[fromISO(relativo).getDay()] : dito
+    const media = folgaNoDia(s, dia, today)
+    // "Atrapalha?" é sim ou não (regra 57): a resposta abre dizendo se o dia
+    // está entre os dias de trabalho que a meta diária conta.
+    if (!/\b(?:atrapalha|prejudica|faz\s+falta|tem\s+problema|da\s+problema)\b/.test(t)) return media
+    const dow = DIAS_DA_SEMANA.indexOf(dia)
+    const rotulo = relativo ? (dito === 'amanha' ? 'Amanhã' : 'Hoje') : weekdayName(dow).replace(/^./, c => c.toUpperCase())
+    const lead = s.settings.workDays.includes(dow)
+      ? `Sim, um pouco. ${rotulo} está entre os seus dias de trabalho, e a meta diária conta com ele. Se folgar, o que faltar vira déficit e entra na meta dos próximos dias.`
+      : `Não, para a meta não. ${rotulo} não está entre os seus dias de trabalho, então a meta diária já conta com essa folga.`
+    return `${lead}\n\n${media}`
+  }
   if (PEDE_HORARIO.test(t)) {
     return 'Não consigo dizer o melhor horário: eu guardo a hora em que você REGISTRA cada ganho, não a hora das corridas — um dia inteiro lançado à noite pareceria que só a noite rende.\n\n'
       + 'O que dá para comparar com os seus números são os dias da semana. Pergunte "qual dia eu mais ganho?".'

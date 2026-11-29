@@ -7926,3 +7926,13 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - "Fz 280 hj" registra R$ 280 de corridas. Antes, o app perguntava se foi ganho ou gasto. "Fz" entrou na lista de abreviações do motorista, junto com "pg" e "abast".
 - "Tirei 400 mas 100 foi gasolina", "hoje fiz 350, mas 120 foi de gnv" e "ontem deu 300 mas 40 foi almoço" registram a receita e o gasto. "Fiz 300 mas 100 eu guardei" registra a receita e a reserva. Antes, os R$ 400 sumiam e a gasolina virava uma despesa chamada "Foi gasolina".
+
+### Quanto por dia até um prazo, folga e "tirando tudo" (`AQ`)
+
+- "Preciso juntar 550 até sexta, quanto por dia?" e "quanto preciso fazer por dia pra pagar 550 do aluguel do carro até sexta?" fazem a conta com os números da frase (regra 66). O valor é dividido pelos dias de trabalho do motorista até o prazo, ou pelos dias corridos nos outros perfis, e nada é registrado. Antes, a primeira criava uma meta chamada "Objetivo", e a segunda perguntava se os R$ 550 foram recebidos ou pagos (regra 33a). O leitor novo é `src/assistant/perDayTarget.ts`.
+  - "Até sexta" é a próxima sexta. O leitor de datas de registro devolvia a sexta passada.
+  - Sem prazo, o app conta até o fim do mês e diz isso.
+  - Sem valor, uma conta cadastrada com o nome citado dá o valor e o vencimento. Sem conta, o app pergunta o valor.
+  - "Pra fechar o mês" continua com a resposta da meta do mês.
+- "Se eu folgar amanhã atrapalha?" abre com sim ou não (regra 57), pelos dias de trabalho configurados, e mostra a média daquele dia da semana. Antes, caía em "esse tipo de cenário eu ainda não sei simular".
+- "Quanto sobrou esse mês tirando tudo?" e "…tirando os gastos?" respondem o resultado do mês. Antes, a primeira dizia "Resultado sem tudo", e a segunda respondia o total gasto.
