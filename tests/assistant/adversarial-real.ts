@@ -15536,6 +15536,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QA — o valor do mercado em dinheiro não toma o lugar da compra parcelada.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', balance: 1500, cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 10 },
+    ] })
+    for (const [i, [message, amount, total, purchaseDay, due]] of ([
+      ['gastei 50 no mercado e 120 em 3x no cartão do Léo', 50, 120, today, undefined],
+      ['ontem gastei 50,90 no Mercado Central e 129,99 em 3x no cartão do Léo hoje, vence dia 10', 50.90, 129.99, today, '2026-12-10'],
+      ['paguei 55 no mercado e mais 120 em 3 vezes no cartão do Léo', 55, 120, today, undefined],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const cash = response.actions[0]?.action
+      const credit = response.actions[1]?.action
+      const confirmed = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result('QA-mercado-misto-separa-caixa-e-credito-' + i, { message, response, results: confirmed.results }, { amount, total, purchaseDay, due },
+        response.mode === 'propose_actions' && response.actions.length === 2 && cash?.kind === 'expense'
+        && cash.amount === amount && cash.category === 'alimentacao' && (cash.date || today) === (i === 1 ? '2026-11-24' : today)
+        && credit?.kind === 'card-purchase' && credit.total === total && credit.installments === 3 && (credit.date || today) === purchaseDay
+        && credit.cardName === 'Cartão do Léo' && credit.firstDueDate === due && confirmed.applied
+        && confirmed.state.transactions.length === 1 && confirmed.state.installments.length === 3))
+    }
+  }
+
   return out
 }
 

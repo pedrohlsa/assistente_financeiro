@@ -96,6 +96,22 @@ export function normalizeTelegraphicGroceryCard(text: string, names: string[]): 
   return `${day}passei ${amount} ${preposition} ${market}${tail}`
 }
 
+const CASH_THEN_CREDIT = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?(?:gastei|paguei|comprei)\s+${AMOUNT}\s+.+?)\s+e\s+(?:mais\s+)?(${AMOUNT}\s+.+)$`, 'iu')
+
+/** Repete o verbo só na segunda compra, que traz seu próprio valor e cartão. */
+export function separateMarketCashFromCredit(text: string, names: string[]): string {
+  if (text.includes('?')) return text
+  const said = normalizeNumberWords(text).text
+  const parts = said.match(CASH_THEN_CREDIT)
+  if (!parts) return text
+  const [, cash, credit] = parts
+  const creditHead = credit.split(NEXT_STATEMENT)[0]
+  if (!spokenMarketName(cash) || INSTALLMENT.test(cash) || CREDIT.test(cash) || spokenPurchaseCardName(cash, names)
+    || CASH_PAYMENT.test(creditHead) || !INSTALLMENT.test(creditHead)
+    || !(CREDIT.test(creditHead) || spokenPurchaseCardName(creditHead, names))) return text
+  return `${cash} e passei ${credit}`
+}
+
 const SHORT_PARTS = /(\bem\s+)([2-9]|[1-9]\d|1[01]\d|120)\s+de\s+(?=(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais)?(?:\s+(?:n[oa]|pel[oa]|com\s+vencimento|vence|o\s+vencimento)\s|[.,;!]|$))/i
 
 export function normalizeShortInstallments(text: string, names: string[]): string {

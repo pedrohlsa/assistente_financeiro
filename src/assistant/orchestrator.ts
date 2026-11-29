@@ -39,7 +39,7 @@ import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/cloc
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
-import { answerNamedCardDue, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicGroceryCard, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
+import { answerNamedCardDue, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicGroceryCard, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
 import { answerAutonomoRent, answerTenantPromise, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readRefundableRentDeposit } from './autonomoRent'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
@@ -3754,7 +3754,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
         reply: 'Quando o pagamento do aluguel do veículo acontecer, diga o valor pago e o dia para preparar o lançamento.' } }
   }
   if (caps.profile === 'autonomo') {
-    const purchase = normalizeShortInstallments(normalizeTelegraphicGroceryCard(input.message, caps.cardNames), caps.cardNames)
+    const split = separateMarketCashFromCredit(input.message, caps.cardNames)
+    const purchase = normalizeShortInstallments(normalizeTelegraphicGroceryCard(split, caps.cardNames), caps.cardNames)
     if (purchase !== input.message) input = { ...input, message: purchase }
   }
   if (!input.draft && (!input.pendingClarification || input.pendingClarification.field === 'reported-total')) {
