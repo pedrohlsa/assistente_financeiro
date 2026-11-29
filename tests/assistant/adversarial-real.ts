@@ -15682,6 +15682,35 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QF — promessa remarcada ou atrasada não muda a data que realmente entrou.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring.push({ id: 'qf-bruno', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
+      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+    for (const [i, [message, promised]] of ([
+      ['o Bruno falou que vai pagar dia 10 do mês que vem', '10/12/2026'],
+      ['o Bruno disse que não vai mais pagar sexta, mas sim domingo', '29/11/2026'],
+      ['o Bruno disse que ia pagar dia 10', '10/12/2026'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QF-inquilino-promessa-remarcada-' + i, { message, response }, promised,
+        response.mode === 'answer' && !response.actions.length && response.reply.includes(promised)
+        && /pendente/.test(response.reply) && !response.reply.includes('27/11/2026')))
+    }
+    for (const [i, [message, day]] of ([
+      ['o Bruno enrolou ontem, caiu 930 hoje', '2026-11-25'],
+      ['o Bruno enrolou, entrou 930 hoje', '2026-11-25'],
+      ['o Bruno ficou de pagar sexta; pagou terça 930', '2026-11-24'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QF-inquilino-pago-apos-promessa-' + i, { message, response }, day,
+        response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'income'
+        && a.category === 'aluguel' && a.amount === 930 && a.date === day && normalizeName(a.origin) === 'bruno'))
+    }
+  }
+
   return out
 }
 

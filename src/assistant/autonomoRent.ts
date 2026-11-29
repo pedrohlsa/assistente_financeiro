@@ -139,10 +139,18 @@ export function readRefundableRentDeposit(text: string): { rent?: string; amount
 // Relato sobre o inquilino, sem confirmação de entrada.
 const TENANT_DELAY = /^(.+?)\s+enrolou(?:\s*[,;]\s*|\s+|$)(?:(?:e|mas)\s+)?(.*)$/u
 const TENANT_PROMISE = /^(.+?)\s+((?:falou|disse|avisou)\s+que\s+.+|ficou\s+de\s+pagar.*)$/u
-const PAYMENT_PROMISE = /^(?:(?:falou|disse|avisou)\s+que|ficou\s+de)\s+(?:so\s+)?(?:vai\s+pagar|paga|pagar)(?:\s+o\s+aluguel)?(?:\s+(.+))?$/u
+const PAYMENT_PROMISE = /^(?:(?:falou|disse|avisou)\s+que|ficou\s+de)\s+(?:so\s+)?(?:(?:vai|ia)\s+pagar|paga|pagar)(?:\s+o\s+aluguel)?(?:\s+(.+))?$/u
+const RESCHEDULED_PAYMENT = /^(?:falou|disse|avisou)\s+que\s+nao\s+(?:vai\s+mais|vai|ia)\s+pagar\s+[^;?!]+?(?:,\s*|\s+)(?:mas\s+(?:sim\s+)?|e\s+sim\s+)(?:vai\s+pagar\s+)?(.+)$/u
 const WEEKDAY = /^(?:(?:na|no)\s+)?(?:domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:-feira)?$/u
 
 function promisedDate(text: string, today: string): string | undefined {
+  const nextMonth = text.match(/^(?:no\s+)?dia\s+(\d{1,2})\s+d[eo]\s+(?:mes\s+(?:que\s+vem|seguinte)|proximo\s+mes)$/)
+  if (nextMonth) {
+    const day = Number(nextMonth[1])
+    const from = fromISO(today)
+    const date = dateForDayOfMonth(from.getFullYear(), from.getMonth() + 1, day)
+    return date.getDate() === day ? toISO(date) : undefined
+  }
   const bare = text.match(/^(?:no\s+)?dia\s+(\d{1,2})$/)
   if (bare) {
     const day = Number(bare[1])
@@ -174,7 +182,7 @@ function rentPayer(state: AppState, text: string): { origin?: string } | undefin
 
 const PROMISED_AMOUNT = new RegExp(String.raw`^${MONEY}\s+(.+)$`, 'iu')
 const PAID_AMOUNT = new RegExp(String.raw`^${MONEY}$`, 'iu')
-const PAID_AFTER_DELAY = /^(.+?)\s+(?:enrolou|ficou\s+de\s+pagar\s+[^?;]+?)\s*,?\s+mas\s+(?:so\s+)?(?:caiu|entrou|pagou)\s+(.+)$/u
+const PAID_AFTER_DELAY = /^(.+?)\s+(?:enrolou(?:\s+(?:hoje|ontem|anteontem))?|ficou\s+de\s+pagar\s+[^?;]+?)(?:\s*[,;]\s*(?:mas\s+)?|\s+mas\s+)(?:so\s+)?(?:caiu|entrou|pagou)\s+(.+)$/u
 
 export function normalizeReceiptAfterDelay(state: AppState, text: string, today: string): string | undefined {
   if (text.includes('?')) return undefined
@@ -201,7 +209,7 @@ export function answerTenantPromise(state: AppState, text: string, today: string
   const tenant = rentPayer(state, report[1])
   if (!tenant) return undefined
   const { origin: label } = tenant
-  const promise = report[2]?.match(PAYMENT_PROMISE)
+  const promise = report[2]?.match(PAYMENT_PROMISE) || report[2]?.match(RESCHEDULED_PAYMENT)
   if (!promise && (!delay || report[2])) return undefined
   const when = promise?.[1]
   const quoted = when?.match(PROMISED_AMOUNT)
