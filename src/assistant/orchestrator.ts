@@ -40,6 +40,7 @@ import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOf
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { normalizeInstallmentSpend, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
+import { readAutonomoRentStatement } from './autonomoRent'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
@@ -3580,6 +3581,34 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
   const semTotalDito = input.pendingClarification ? input.message : partesDoDia(totalComDoisPontos(input.message))
   if (semTotalDito !== input.message) input = { ...input, message: semTotalDito }
   const caps = buildCapabilities(input.state)
+  if (caps.profile === 'autonomo' && !input.draft && !input.pendingClarification) {
+    const rent = readAutonomoRentStatement(input.message, today)
+    if (rent?.kind === 'receipt') {
+      const output = await orchestrate({ ...input, message: rent.message })
+      if (!rent.note || !Array.from<AssistantCandidateAction>(output.response.actions).some(candidate => candidate.action.kind === 'income')) return output
+      return { ...output, response: { ...output.response, reply: rent.note + '\n\n' + output.response.reply } }
+    }
+    if (rent?.kind === 'invalid') return keepPendingClarification(input, { field: 'amount', question: rent.note })
+    if (rent?.kind === 'unpaid') return {
+      draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: rent.note },
+    }
+    if (rent?.kind === 'question') {
+      const date = rent.dateText ? findDate(rent.dateText, today) : undefined
+      const exactDate = date?.kind === 'date' ? date.date : undefined
+      const reply = date && !exactDate ? 'Qual dia você quer conferir?' : (() => {
+        const matched = input.state.transactions.some(tx => tx.type === 'income' && tx.category === 'aluguel'
+          && normalizeName(tx.origin) === normalizeName(rent.property) && tx.amount === rent.amount && tx.date <= today
+          && (exactDate ? tx.date === exactDate : tx.date.slice(0, 7) === today.slice(0, 7)))
+        const period = date ? 'nessa data' : 'este mês'
+        const label = sentenceCase(rent.property)
+        return matched ? `Está registrado o recebimento de ${fmtBRL(rent.amount)} de ${label} ${period}.`
+          : `Não encontrei recebimento de ${fmtBRL(rent.amount)} de ${label} ${period}.`
+      })()
+      return { draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply } }
+    }
+  }
   if (!caps.isDriver && !input.draft && !input.pendingClarification) {
     const partialPayment = await preparePaymentWithRemainder(input, caps, today)
     if (partialPayment) return partialPayment

@@ -15204,6 +15204,67 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QE — de um aluguel parcialmente pago, só o valor recebido entra no caixa.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    for (const [i, [message, received, missing, date]] of ([
+      ['Casa 2 pagou 650 de 1000 do aluguel', 650, 350, today],
+      ['a Casa 2 pagou 650,10 de 1000,35 do aluguel ontem', 650.10, 350.25, '2026-11-24'],
+      ['a Casa 2 me pagou 650 dos 1000 do aluguel no pix', 650, 350, today],
+      ['Casa 2 pagou 650 e ainda deve 350 de aluguel', 650, 350, today],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QE-aluguel-parcial-' + i, { message, response }, { received, missing, date },
+        response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
+        && a?.kind === 'income' && a.amount === received && a.category === 'aluguel'
+        && normalizeName(a.origin) === 'casa 2' && (a.date || today) === date
+        && response.reply.includes(fmtBRL(missing)) && /pendente/.test(response.reply)))
+    }
+    const { response } = await orchestrate({ state, today, message: 'Casa 2 pagou 1300 de 1000 do aluguel', remoteEnabled: false })
+    out.push(result('QE-parcial-inconsistente', response, 'pergunta o valor efetivamente recebido',
+      response.mode === 'clarify' && !response.actions.length && /recebeu|entrou/.test(response.reply)))
+  }
+
+  // QF — o número é parte do imóvel, e depósito ou adiantamento é entrada.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    for (const [i, [message, amount, origin, date]] of ([
+      ['a Kitnet 4 me pagou 1200 ontem de aluguel', 1200, 'kitnet 4', '2026-11-24'],
+      ['o inquilino da casa 2 adiantou 650 do aluguel de dezembro', 650, 'casa 2', today],
+      ['a casa 2 depositou 650 de aluguel', 650, 'casa 2', today],
+      ['Apartamento 12 transferiu 1300 de aluguel no pix', 1300, 'apartamento 12', today],
+      ['Sala 4 mandou 850 de aluguel anteontem', 850, 'sala 4', '2026-11-23'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QF-pagamento-de-imovel-' + i, { message, response }, { amount, origin, date },
+        response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
+        && a?.kind === 'income' && a.amount === amount && normalizeName(a.origin) === origin
+        && a.category === 'aluguel' && (a.date || today) === date))
+    }
+  }
+
+  // QG — atraso e dívida do inquilino não viram dinheiro no caixa.
+  {
+    const today = '2026-11-25'
+    const state = autonomoRico(today)
+    for (const [i, [message, amount]] of ([
+      ['a Casa 2 ainda deve 350 de aluguel', 350],
+      ['Kitnet 10 ficou devendo 425,60 do aluguel', 425.60],
+      ['Apart 12 ainda não pagou os 950 de aluguel', 950],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QG-aluguel-em-aberto-' + i, { message, response }, 'resposta de pendência sem proposta',
+        response.mode === 'answer' && !response.actions.length && response.reply.includes(fmtBRL(amount))
+        && /pendente|em aberto/.test(response.reply)))
+    }
+    const { response } = await orchestrate({ state, today, message: 'a Casa 2 pagou 650 de aluguel?', remoteEnabled: false })
+    out.push(result('QG-pergunta-nao-movimenta', response, 'a pergunta sobre pagamento nunca cria receita', !response.actions.length))
+  }
+
   return out
 }
 
