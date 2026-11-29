@@ -165,7 +165,10 @@ export function normalizeDriverShorthand(message: string): string {
     .replace(/\brecebi\s+o\s+(?:repasse|pagamento|pix|dep[óo]sito)(?:\s+semanal|\s+da\s+semana(?:\s+passada)?)?\s+d[ao]\s+(uber|99|in\s*driver?)\s*,?\s*(?:de\s+)?((?:r\$\s*)?\d+(?:[.,]\d+)*)/gi, 'recebi $2 da $1')
     // "Corrida PARTICULAR de 80", "3 corridas privadas de 50": o adjetivo no
     // meio quebrava a leitura da corrida, e o dinheiro sumia.
-    .replace(/\b(corridas?)\s+(?:particular(?:es)?|privadas?|por\s+fora)\s+(?=de\s+(?:r\$\s*)?\d)/gi, '$1 ')
+    // "Levei um passageiro POR FORA, 60": a corrida particular dita pelo passageiro.
+    .replace(/\b(?:levei|peguei|fiz)\s+(?:um|uma)\s+(?:passageir[oa]|cliente)\s+(por\s+fora|particular)\s*,?\s*(?:de\s+|por\s+)?((?:r\$\s*)?\d+(?:[.,]\d+)?)(?!\s*(?:km|min))/gi, 'fiz uma corrida de $2 $1')
+    // O adjetivo vai para depois do valor, para a descrição ainda saber dele.
+    .replace(/\b(corridas?)\s+(particular(?:es)?|privadas?|por\s+fora)\s+(de\s+(?:r\$\s*)?\d+(?:[.,]\d+)?)/gi, '$1 $3 $2')
     // No começo do ditado não há preposição: "in draive me pagou oitenta".
     .replace(/(^\s*|[,;]\s*|\s+e\s+)in[-\s]*dra[iy]ver?\b/gi, '$1inDrive')
     // "Na UVER", "n uber", "ns uber", "80 n gasolina": a letra que escapa no

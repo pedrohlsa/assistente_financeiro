@@ -2127,6 +2127,17 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
     }
   }
 
+  // "Quanto a Uber FICOU DE MIM essa semana?": a comissão do app. A consulta
+  // procurava lançamentos com "mim" e dizia que não havia nenhum.
+  const comissao = t.match(/\b(?:a\s+|o\s+)?(uber|99|in\s*driver?)\s+(?:me\s+)?(?:ficou|fica|ficaram|tirou|tira|comeu|come|levou|leva|pegou|pega|reteve|retem|descontou|desconta|cobrou|cobra)\s+(?:com\s+)?(?:de\s+mim|comigo|de\s+comissao|da\s+minha\s+parte|do\s+meu\s+dinheiro|de\s+mim\s+de\s+comissao)\b/)
+    || t.match(/\bcomissao\s+(?:d[ao]|que\s+[ao])\s+(uber|99|in\s*driver?)\b/)
+    || t.match(/\b(uber|99|in\s*driver?)\b[^?]*\bcomissao\b/)
+  if (driverMode && comissao && /\b(?:quanto|qual|quantos?)\b/.test(t)) {
+    const app = /^uber$/.test(comissao[1]) ? 'Uber' : comissao[1] === '99' ? '99' : 'inDrive'
+    return { text: `Não sei esse valor: a comissão que a ${app} retém de cada corrida não passa por aqui. Eu registro o que caiu na sua conta.\n\n`
+      + `Para saber quanto a ${app} ficou, compare o valor bruto das corridas no app com o que você recebeu no mesmo período.` }
+  }
+
   // "Qual a taxa da 99?", "quanto paguei de taxa pra 99 esse mês": a taxa de
   // SAQUE que o app conhece (configurada) e o que foi lançado como ela. Caía
   // em "não tenho nenhum lançamento", sem dizer qual é a taxa.

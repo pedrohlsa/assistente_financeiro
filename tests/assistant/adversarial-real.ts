@@ -14985,6 +14985,39 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // AV — corrida particular com nome, passageiro "por fora" e a comissão do app.
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, valor, viagens]] of ([
+      ['fiz uma corrida particular de 80', 80, 1],
+      ['fiz 2 corridas particulares de 50', 100, 2],
+      ['levei um passageiro por fora, 60', 60, 1],
+      ['peguei uma passageira particular de 45', 45, 1],
+    ] as const).entries()) {
+      // A descrição saía "Corrida" (o adjetivo era apagado), e "passageiro por fora" caía na ajuda.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      const acts = (r.response.actions as any[]).map(x => x.action)
+      const receita = acts.find(a => a.kind === 'income')
+      out.push(result('AV-particular-' + i, { message, response: r.response }, `Corrida particular ${valor}`,
+        receita?.amount === valor && receita.description === 'Corrida particular' && acts.find(a => a.kind === 'work')?.trips === viagens))
+    }
+    {
+      // Depois de confirmada, "quanto fiz de particular" acha o lançamento.
+      const s = motoristaRico(today)
+      const r1 = await orchestrate({ state: s, message: 'fiz uma corrida particular de 80', today, remoteEnabled: false })
+      const b = applyBatchPure(s, r1.response.actions.map((a, k) => ({ id: 'p' + k, action: a.action })), { now: { date: today, time: '12:00' } })
+      const r2 = await orchestrate({ state: b.state, message: 'quanto eu fiz de particular esse mês?', today, remoteEnabled: false })
+      out.push(result('AV-particular-consulta', { reply: r2.response.reply }, 'R$ 80,00', r2.response.reply.replace(/\u00a0/g, ' ').includes('R$ 80,00')))
+    }
+    for (const [i, message] of ['quanto a uber ficou de mim essa semana?', 'quanto a 99 comeu de comissão esse mês?', 'qual a comissão da uber?'].entries()) {
+      // Procurava lançamentos com "mim" ou respondia o total recebido na Uber como se fosse a comissão.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('AV-comissao-' + i, { message, reply: r.response.reply }, 'não sei; a comissão não passa por aqui',
+        r.response.actions.length === 0 && /^Não sei esse valor: a comissão/.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 

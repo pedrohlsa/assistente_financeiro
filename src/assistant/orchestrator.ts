@@ -370,7 +370,16 @@ function temporalClarification(t: TemporalSignal): AssistantClarification {
 }
 
 function actionForProfile(action: ParsedAction, caps: AssistantCapabilities, mensagem = ''): ParsedAction {
-  if (caps.isDriver) return action
+  if (caps.isDriver) {
+    // "Corrida PARTICULAR de 80", "passageiro POR FORA": o normalizador tira o
+    // adjetivo para a leitura da corrida, e a descrição ficava "Corrida". Sem
+    // ela, "quanto fiz de particular?" não achava nada.
+    if (action.kind === 'income' && action.category === 'corridas' && (!action.description || action.description === 'Corrida' || action.description === 'Corridas')
+      && /(?<![\wÀ-ÿ])(?:particular(?:es)?|privad[ao]s?|por\s+fora)(?![\wÀ-ÿ])/i.test(mensagem)) {
+      return { ...action, description: 'Corrida particular' }
+    }
+    return action
+  }
   if (action.kind === 'fuel' && action.amount > 0) {
     // O combustível DITO fica na descrição: "abasteci 150 de GNV" gravava
     // "Combustível", e "quanto gastei de GNV" nunca achava o lançamento.

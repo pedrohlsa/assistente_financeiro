@@ -7944,3 +7944,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Na pergunta do gás, "do carro" e "no posto" escolhem GNV, e "em casa" escolhe gás de cozinha. O fluxo de data e horário do gás continua o mesmo.
 - O atalho só vale nas perguntas cuja opção carrega a proposta inteira (`ambiguity` e `amount-slang`), sem outra proposta na tela. Nas outras, como a de horário ou valor, "sei lá" continua repetindo a pergunta.
 - "Paguei 80" seguido de "de luz", e "gastei 35" seguido de "no almoço", completam a proposta na tela com a descrição e a categoria. Antes, o complemento caía na ajuda.
+
+### Corrida particular e comissão do app (`AV`)
+
+- "Fiz uma corrida particular de 80", "fiz 2 corridas particulares de 50", "levei um passageiro por fora, 60" e "peguei uma passageira particular de 45" registram a receita com a descrição "Corrida particular" e as viagens. Antes, o normalizador apagava o adjetivo e a descrição ficava "Corrida". Com isso, "quanto fiz de particular?" não achava nada. "Passageiro por fora" caía na ajuda.
+- "Quanto a uber ficou de mim essa semana?", "quanto a 99 comeu de comissão?" e "qual a comissão da uber?" dizem que a comissão retida pelo app não passa pelo app de finanças, que registra o que caiu na conta. Antes, a consulta procurava lançamentos com "mim" ou "comissao", ou respondia o total recebido na Uber como se fosse a comissão.
