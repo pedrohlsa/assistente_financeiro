@@ -270,6 +270,19 @@ export const ACTION_CATALOG: ActionSpec[] = [
     ],
   },
   {
+    // Km e viagens de uma jornada salva. Local: o remoto não vê o histórico.
+    kind: 'edit-work-measure', label: 'Corrigir km ou viagens da jornada', driverOnly: true, remoteAllowed: false,
+    anyOf: ['km', 'trips'],
+    fields: [
+      { ...textField('workId', 'identificador da jornada salva', 128), required: true, editable: false },
+      { ...dateField, required: true, editable: false },
+      { name: 'km', type: 'quantity', required: false, min: 0, max: 1500, describe: 'novo total de km do dia' },
+      { name: 'expectedKm', type: 'quantity', required: false, editable: false, describe: 'km salvos antes da proposta' },
+      { name: 'trips', type: 'quantity', required: false, min: 0, max: 200, describe: 'novo total de viagens do dia' },
+      { name: 'expectedTrips', type: 'quantity', required: false, editable: false, describe: 'viagens salvas antes da proposta' },
+    ],
+  },
+  {
     kind: 'recurring-confirm', label: 'Confirmar conta fixa',
     // Nasce de uma despesa com o nome de uma conta fixa em aberto: em vez de
     // recusar e mandar para a Home, o chat propõe confirmar a ocorrência. A IA

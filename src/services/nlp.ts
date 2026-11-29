@@ -2455,6 +2455,9 @@ export function describeAction(a: ParsedAction, categoryName?: (id: string) => s
     case 'reset': return 'Apagar TODOS os dados do app'
     case 'undo-batch': return 'Desfazer o último registro do assistente'
     case 'edit-work-hours': return `Corrigir horas trabalhadas de ${fmtNum(a.expectedHours, 3)}h para ${fmtNum(a.hours, 3)}h`
+    case 'edit-work-measure': return a.km !== undefined
+      ? `Corrigir km da jornada de ${fmtNum(a.expectedKm ?? 0)} km para ${fmtNum(a.km)} km`
+      : `Corrigir viagens da jornada de ${fmtNum(a.expectedTrips ?? 0)} para ${fmtNum(a.trips ?? 0)}`
     case 'edit-transaction': return 'Corrigir um lançamento já salvo'
     case 'recurring-confirm': {
       const venc = /^\d{4}-\d{2}-\d{2}$/.test(a.occurrenceDate || '') ? a.occurrenceDate.split('-').reverse().join('/') : ''

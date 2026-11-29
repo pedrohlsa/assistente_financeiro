@@ -14699,6 +14699,64 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // AK — km e viagens de uma jornada salva corrigidos pelo chat.
+  {
+    const today = '2026-11-25', yesterday = '2026-11-24'
+    const rico = motoristaRico(today)
+    const salva = rico.workSessions.find(w => w.date === yesterday)!
+    for (const [i, [message, campo, valor]] of ([
+      ['os km de ontem foram 200', 'km', 200],
+      ['corrige os km de ontem para 210', 'km', 210],
+      ['as corridas de ontem foram 16', 'trips', 16],
+      [`ontem foram 200 km e não ${salva.km}`, 'km', 200],
+      [`ontem foram ${salva.trips + 2} corridas e não ${salva.trips}`, 'trips', salva.trips + 2],
+    ] as const).entries()) {
+      // Perguntavam se R$ 200 tinham sido ganho ou gasto.
+      const r = await orchestrate({ state: rico, message, today, remoteEnabled: false })
+      const a = (r.response.actions as any[])[0]?.action
+      const esperado = campo === 'km' ? a?.km === valor && a?.expectedKm === salva.km : a?.trips === valor && a?.expectedTrips === salva.trips
+      let gravado = false
+      if (a?.kind === 'edit-work-measure') {
+        const b = applyBatchPure(rico, [{ id: 'x', action: a }], { now: { date: today, time: '12:00' } })
+        gravado = b.applied && b.state.workSessions.find(w => w.id === salva.id)?.[campo] === valor
+          && b.state.workSessions.filter(w => w.date === yesterday).length === 1
+      }
+      out.push(result('AK-corrige-medida-' + i, { message, response: r.response }, `edit-work-measure ${campo}=${valor}`,
+        a?.kind === 'edit-work-measure' && a.date === yesterday && a.workId === salva.id && esperado && gravado))
+    }
+    {
+      // O valor antigo dito não bate com o salvo: o app mostra o salvo e não propõe.
+      const r = await orchestrate({ state: rico, message: `ontem foram 200 km e não ${salva.km + 7}`, today, remoteEnabled: false })
+      out.push(result('AK-valor-antigo-errado', { response: r.response }, 'mostra o salvo, sem ação',
+        r.response.actions.length === 0 && r.response.reply.includes(`${salva.km} km`)))
+    }
+    {
+      // A jornada mudou entre a proposta e a confirmação: o executor recusa.
+      const r = await orchestrate({ state: rico, message: 'os km de ontem foram 200', today, remoteEnabled: false })
+      const a = (r.response.actions as any[])[0]?.action
+      const mudado = { ...rico, workSessions: rico.workSessions.map(w => w.id === salva.id ? { ...w, km: w.km + 1 } : w) }
+      const b = a ? applyBatchPure(mudado, [{ id: 'x', action: a }], { now: { date: today, time: '12:00' } }) : undefined
+      out.push(result('AK-jornada-mudou', { results: b?.results }, 'edit-not-allowed', b?.applied === false && b.results[0]?.ok === false))
+    }
+    {
+      // Sem jornada salva: relato com autocorreção vira jornada; a forma de correção explica como registrar.
+      const vazio = buildState({ profile: 'driver' })
+      const r1 = await orchestrate({ state: vazio, message: 'ontem rodei 200 km e não 180', today, remoteEnabled: false })
+      const a1 = (r1.response.actions as any[])[0]?.action
+      const r2 = await orchestrate({ state: vazio, message: 'os km de ontem foram 200', today, remoteEnabled: false })
+      out.push(result('AK-sem-jornada', { r1: r1.response, r2: r2.response }, 'jornada de 200 km; explicação sem valor em reais',
+        a1?.kind === 'work' && a1.km === 200 && a1.date === yesterday
+        && r2.response.actions.length === 0 && /Não encontrei uma jornada salva/.test(r2.response.reply) && !/R\$/.test(r2.response.reply)))
+    }
+    {
+      // Não-motorista nunca vê km (regra 3).
+      const r = await orchestrate({ state: autonomoRico(today), message: 'os km de ontem foram 200', today, remoteEnabled: false })
+      out.push(result('AK-nao-motorista', { response: r.response }, 'sem edit-work-measure',
+        !(r.response.actions as any[]).some(x => x.action.kind === 'edit-work-measure')))
+    }
+  }
+
   return out
 }
 

@@ -12,7 +12,7 @@ import type { AppState, AssistantJournalEntry, ParsedAction, Transaction } from 
 import { isRevertFailure, lastReversibleBatch, revertBatchPure } from './journal'
 import { editActionFor, findEditCandidates, parseEditRequest, parseSpokenCorrection } from './editSaved'
 import type { EditableTxField } from './editSaved'
-import { readWorkHoursEdit } from './editWorkHours'
+import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
 import { editBlockReason, findGoalByExactName } from './execute'
 import { matchInvoiceChoice, prepareInvoicePayments } from './invoicePayment'
 import type {
@@ -1689,6 +1689,59 @@ function answerFinancialEvent(input: OrchestratorInput, question: AssistantClari
     validated.push(check.action)
   }
   return proposeClarifiedActions(input.state, validated, today, input.pending)
+}
+
+// Km e viagens de uma jornada salva. Sem isto, "os km de ontem foram 200"
+// perguntava se R$ 200 tinham sido ganho ou gasto.
+function prepareWorkMeasureEdit(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
+  if (input.pendingClarification) return undefined
+  const request = readWorkMeasureEdit(input.message, today)
+  if (!request) return undefined
+  const { edit } = request
+  const nome = edit.field === 'km' ? 'km' : 'viagens'
+  const response = { version: ASSISTANT_CONTRACT_VERSION, engine: 'local' as const, actions: [] as [], unresolved: [] }
+  const answer = (reply: string): OrchestratorOutput => ({ draft: null, keepPending: true, focus: input.focus, response: { ...response, mode: 'answer', reply } })
+  const max = edit.field === 'km' ? 1500 : 200
+  const inteiro = edit.field === 'trips'
+  if (!Number.isFinite(edit.value) || edit.value < 0 || edit.value > max || (inteiro && !Number.isInteger(edit.value))
+    || (edit.previous !== undefined && !Number.isFinite(edit.previous))) {
+    return answer(edit.field === 'km' ? 'Informe o total correto de km do dia, de 0 a 1.500.' : 'Informe o total correto de viagens do dia, um número inteiro de 0 a 200.')
+  }
+  if (request.invalidDate) return answer(`Não consegui ler essa data. Diga, por exemplo: "os ${nome} de ontem foram ${fmtNum(edit.value)}".`)
+  if (request.dates.length > 1) return answer(`Informe um dia só para corrigir os ${nome}.`)
+  const date = request.dates[0]
+  if (!date && !edit.report) return answer(`De que dia são esses ${nome}? Diga, por exemplo: "os ${nome} de ontem foram ${fmtNum(edit.value)}".`)
+  if (date && date.kind !== 'date') {
+    return answer(date.kind === 'future' ? 'Essa data ainda não chegou. Informe o dia da jornada que quer corrigir.' : `Informe um dia só para corrigir os ${nome}.`)
+  }
+  const dia = date?.kind === 'date' ? date.date : today
+  const sessions = input.state.workSessions.filter(w => w.date === dia)
+  if (!sessions.length) {
+    if (edit.report) {
+      return proposeDatedActions(input, [{ kind: 'work', [edit.field]: edit.value, date: dia } as ParsedAction], caps, today)
+    }
+    return answer(`Não encontrei uma jornada salva em ${brDate(dia)}. Para registrar, diga por exemplo: "${dia === today ? 'hoje' : 'ontem'} rodei ${fmtNum(edit.value)} ${edit.field === 'km' ? 'km' : 'corridas'}".`)
+  }
+  const [session] = sessions
+  const day = brDate(dia)
+  if (sessions.length !== 1 || !session.id || input.state.workSessions.filter(w => w.id === session.id).length !== 1) {
+    return answer(`Encontrei mais de um registro de jornada em ${day}. Preciso de uma única jornada para corrigir os ${nome}.`)
+  }
+  const stored = Number.isFinite(session[edit.field]) ? session[edit.field] : 0
+  const fmt = (v: number) => edit.field === 'km' ? `${fmtNum(v)} km` : `${fmtNum(v)} ${v === 1 ? 'viagem' : 'viagens'}`
+  if (edit.previous !== undefined && edit.previous !== stored) {
+    return answer(`A jornada salva em ${day} tem ${fmt(stored)}. Confira o dia e o valor que quer corrigir.`)
+  }
+  if (edit.value === stored) return answer(`A jornada de ${day} já está com ${fmt(stored)}.`)
+  const previous = input.pending || []
+  if (previous.some(p => p.action.kind === 'work' && (p.action.date || today) === dia)) {
+    return answer(`Há um registro de trabalho de ${day} aguardando confirmação. Resolva esse registro antes de corrigir a jornada salva.`)
+  }
+  if (previous.length >= MAX_ACTIONS_PER_BATCH) return answer('Confirme ou retire algum item da proposta antes de acrescentar a correção.')
+  const action = (edit.field === 'km'
+    ? { kind: 'edit-work-measure', workId: session.id, date: dia, km: edit.value, expectedKm: stored }
+    : { kind: 'edit-work-measure', workId: session.id, date: dia, trips: edit.value, expectedTrips: stored }) as ParsedAction
+  return proposeDatedActions(input, [action], caps, today)
 }
 
 function prepareWorkHoursEdit(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
@@ -3526,6 +3579,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       return { draft: null, keepPending: true, focus: input.focus,
         response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: note } }
     }
+    const workMeasure = prepareWorkMeasureEdit(input, caps, today)
+    if (workMeasure) return workMeasure
     const workHours = prepareWorkHoursEdit(input, caps, today)
     if (workHours) return workHours
     if (!input.draft && !input.pendingClarification) {

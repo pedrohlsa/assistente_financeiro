@@ -51,3 +51,49 @@ export function readWorkHoursEdit(message: string, today: string): { edit: WorkH
   const dates = invalidDate ? [] : targetDates.length ? targetDates : findAllDates(header?.[0] || '', today)
   return { edit: { hours, previousHours }, dates, invalidDate }
 }
+
+export interface WorkMeasureEdit {
+  field: 'km' | 'trips'
+  value: number
+  previous?: number
+  /** Relato com autocorreção ("ontem rodei 200 km e não 180"): sem jornada salva, vira jornada nova. */
+  report: boolean
+}
+
+const NUM = String.raw`\d+(?:[.,]\d+)?`
+const KM_UNIT = String.raw`(?:\s*(?:km|quilometros?))?`
+const TRIP_UNIT = String.raw`(?:\s*(?:corridas?|viagens?))?`
+const MEASURE_NOT = (unit: string) => String.raw`(?:(?:,\s*|\s+(?:e\s+)?)nao\s+(?<previous>${NUM})${unit})?`
+// "Os km de ontem FORAM 200 (e não 180)".
+const KM_SUBJECT = new RegExp(String.raw`^(?:os\s+)?(?:km|quilometros)(?:\s+rodados)?(?<target>.*?)\s+(?:foram|eram|deram|deu)\s+(?<value>${NUM})${KM_UNIT}${MEASURE_NOT(KM_UNIT)}$`)
+const TRIPS_SUBJECT = new RegExp(String.raw`^(?:as\s+)?(?:corridas|viagens)(?<target>.*?)\s+(?:foram|eram|deram|deu)\s+(?<value>\d+)${TRIP_UNIT}${MEASURE_NOT(TRIP_UNIT)}$`)
+// "Ontem foram/rodei 200 km E NÃO 180": o valor antigo negado é obrigatório aqui.
+const MEASURE_CONTRAST = new RegExp(String.raw`^(?<target>(?:ontem|anteontem|hoje|dia\s+\d{1,2}(?:\/\d{1,2})?)?)\s*(?:eu\s+)?(?<verb>foram|rodei|fiz)\s+(?<value>${NUM})\s*(?<unit>km|quilometros?|corridas?|viagens?)\s*,?\s*(?:e\s+)?nao\s+(?<previous>${NUM})(?:\s*(?:km|quilometros?|corridas?|viagens?))?$`)
+const MEASURE_REQUEST = new RegExp(String.raw`^${REQUEST_VERB}\s+(?:os\s+|as\s+)?(?<unit>km|quilometros|corridas|viagens)(?<target>.*?)\s+(?:para|pra)\s+(?<value>${NUM})(?:\s*(?:km|quilometros?|corridas?|viagens?))?$`)
+
+export function readWorkMeasureEdit(message: string, today: string): { edit: WorkMeasureEdit; dates: DateResolution[]; invalidDate: boolean } | undefined {
+  if (!/\b(?:km|quil[oô]metros?|corridas|viagens)\b/i.test(message) || /r\$|\breais\b/i.test(message) || message.includes('?')) return undefined
+  const text = normalizeName(normalizeNumberWords(message).text).replace(/[.!]+$/, '').replace(/,?\s+por favor$/, '').trim()
+  let field: WorkMeasureEdit['field'] | undefined
+  let report = false
+  let parts = text.match(MEASURE_REQUEST)?.groups
+  if (parts) field = /^(?:km|quilometros)$/.test(parts.unit) ? 'km' : 'trips'
+  if (!parts && (parts = text.match(KM_SUBJECT)?.groups)) field = 'km'
+  if (!parts && (parts = text.match(TRIPS_SUBJECT)?.groups)) field = 'trips'
+  if (!parts && (parts = text.match(MEASURE_CONTRAST)?.groups)) {
+    field = /^(?:km|quilometros?)$/.test(parts.unit) ? 'km' : 'trips'
+    report = true
+  }
+  if (!parts || !field) return undefined
+
+  const target = parts.target.trim()
+  const targetDates = findAllDates(target, today)
+  const rest = targetDates.reduceRight((remaining, date) => remaining.slice(0, date.start) + remaining.slice(date.end), target)
+  const hasUnexpectedText = !DATE_REMAINDER.test(rest.trim())
+  const invalidDate = hasUnexpectedText && /\d+[/.-]\d+|\bdia\s+\d+\b/.test(target)
+  if (hasUnexpectedText && !invalidDate) return undefined
+
+  const value = parseMoney(parts.value)
+  const previous = parts.previous === undefined ? undefined : parseMoney(parts.previous)
+  return { edit: { field, value, previous, report }, dates: invalidDate ? [] : targetDates, invalidDate }
+}

@@ -205,6 +205,23 @@ export function applyActionPure(
         result: { ok: true, actionId, entityId: session.id },
       }
     }
+    case 'edit-work-measure': {
+      if (!isDriver(state.settings)) return { state, result: fail(actionId, 'profile-forbidden', undefined, false) }
+      if (!action.date || !isPlausibleDate(action.date, date)) return { state, result: fail(actionId, 'invalid-date') }
+      const matches = state.workSessions.filter(w => w.date === action.date)
+      const [session] = matches
+      const igual = (a?: number, b?: number) => (a ?? 0) === (b ?? 0)
+      if (matches.length !== 1 || session.id !== action.workId
+        || (action.km !== undefined && !igual(session.km, action.expectedKm))
+        || (action.trips !== undefined && !igual(session.trips, action.expectedTrips))) {
+        return { state, result: fail(actionId, 'edit-not-allowed', 'A jornada salva mudou ou deixou de ser única. Peça a correção de novo.', false) }
+      }
+      const atualizada = { ...session, ...(action.km !== undefined ? { km: action.km } : {}), ...(action.trips !== undefined ? { trips: action.trips } : {}) }
+      return {
+        state: { ...state, workSessions: state.workSessions.map(w => w === session ? atualizada : w) },
+        result: { ok: true, actionId, entityId: session.id },
+      }
+    }
     case 'fuel': {
       const liters = action.liters
         || (action.amount && state.settings.fuelPricePerLiter ? action.amount / state.settings.fuelPricePerLiter : 0)

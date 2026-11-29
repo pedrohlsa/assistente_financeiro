@@ -7892,3 +7892,10 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Sem jornada salva naquele dia, "ontem trabalhei 9 horas e não 8" registra a jornada de 9h, porque a frase é um relato com autocorreção. Antes, a resposta era "não há jornada para corrigir", e o registro se perdia.
 - Ficou em aberto: corrigir pelo chat os km ou as viagens de uma jornada já salva ("os km de ontem foram 200"). O leitor de edição só cobre horas. Anotado em `docs/BATERIA_DUVIDAS.md`.
 
+
+### Km e viagens salvos corrigidos pelo chat (`AK`)
+
+- "Os km de ontem foram 200", "corrige os km de ontem para 210", "as corridas de ontem foram 16" e "ontem foram 200 km e não 185" propõem a correção da jornada salva, com a ação nova `edit-work-measure`. Antes, perguntavam se os R$ 200 foram ganho ou gasto. A ação é só do motorista e só local (`remoteAllowed: false`), como a das horas.
+- Se o valor antigo dito não bate com o salvo, o app mostra o que está salvo e não propõe nada. Se a jornada mudar entre a proposta e a confirmação, o executor recusa a correção.
+- Sem jornada salva naquele dia, "ontem rodei 200 km e não 180" registra 200 km, porque é um relato com autocorreção. "Os km de ontem foram 200" explica que não há jornada e como registrar.
+- Isso fecha a pendência aberta no lote `AJ`.
