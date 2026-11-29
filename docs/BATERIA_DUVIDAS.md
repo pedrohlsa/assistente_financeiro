@@ -14,4 +14,3 @@
 | “fiz 12 na uber e 6 na 99” | Propôs R$ 12 e R$ 6 de receita. | Valores pequenos podem ser viagens, não reais. Perguntar exigiria um limite de valor que também pegaria uma corrida curta de verdade. (Claude, 29/11) |
 | “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
 | “fiz 300 no feriado” | Registrou hoje, sem perguntar o dia. | O app não conhece feriados; “no feriado” deveria virar pergunta de dia. (Claude, 29/11) |
-| “gastei 8 de café e 6 de pão de queijo” | A descrição do segundo item ficou “Pão”. | O “de queijo” some na limpeza da descrição quando há dois valores na frase. (Claude, 29/11) |

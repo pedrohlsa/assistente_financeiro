@@ -2117,7 +2117,7 @@ function parseClause(input: string): ParsedAction[] {
     const sep = String.raw`(?:\se\s|,(?!\d)|;|\s(?:${CONNECTOR}))`
     // "Paguei 100 pro João E 50 PRA MARIA": quem recebeu também é item. Só
     // "de/no/em" eram lidos, e os R$ 50 ficavam sem ação.
-    const enumRe = new RegExp(String.raw`${sep}\s*(?:mais\s+)?(?:r\$)?\s*${NUM}\s*${MOEDA}?\s*(?:de|com|no|na|em|pra|pro|para)\s+(?!(?:hoje|ontem|amanh[ãa]|semana|m[êe]s|dia)\b)([a-zà-úçãõ]+(?:\s+[a-zà-úçãõ]+)?)`, 'gi')
+    const enumRe = new RegExp(String.raw`${sep}\s*(?:mais\s+)?(?:r\$)?\s*${NUM}\s*${MOEDA}?\s*(?:de|com|no|na|em|pra|pro|para)\s+(?!(?:hoje|ontem|amanh[ãa]|semana|m[êe]s|dia)\b)([a-zà-úçãõ]+(?:\s+(?:d[aeo]s?\s+(?!(?:hoje|ontem|anteontem|manh[ãa]|tarde|noite|semana|m[êe]s|dia)\b))?[a-zà-úçãõ]+)?)`, 'gi')
     // "12,50 de pedágio na ida e 12,50 NA VOLTA": o trecho é o mesmo gasto do
     // outro sentido, não uma despesa "Volta" em Outros.
     const itemDeGasto = (rawDesc: string, amount: number): ParsedAction => {
@@ -2156,7 +2156,7 @@ function parseClause(input: string): ParsedAction[] {
     // primeiro gasto, que já foi lido acima.
     if (e) {
       const desde = (e.index || 0) + e[0].length
-      const juxRe = new RegExp(String.raw`(?:^|\s)(?:r\$)?\s*${NUM}\s*${MOEDA}?\s*(?:de|com|no|na|em)\s+([a-zà-úçãõ]+(?:\s+[a-zà-úçãõ]+)?)`, 'gi')
+      const juxRe = new RegExp(String.raw`(?:^|\s)(?:r\$)?\s*${NUM}\s*${MOEDA}?\s*(?:de|com|no|na|em)\s+([a-zà-úçãõ]+(?:\s+(?:d[aeo]s?\s+(?!(?:hoje|ontem|anteontem|manh[ãa]|tarde|noite|semana|m[êe]s|dia)\b))?[a-zà-úçãõ]+)?)`, 'gi')
       for (const jx of text.slice(desde).matchAll(juxRe)) {
         const rawDesc = jx[2].trim()
         const amount = parseNum(jx[1])

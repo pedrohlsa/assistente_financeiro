@@ -7997,3 +7997,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - "Comprei 2 águas a 3 reais", "comprei 3 coxinhas a 6" e "paguei 4 pedágios a 5,40" registram um gasto com o total (R$ 6, R$ 18, R$ 21,60). Antes, a primeira virava R$ 2 com a descrição "Águas a 3", e os R$ 3 ficavam sem ação. O "a" antes do valor marca o preço de cada; `precoPorUnidade()` (`clauses.ts`) só deixa o "cada" explícito para o leitor que já existia.
 - "2 águas" fica em Outros. A palavra "águas" não virou palavra-chave de Alimentação, porque "as águas do condomínio" iria junto.
+
+### Valores com vírgula decimal e item composto (`BE`)
+
+- A pedido do dono, a bateria testou valores com vírgula no motorista: "12,80 no almoço", "9,93 de pedágio", "fiz 287,45", "abasteci 150,37", "corrida de 18,90", "12,80 na uber e 9,93 na 99", "40,5 litros a 5,89", "estacionamento 12,8", "1.250,75 da uber", "0,99 no chiclete" e "12.80" com ponto. Todos já saíam certos. O bloco `BE-virgula-` trava essa leitura.
+- "Gastei 4,50 de café e 7,90 de pão de queijo" descreve o segundo item como "Pão de queijo". Antes, o último item de uma lista com vários valores aceitava só duas palavras e virava "Pão". Os dois leitores de item (com conector e justaposto) aceitam "X de Y", sem pegar palavra de data ("lanche de ontem" continua "Lanche").

@@ -15199,6 +15199,34 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BE — valores com vírgula decimal no motorista, e o item composto no fim da lista.
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, esperado]] of ([
+      ['gastei 12,80 no almoço', [['expense', 12.8]]],
+      ['paguei 9,93 de pedágio', [['expense', 9.93]]],
+      ['fiz 287,45 hoje', [['income', 287.45]]],
+      ['abasteci 150,37', [['fuel', 150.37]]],
+      ['corrida de 18,90', [['income', 18.9], ['work', undefined]]],
+      ['fiz 12,80 na uber e 9,93 na 99', [['income', 12.8], ['income', 9.93]]],
+      ['abasteci 40,5 litros a 5,89', [['fuel', 238.55]]],
+      ['estacionamento 12,8', [['expense', 12.8]]],
+      ['recebi 1.250,75 da uber', [['income', 1250.75]]],
+      ['gastei 0,99 no chiclete', [['expense', 0.99]]],
+      ['paguei 12.80 de almoço', [['expense', 12.8]]],
+      // O último item composto perdia o fim: "Pão".
+      ['gastei 4,50 de café e 7,90 de pão de queijo', [['expense', 4.5], ['expense', 7.9]]],
+    ] as const).entries()) {
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      const a = (r.response.actions as any[]).map(x => x.action)
+      out.push(result('BE-virgula-' + i, { message, response: r.response }, JSON.stringify(esperado),
+        r.response.mode === 'propose_actions' && a.length === esperado.length
+        && esperado.every(([kind, valor], k) => a[k]?.kind === kind && (valor === undefined || (a[k].amount ?? a[k].cost) === valor))
+        && (i !== 11 || a[1]?.description === 'Pão de queijo')))
+    }
+  }
+
   return out
 }
 
