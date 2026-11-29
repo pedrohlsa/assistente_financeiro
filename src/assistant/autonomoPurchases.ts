@@ -1,5 +1,6 @@
 import type { AppState } from '../models/types'
 import { cardInvoice, currentInvoice } from '../services/cards'
+import { segment } from './clauses'
 import { brDate } from './dates'
 import { fmtBRL, monthKey, parseMoney } from '../utils/format'
 import { normalizeNumberWords } from './numbers'
@@ -95,6 +96,28 @@ export function normalizeTelegraphicGroceryCard(text: string, names: string[]): 
   const [, day, market, amount, tail] = match
   const preposition = /^feira(?:\s|$)/i.test(market) ? 'na' : 'no'
   return `${day}passei ${amount} ${preposition} ${market}${tail}`
+}
+
+const SIMULATED_CARD = /^(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*(?:simulei|fiz\s+(?:uma\s+)?simula[çc][ãa]o)(?![\p{L}])/iu
+const CARD_ATTEMPT = /^(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*(?:passei|parcelei|gastei|comprei|paguei|tentei\s+(?:passar|pagar|comprar))(?![\p{L}])/iu
+const CARD_DECLINE = /(?:,?\s+(?:mas|e|s[óo]\s+que)\s+|,\s*)(?:(?:o\s+)?(cart[ãa]o)\s+)?(?:recusou|n[ãa]o\s+(?:aprovou|passou)|foi\s+recusad[oa])(?=\s*(?:[,;.!?]|$)|\s+e\s+(?:paguei|gastei|passei|comprei|recebi)\b)/iu
+
+export function readUnexecutedCardSpend(text: string, names: string[], today: string): { note: string; end: number } | undefined {
+  const attempted = text.match(CARD_DECLINE)
+  if (attempted) {
+    const lead = text.slice(0, attempted.index)
+    if (lead.split(NEXT_STATEMENT).length === 1 && CARD_ATTEMPT.test(lead) && /\d/.test(lead)
+      && (attempted[1] || CREDIT.test(lead) || spokenPurchaseCardName(lead, names))) {
+      return { note: 'A tentativa no cartão foi recusada. Se pagou de outro jeito, vale apenas o pagamento que passou.',
+        end: (attempted.index || 0) + attempted[0].length }
+    }
+  }
+  if (!SIMULATED_CARD.test(text)) return undefined
+  const [first] = segment(text, today)
+  if (first && /\d/.test(first.text) && (CREDIT.test(first.text) || spokenPurchaseCardName(first.text, names))) {
+    return { note: 'Entendi que foi uma simulação. A compra simulada não entrou nos lançamentos.', end: first.end }
+  }
+  return undefined
 }
 
 const CASH_THEN_CREDIT = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?(?:gastei|paguei|comprei)\s+${AMOUNT}\s+.+?)\s+e\s+(?:mais\s+)?(${AMOUNT}\s+.+)$`, 'iu')

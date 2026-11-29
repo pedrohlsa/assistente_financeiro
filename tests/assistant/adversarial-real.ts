@@ -15653,6 +15653,35 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && y.category === 'aluguel' && normalizeName(y.origin) === 'casa 4'))
   }
 
+  // QE — simulação e tentativa recusada não viram gasto nem plano de cartão.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 10 },
+    ] })
+    for (const [i, [message, reason]] of ([
+      ['gastei 90 no mercado, mas o cartão recusou', /recus/],
+      ['passei 120 em 3x no cartão do Léo, mas não aprovou', /recus/],
+      ['tentei passar 120 no cartão do Léo em 3x mas não passou', /recus/],
+      ['fiz uma simulação de 120 em 3x no cartão do Léo', /simula/],
+      ['simulei uma compra de 120 em 3x no cartão do Léo', /simula/],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QE-cartao-nao-executado-' + i, { message, response }, 'sem movimento; explica recusa ou simulação',
+        response.mode === 'answer' && !response.actions.length && reason.test(response.reply.toLowerCase())))
+    }
+    for (const [i, [message, amount]] of ([
+      ['passei 120 em 3x no cartão do Léo, mas recusou, gastei 25 no mercado', 25],
+      ['gastei 90 no mercado mas o cartão recusou e paguei 90 no pix', 90],
+      ['fiz uma simulação de 120 em 3x no cartão do Léo e gastei 20 no mercado', 20],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QE-cartao-nao-executado-com-companheiro-' + i, { message, response }, amount,
+        response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'expense' && a.amount === amount))
+    }
+  }
+
   return out
 }
 
