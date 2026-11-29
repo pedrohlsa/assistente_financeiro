@@ -952,6 +952,10 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
 
   const driver = isDriver(state.settings)
   const normalized = normalizeQuery(input)
+  // Dinheiro em espécie e saldo da carteira do app não são lançamentos.
+  if (/\bquanto\b/.test(normalized) && /\bcarteira\s+d[ao]\s+(?:uber|99|in\s*driv)/.test(normalized)) return null
+  if (/\bquanto\b/.test(normalized) && /\b(?:tenho|sobrou|resta|ficou|tem)\b/.test(normalized)
+    && /\b(?:dinheiro\s+(?:vivo|em\s+maos?|na\s+mao|fisico|em\s+especie)|em\s+especie|na\s+carteira(?!\s+d[ao]\s+(?:uber|99|in\s*driv))|no\s+bolso)\b/.test(normalized)) return null
   if (driver && (DIAS_DE_CORRIDA.test(normalized) || COMBUSTIVEL_POR_DIA_TRABALHADO.test(normalized) || PRECO_DO_LITRO.test(normalized) || PEDE_HORARIO.test(normalized) || PEDE_HODOMETRO.test(normalized) || PEDE_DIAS_TRABALHADOS.test(normalized) || PEDE_ALVO.test(normalized)
     || (/\btaxas?\b/.test(normalized) && /(?<![\d.,])99(?![\d.,])/.test(normalized)) || PEDE_MINIMO_POR_KM.test(normalized)
     // A comissão do app não está nos lançamentos: "quanto a Uber ficou de mim".

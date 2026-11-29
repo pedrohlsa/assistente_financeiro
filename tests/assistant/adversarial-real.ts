@@ -15045,6 +15045,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // AX — saque com "trocar", dinheiro em espécie e a carteira do app.
+  {
+    const today = '2026-11-25'
+    for (const [i, message] of ['saquei 200 pra trocar', 'saquei 100'].entries()) {
+      // "Pra trocar" parecia pedido de correção: "não tenho nenhuma proposta na tela".
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('AX-saque-' + i, { message, reply: r.response.reply }, 'saque não é ganho nem gasto',
+        r.response.actions.length === 0 && /^Saque não é ganho nem gasto/.test(r.response.reply)))
+    }
+    for (const [perfil, s] of [['driver', motoristaRico(today)], ['autonomo', autonomoRico(today)]] as const) {
+      // Procurava lançamentos com o texto "dinheiro vivo".
+      const r = await orchestrate({ state: s, message: 'quanto eu tenho em dinheiro vivo?', today, remoteEnabled: false })
+      out.push(result('AX-dinheiro-vivo-' + perfil, { reply: r.response.reply }, 'saldo único, sem busca por texto',
+        /^Não separo o dinheiro em espécie/.test(r.response.reply) && r.response.reply.includes(fmtBRL(currentBalance(s)))))
+    }
+    {
+      // A carteira da plataforma não é o saldo da conta nem um lançamento.
+      const r = await orchestrate({ state: motoristaRico(today), message: 'quanto tenho na carteira da uber?', today, remoteEnabled: false })
+      out.push(result('AX-carteira-do-app', { reply: r.response.reply }, 'não sei o saldo da carteira da Uber',
+        r.response.actions.length === 0 && /^Não sei o saldo da carteira da Uber/.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 

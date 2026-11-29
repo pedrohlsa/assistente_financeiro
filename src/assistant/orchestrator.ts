@@ -5646,6 +5646,10 @@ Confirmar?`,
       reply = respostaDeIntencaoDeReduzir(input.state, mensagem, today)
     } else if (localNotes && !notUnderstood.length) {
       reply = localNotes
+    } else if (SAQUE.test(mensagem) && !/\b(?:paguei|gastei|comprei|recebi|ganhei|faturei)\b/i.test(mensagem)) {
+      // "Saquei 200 PRA TROCAR": o "trocar" parecia pedido de correção, e a
+      // resposta dizia que não havia proposta para corrigir.
+      reply = 'Saque não é ganho nem gasto: o dinheiro continua seu, só saiu da conta para a mão. Não registrei nada.'
     } else if (negadas.length) {
       // O usuário disse que NÃO fez o lançamento. Confirmar isso em voz alta é
       // parte da correção — e nada pode sugerir registro.

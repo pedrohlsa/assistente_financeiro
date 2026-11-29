@@ -12,3 +12,5 @@
 | “rodei 230 km hoje, quanto gastei de gasolina?” | Propôs os 230 km e respondeu o combustível do MÊS. | O “hoje” foi consumido pelo registro; a pergunta sem período cai no mês. Não está claro se a data do registro deve passar para a pergunta. (Claude, 29/11) |
 | “quanto fica uma corrida de 18 reais com 9 km?”, perfil autônomo | Pergunta o que aconteceu com os R$ 18 e diz que trabalho é registro do motorista. | Não registra nada, mas a resposta não explica que a análise de corrida é do perfil motorista. (Claude, 29/11) |
 | “fiz 12 na uber e 6 na 99” | Propôs R$ 12 e R$ 6 de receita. | Valores pequenos podem ser viagens, não reais. Perguntar exigiria um limite de valor que também pegaria uma corrida curta de verdade. (Claude, 29/11) |
+| “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
+| “fiz 300 no feriado” | Registrou hoje, sem perguntar o dia. | O app não conhece feriados; “no feriado” deveria virar pergunta de dia. (Claude, 29/11) |

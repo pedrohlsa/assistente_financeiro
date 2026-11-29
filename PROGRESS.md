@@ -7955,3 +7955,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - "Semana passada deu 2.400" e "semana passada inteira deu 2.400" perguntam o dia, como "semana passada fiz 2.400" já fazia. Antes, caíam na ajuda.
 - "Quanto deu essa semana?", no motorista, responde o total recebido (regra 34). Antes, respondia o total gasto.
 - "Quanto deu o mecânico?" e "quanto saiu a revisão esse mês?" respondem o gasto com Manutenção. Antes, o assunto sem preposição se perdia, e a resposta era o total gasto do mês inteiro, com cara de dado do mecânico. A troca só vale quando o assunto é coisa de gasto conhecida. "Quanto deu a uber" e "quanto foi a semana" continuam como estavam.
+
+### Saque, dinheiro em espécie e carteira do app (`AX`)
+
+- "Saquei 200 pra trocar" responde que saque não é ganho nem gasto. Antes, o "trocar" parecia pedido de correção, e a resposta dizia que não havia proposta na tela para corrigir.
+- "Quanto eu tenho em dinheiro vivo?" e "quanto tenho na carteira?" explicam que o app acompanha um saldo só e dizem qual é. Antes, a consulta procurava lançamentos com o texto "dinheiro vivo". Vale para todos os perfis.
+- "Quanto tenho na carteira da uber?" diz que esse saldo fica no app da plataforma e mostra como registrar quando o dinheiro cair. Antes, a consulta se recusava a responder por não ler "carteira da".

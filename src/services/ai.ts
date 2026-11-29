@@ -1223,6 +1223,20 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   // "Quanto VOU ter na conta dia 30" é saldo FUTURO: fica com a resposta
   // datada, mais abaixo, e não com o saldo de hoje contra sete dias.
   const saldoFuturo = /\bquanto\s+(?:eu\s+)?(?:vou|vai|irei|devo)\s+ter\b/.test(t) && /\bdia\s+\d{1,2}\b|\b(?:fim|final)\s+do\s+mes\b/.test(t)
+  // "Quanto tenho na carteira da Uber?": esse saldo fica no app da plataforma.
+  const carteiraApp = /\bquanto\b/.test(t) && t.match(/\bcarteira\s+d[ao]\s+(uber|99|in\s*driv\w*)/)
+  if (carteiraApp) {
+    const app = carteiraApp[1] === 'uber' ? 'Uber' : carteiraApp[1] === '99' ? '99' : 'inDrive'
+    return { text: `Não sei o saldo da carteira da ${app}: ele fica no app da plataforma, e eu só vejo o que você registra. `
+      + `Quando o dinheiro cair na sua conta, diga, por exemplo, "caiu 450 da ${app}", que eu registro.` }
+  }
+  // "Quanto eu tenho em DINHEIRO VIVO?": o app não separa espécie da conta.
+  // Buscava lançamentos com o texto "dinheiro vivo".
+  if (/\bquanto\b/.test(t) && /\b(?:dinheiro\s+(?:vivo|em\s+maos?|na\s+mao|fisico|em\s+especie)|em\s+especie|na\s+carteira(?!\s+d[ao]\s+(?:uber|99|in\s*driv))|no\s+bolso)\b/.test(t)
+    && /\b(?:tenho|sobrou|resta|ficou|tem)\b/.test(t)) {
+    return { text: `Não separo o dinheiro em espécie do da conta: o saldo que eu acompanho é um só, ${fmtBRL(currentBalance(s))}. `
+      + 'Saque não muda esse número, porque o dinheiro continua seu.' }
+  }
   // "qual meu saldo" / "quanto tenho no banco"
   if (!saldoFuturo && /(qual|quanto).*(saldo|no banco|na conta)|meu saldo|quanto\s+(?:eu\s+)?tenho(?:\s+(?:de\s+)?(?:dinheiro|guardado|sobrando))?\s*\??$|quanto\s+sobrou\s+(?:de\s+)?dinheiro/.test(t)) {
     if (hasAmbiguousLegacyCardBalance(s)) return { text: AMBIGUOUS_BALANCE_REPLY }
