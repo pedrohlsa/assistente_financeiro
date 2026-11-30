@@ -1,5 +1,7 @@
 // Tela inicial / "Hoje" (seções 5, 6, 7, 15, 18, 40, 41)
 import React, { useMemo, useState } from 'react'
+import { Banknote, CalendarDays, ChartNoAxesColumn, CreditCard, Receipt, Sparkles, Target } from 'lucide-react'
+import { StatTile } from '../components/design'
 import { Link, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
 import { dailyGoal, generateInsights, notifications, todayStats, weekStats, avgDailyProfit, kmCost, periodStats, balanceOutlook, balanceOutlookText, currentBalance, monthStats, forecast30, upcomingIncomes, monthlySavingGoal, upcomingBills, monthForecast } from '../services/calc'
@@ -61,30 +63,21 @@ export default function Home() {
     return Math.max(count, 1)
   }, [state.settings.workDays])
   const cadenceFactor = cadence === 'daily' ? 1 : cadence === 'weekly' ? Math.max(state.settings.workDays.length, 1) : monthlyWorkDays
-  const cadenceGoal = goal.total * cadenceFactor
+  const hasTarget = state.settings.monthlyProfitTarget > 0
+  const cadenceGoal = hasTarget ? goal.total * cadenceFactor : 0
   const cadenceLabel = cadence === 'daily' ? 'hoje' : cadence === 'weekly' ? 'nos últimos 7 dias' : 'neste mês'
   const pct = cadenceGoal > 0 ? Math.round((cadenceStats.profit / cadenceGoal) * 100) : 0
   const avg = avgDailyProfit(state)
 
-  const headline = useMemo(() => {
-    if (!isDriver) {
-      const sobra = month.income - month.expense
-      if (month.income === 0 && month.expense === 0) return 'Vamos organizar suas contas do mês?'
-      return sobra >= 0
-        ? `Este mês você está no azul: sobrou ${fmtBRL(sobra)} até agora.`
-        : `Atenção: este mês você já gastou ${fmtBRL(-sobra)} a mais do que entrou.`
-    }
-    if (cadenceStats.income === 0 && cadenceStats.expense === 0) return cadence === 'daily' ? 'Pronto para começar o dia?' : `Ainda não há movimentações ${cadenceLabel}.`
-    if (cadenceStats.profit >= cadenceGoal && cadenceGoal > 0) return `Meta batida! Você superou a meta do período em ${fmtBRL(cadenceStats.profit - cadenceGoal)}. 🎉`
-    if (cadenceStats.hours > 1 && cadenceStats.profit > 0 && cadence === 'daily') {
-      const pace = cadenceStats.profit / cadenceStats.hours
-      const projected = cadenceStats.profit + pace * 3
-      if (projected >= cadenceGoal) return `Se mantiver seu ritmo atual, você deve superar sua meta em ${fmtBRL(Math.max(projected - cadenceGoal, 0))}.`
-    }
-    if (cadenceGoal > 0 && cadenceStats.profit < cadenceGoal) return `Você está ${fmtBRL(cadenceGoal - cadenceStats.profit)} abaixo da meta ${cadenceLabel}.`
-    return `Seu resultado ${cadenceLabel} está positivo.`
-  }, [cadenceStats, cadenceGoal, cadence, cadenceLabel, isDriver, month])
-
+  const priorityLinks: Record<string, [string,string]> = {
+    'Sair das dívidas': ['/cartoes','Parcelas e faturas'],
+    'Controlar gastos': ['/movimentacoes','Revisar meus gastos'],
+    'Ganhar mais': ['/analises','Consultar meus ganhos'],
+    'Comprar algo': ['/metas','Acompanhar objetivos'],
+    'Entender meu dinheiro': ['/analises','Ver minhas análises'],
+  }
+  const priorityLink=priorityLinks[state.settings.priority]
+  const appointments=(state.businessAppointments || []).filter(a=>a.date===todayISO()&&a.status!=='cancelled')
   const mainValue = metric === 'gross' ? cadenceStats.income : cadenceStats.profit
   const mainLabel = metric === 'gross'
     ? `Receitas realizadas ${cadenceLabel}`
@@ -128,13 +121,20 @@ export default function Home() {
   }
 
   return (
-    <div className="fade-slide">
+    <div className="fade-slide home-page">
+      <div className="home-date"><CalendarDays size={15}/>{new Date(todayISO()+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})}</div>
       <div className="spread" style={{ marginBottom: 4 }}>
         <h1>{greeting()}{state.settings.name ? `, ${state.settings.name}` : ''}</h1>
         {state.settings.demo && <span className="badge warn">demo</span>}
       </div>
-      {!msg.profitGoal && <p className="muted small" style={{ marginBottom: 16 }}>{headline}</p>}
-
+      <section className="home-hero">
+        {isDriver ? <><StatTile label={'Meta '+cadenceLabel} value={hasTarget?fmtBRL(cadenceGoal):'Defina seu objetivo'}/>{hasTarget && <p>Faltam <strong>{fmtBRL(Math.max(0,cadenceGoal-cadenceStats.profit))}</strong> em lucro realizado.</p>}</> :
+          msg.profitGoal ? <><StatTile label="Lucro do salão no mês" value={fmtBRL(msg.profitGoal.realized)}/><Link to="/agenda"><CalendarDays size={17}/>{appointments.length} atendimento{appointments.length===1?'':'s'} hoje</Link></>:
+          <StatTile label={sobra>=0?'Sobra do mês':'Déficit do mês'} value={fmtBRL(Math.abs(sobra))} change={hasTarget?'Meta mensal para guardar · '+fmtBRL(msg.target):undefined}/>}
+        {!hasTarget && <Link to="/config"><Target size={16}/>{isDriver?'Configurar objetivo':'Defina seu objetivo'}</Link>}
+      </section>
+      {priorityLink && <Link className="priority-link" to={priorityLink[0]}><CreditCard size={18}/><span>{priorityLink[1]}</span>→</Link>}
+      <Link className="assistant-shortcut" to="/assistente"><Sparkles size={18}/><span><strong>Falar com o assistente</strong><small>{msg.profitGoal?'“Fiz uma extensão de cílios por 180”':isDriver?'“Fiz 320 de corridas hoje”':'“Quanto sobrou este mês?”'}</small></span></Link>
       {/* MODO BANCO — saldo em conta */}
       <div className="card" style={{ padding: '13px 16px' }}>
         <div className="spread">
@@ -209,7 +209,7 @@ export default function Home() {
                 <div className="spread" style={{ marginTop: 8 }}>
                   <span className="small muted">Guardado: {fmtBRL(msg.saved)} de {fmtBRL(msg.target)}</span>
                   <span className="small" style={{ fontWeight: 650 }}>
-                    {msg.reached ? '🎉 Meta mensal alcançada!' : `Faltam ${fmtBRL(msg.missing)}`}
+                    {msg.reached ? 'Meta mensal alcançada!' : `Faltam ${fmtBRL(msg.missing)}`}
                   </span>
                 </div>
                 {/* Disponibilidade é informação auxiliar, com nome que não se
@@ -287,7 +287,7 @@ export default function Home() {
               <p className="tiny" style={{ padding: '10px 0 2px', fontWeight: 650 }}>Próximas entradas</p>
               {incomes.slice(0, 4).map((b, i) => (
                 <div key={b.name + i} className="row list-item">
-                  <div className="tx-icon">🔑</div>
+                  <div className="tx-icon"><Banknote/></div>
                   <div className="grow">
                     <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>{sentenceCase(b.name)}</div>
                     <div className="tiny">{dueLabel(b.inDays, 'income')}</div>
@@ -304,7 +304,7 @@ export default function Home() {
               <p className="tiny" style={{ padding: '10px 0 2px', fontWeight: 650 }}>Próximas contas</p>
               {bills30.slice(0, 5).map((b, i) => (
                 <div key={b.name + i} className="row list-item">
-                  <div className="tx-icon">📄</div>
+                  <div className="tx-icon"><Receipt/></div>
                   <div className="grow">
                     <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>{sentenceCase(b.name)}</div>
                     <div className="tiny" style={{ color: b.inDays <= 2 ? 'var(--danger)' : undefined }}>
@@ -377,15 +377,16 @@ export default function Home() {
               <div><div className="tiny">Meta do período</div><div className="mono-num" style={{ fontWeight: 700 }}>{fmtBRL(cadenceGoal)}</div></div>
             </div>
 
-            <Progress pct={pct} tone={pct < 40 ? 'warn' : undefined} />
+            <>{hasTarget && <><Progress pct={pct} tone={pct < 40 ? 'warn' : undefined} />
             <div className="spread" style={{ marginTop: 8 }}>
               <span className="small muted">{Math.min(pct, 999)}% da meta atingida</span>
               <span className="small" style={{ fontWeight: 650 }}>
-                {pct >= 100 ? '🎉 Meta batida!' : `Faltam ${fmtBRL(Math.max(cadenceGoal - cadenceStats.profit, 0))}`}
+                {pct >= 100 ? 'Meta batida!' : `Faltam ${fmtBRL(Math.max(cadenceGoal - cadenceStats.profit, 0))}`}
               </span>
             </div>
+            </>}</>
             <p className="tiny" style={{ marginTop: 8 }}>Contas previstas ainda não pagas não entram neste resultado; elas aparecem no planejamento.</p>
-            {pct < 100 && cadence === 'daily' && cadenceStats.hours > 0.5 && cadenceStats.profit > 0 && (
+            {hasTarget && pct < 100 && cadence === 'daily' && cadenceStats.hours > 0.5 && cadenceStats.profit > 0 && (
               <p className="tiny" style={{ marginTop: 8 }}>
                 No seu ritmo atual ({fmtBRL(cadenceStats.profit / cadenceStats.hours)}/h), faltam aproximadamente {fmtNum((cadenceGoal - cadenceStats.profit) / (cadenceStats.profit / cadenceStats.hours))}h de trabalho.
               </p>
@@ -394,7 +395,7 @@ export default function Home() {
           </div>
 
           {/* DÉFICIT DE ONTEM (seção 18) */}
-          {yDeficit > 1 && (
+          {hasTarget && yDeficit > 1 && (
             <div className="card" style={{ borderColor: 'var(--warning)', borderWidth: 1.5 }}>
               <h3>Ontem faltaram {fmtBRL(yDeficit)} para a meta</h3>
               <p className="small muted" style={{ margin: '6px 0 12px' }}>O que você quer fazer com esse valor?</p>
@@ -482,7 +483,7 @@ export default function Home() {
                 {insights.slice(1).map(i => (
                   <div key={i.id} className="card" style={{ padding: '14px 16px' }}>
                     <div className="row">
-                      <span style={{ fontSize: '1.25rem' }}>{i.icon}</span>
+                      <span style={{ fontSize: '1.25rem' }}><ChartNoAxesColumn size={20}/></span>
                       <div className="grow">
                         <div className="spread">
                           <span style={{ fontWeight: 650, fontSize: '0.9rem' }}>{i.title}</span>

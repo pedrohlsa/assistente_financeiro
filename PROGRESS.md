@@ -8129,3 +8129,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Personaliza o cadastro e só cria objetivo mensal informado
 
 - cadastro · [antes](docs/design/antes/cadastro-light-360.jpg) · [depois](docs/design/depois/cadastro-light-360.jpg)
+
+### Destaca o resultado de cada perfil e a prioridade escolhida no início
+
+- inicio-motorista · [antes](docs/design/antes/inicio-motorista-light-360.jpg) · [depois](docs/design/depois/inicio-motorista-light-360.jpg)
+- inicio-negocio · [antes](docs/design/antes/inicio-negocio-light-360.jpg) · [depois](docs/design/depois/inicio-negocio-light-360.jpg)
+- inicio-pessoal · [antes](docs/design/antes/inicio-pessoal-light-360.jpg) · [depois](docs/design/depois/inicio-pessoal-light-360.jpg)
