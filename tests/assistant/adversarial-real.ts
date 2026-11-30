@@ -15755,6 +15755,28 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QI — perguntar por um valor de aluguel usa o histórico, sem proposta em confirmação.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring.push({ id: 'qi-bruno', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
+      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+    state.transactions.push({ id: 'qi-recebido', type: 'income', amount: 913.33, category: 'aluguel', origin: 'Bruno',
+      date: '2026-11-24', recurringId: 'qi-bruno', occurrenceDate: '2026-11-20' })
+    for (const [i, [message, amount, present]] of ([
+      ['o aluguel de 930 do Bruno caiu sexta?', 930, false],
+      ['o aluguel de R$ 913,33 do Bruno caiu ontem?', 913.33, true],
+      ['o Bruno pagou 913,33 de aluguel ontem?', 913.33, true],
+      ['o Bruno já pagou 930 do aluguel?', 930, false],
+      ['a Casa 3 pagou 913,33 de aluguel ontem?', 913.33, true],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QI-aluguel-pergunta-com-valor-' + i, { message, response }, { amount, present },
+        response.mode === 'answer' && !response.actions.length && response.reply.includes(fmtBRL(amount))
+        && (present ? /está registrado/i.test(response.reply) : /não encontrei/i.test(response.reply))))
+    }
+  }
+
   return out
 }
 

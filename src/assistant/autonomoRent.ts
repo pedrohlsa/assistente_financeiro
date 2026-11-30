@@ -39,6 +39,10 @@ export function readAutonomoRentStatement(text: string, today: string): RentStat
   }
 
   const question = said.endsWith('?')
+  if (question) {
+    const named = namedRentAmountQuestion(said.slice(0, -1).trim())
+    if (named) return named
+  }
   const match = (question ? said.slice(0, -1).trim() : said).match(RECEIPT)
   if (!match) return undefined
   const [, prefix, property, paid, detail] = match
@@ -72,6 +76,53 @@ const RENT_DEPOSITED = new RegExp(String.raw`^(?:o\s+)?aluguel\s+d[ao]\s+(${RENT
 const TENANT_PAID = new RegExp(String.raw`^${SUBJECT}(?:ja\s+)?(?:(?:me\s+)?pagou|depositou)(?:\s+(?:o\s+)?aluguel)?(?:\s+(.*))?$`, 'u')
 const NAMED_TENANT_PAID = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:ja\s+)?(?:me\s+)?pagou\s+(?:o\s+)?aluguel(?:\s+(.*))?$`, 'u')
 
+const RENT_AMOUNT_ARRIVAL = new RegExp(String.raw`^(?:o\s+)?aluguel\s+de\s+${MONEY}\s+d[ao]\s+(${RENT_NAME})\s+(?:ja\s+)?(?:caiu|entrou|pingou)(?:\s+(.*))?$`, 'u')
+const RENT_AMOUNT_PAID = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:ja\s+)?(?:me\s+)?pagou\s+${MONEY}\s+d[eo]\s+aluguel(?:\s+(.*))?$`, 'u')
+
+type RentAmountQuestion = Extract<RentStatement, { kind: 'question' }>
+
+function namedRentAmountQuestion(text: string): RentAmountQuestion | undefined {
+  const said = normalizeName(text)
+  const arrival = said.match(RENT_AMOUNT_ARRIVAL)
+  const paid = !arrival && said.match(RENT_AMOUNT_PAID)
+  const property = arrival?.[2] || (paid ? paid[1] : undefined)
+  const amount = parseMoney(arrival?.[1] || (paid ? paid[2] : '') || '')
+  const dateText = arrival?.[3] || (paid ? paid[3] : '') || ''
+  return property && amount > 0 ? { kind: 'question', property, amount, dateText } : undefined
+}
+
+function rentalPlans(state: AppState, property: string) {
+  const rentals = state.recurring.filter(item => item.kind === 'income' && item.category === 'aluguel')
+  const planned = rentals.filter(item => normalizeName(item.origin) === property
+    || normalizeName(item.name).replace(/^aluguel\s+d[ao]\s+/, '') === property)
+  return { rentals, planned }
+}
+
+function recordedRent(state: AppState, property: string, { rentals, planned } = rentalPlans(state, property)) {
+  // Um inquilino pode pagar mais de um imóvel. Sem vínculo no lançamento, a
+  // origem pelo nome dele só pertence a uma casa quando o cadastro é unívoco.
+  const planIds = new Set(planned.map(item => item.id))
+  const payers = new Set(planned.map(item => normalizeName(item.origin)).filter(origin => origin
+    && !rentals.some(item => !planIds.has(item.id) && normalizeName(item.origin) === origin)))
+  return state.transactions.filter(tx => tx.type === 'income' && tx.category === 'aluguel'
+    && (normalizeName(tx.origin) === property || planIds.has(tx.recurringId ?? '')
+      || (!tx.recurringId && payers.has(normalizeName(tx.origin)))))
+}
+
+export function answerRentAmountQuestion(state: AppState, rent: RentAmountQuestion, today: string): string {
+  const window = rent.dateText ? parsePeriod(rent.dateText, today) : undefined
+  const exact = rent.dateText ? findDate(rent.dateText, today) : undefined
+  const date = exact?.kind === 'date' && exact.start === 0 && exact.end === rent.dateText.length ? exact.date : undefined
+  const period = window && normalizeName(window.span || window.matched) === normalizeName(rent.dateText) ? window.period : undefined
+  if (rent.dateText && !date && !period) return 'Qual dia você quer conferir no histórico de aluguel?'
+  const matched = recordedRent(state, normalizeName(rent.property)).some(tx => tx.amount === rent.amount && tx.date <= today
+    && (date ? tx.date === date : period ? tx.date >= period.from && tx.date <= period.to : tx.date.slice(0, 7) === today.slice(0, 7)))
+  const when = date ? 'nessa data' : period ? period.label : 'este mês'
+  const label = sentenceCase(rent.property)
+  return matched ? `Está registrado o recebimento de ${fmtBRL(rent.amount)} de ${label} ${when}.`
+    : `Não encontrei recebimento de ${fmtBRL(rent.amount)} de ${label} ${when}.`
+}
+
 /** Consulta só a origem identificada, usando a data do próprio turno. */
 export function answerAutonomoRent(state: AppState, text: string, today: string): string | undefined {
   const said = normalizeName(text).replace(/[?!.]+$/, '')
@@ -81,9 +132,8 @@ export function answerAutonomoRent(state: AppState, text: string, today: string)
   const property = next?.[1] || (received ? received[1] : undefined)
   if (!property) return undefined
   const label = sentenceCase(property)
-  const rentals = state.recurring.filter(item => item.kind === 'income' && item.category === 'aluguel')
-  const planned = rentals.filter(item => normalizeName(item.origin) === property
-    || normalizeName(item.name).replace(/^aluguel\s+d[ao]\s+/, '') === property)
+  const plans = rentalPlans(state, property)
+  const { planned } = plans
   if (next) {
     const active = planned.filter(item => item.active !== false)
     if (!active.length) return `Não tenho previsão cadastrada para ${label}.`
@@ -105,15 +155,7 @@ export function answerAutonomoRent(state: AppState, text: string, today: string)
     return undefined
   }
   const { from, to, label: periodLabel } = asked.period
-  // Um inquilino pode pagar mais de um imóvel. Sem vínculo no lançamento, a
-  // origem pelo nome dele só pertence a uma casa quando o cadastro é unívoco.
-  const planIds = new Set(planned.map(item => item.id))
-  const payers = new Set(planned.map(item => normalizeName(item.origin)).filter(origin => origin
-    && !rentals.some(item => !planIds.has(item.id) && normalizeName(item.origin) === origin)))
-  const matches = state.transactions.filter(tx => tx.type === 'income' && tx.category === 'aluguel'
-    && tx.date >= from && tx.date <= to && tx.date <= today
-    && (normalizeName(tx.origin) === property || planIds.has(tx.recurringId ?? '')
-      || (!tx.recurringId && payers.has(normalizeName(tx.origin)))))
+  const matches = recordedRent(state, property, plans).filter(tx => tx.date >= from && tx.date <= to && tx.date <= today)
   if (!matches.length) {
     const lead = when ? 'Não encontrei' : 'Ainda não. Não encontrei'
     return `${lead} recebimento de ${label} registrado ${periodLabel}.`

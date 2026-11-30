@@ -40,7 +40,7 @@ import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOf
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { answerNamedCardDue, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicGroceryCard, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
-import { answerAutonomoRent, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readRefundableRentDeposit } from './autonomoRent'
+import { answerAutonomoRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readRefundableRentDeposit } from './autonomoRent'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
@@ -3645,19 +3645,11 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: rent.note },
     }
     if (rent?.kind === 'question') {
-      const date = rent.dateText ? findDate(rent.dateText, today) : undefined
-      const exactDate = date?.kind === 'date' ? date.date : undefined
-      const reply = date && !exactDate ? 'Qual dia você quer conferir?' : (() => {
-        const matched = input.state.transactions.some(tx => tx.type === 'income' && tx.category === 'aluguel'
-          && normalizeName(tx.origin) === normalizeName(rent.property) && tx.amount === rent.amount && tx.date <= today
-          && (exactDate ? tx.date === exactDate : tx.date.slice(0, 7) === today.slice(0, 7)))
-        const period = date ? 'nessa data' : 'este mês'
-        const label = sentenceCase(rent.property)
-        return matched ? `Está registrado o recebimento de ${fmtBRL(rent.amount)} de ${label} ${period}.`
-          : `Não encontrei recebimento de ${fmtBRL(rent.amount)} de ${label} ${period}.`
-      })()
-      return { draft: null, keepPending: true, focus: input.focus,
-        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply } }
+      const readAmount = (state: AppState) => answerRentAmountQuestion(state, rent, today)
+      const reply = readAmount(input.state)
+      return withPendingAnswer(input, { draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply } },
+      today, readAmount)
     }
   }
   if (!caps.isDriver && !input.draft && !input.pendingClarification) {
