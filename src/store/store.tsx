@@ -78,7 +78,7 @@ function normalizeState(raw: any): AppState {
   // filtro solto.
   const arr = <T,>(v: any, fallback: T[] = []): T[] =>
     (Array.isArray(v) ? v.filter(x => x !== null && x !== undefined) : fallback)
-  const settings = { ...defaultSettings, ...raw?.settings, profile: normalizeProfile(raw?.settings?.profile ?? defaultSettings.profile) }
+  const settings = { ...defaultSettings, ...raw?.settings, workPreferences:normalizeWorkPreferences(raw?.settings?.workPreferences), profile: normalizeProfile(raw?.settings?.profile ?? defaultSettings.profile) }
   return {
     ...initialState,
     ...raw,
@@ -123,6 +123,15 @@ function normalizeState(raw: any): AppState {
  *
  * Exportada para o teste conseguir provar isso sem abrir o navegador.
  */
+function normalizeWorkPreferences(raw:unknown): Settings['workPreferences'] {
+  if(!raw||typeof raw!=='object') return undefined
+  const p=raw as Record<string,unknown>
+  return {vehicle:typeof p.vehicle==='string'&&['Próprio','Financiado','Alugado'].includes(p.vehicle)?p.vehicle:undefined,
+    insurance:p.insurance==='Sim'||p.insurance==='Não'?p.insurance:undefined,
+    platforms:Array.isArray(p.platforms)?['Uber','99','inDrive','Outro'].filter(app=>p.platforms instanceof Array && p.platforms.includes(app)):undefined,
+    activity:typeof p.activity==='string'?p.activity.slice(0,80):undefined}
+}
+
 export function hydrateForTest(parsed: any): AppState {
   const state = normalizeState(parsed)
   const chat = state.chat.map(m =>
@@ -351,7 +360,7 @@ export function reducer(s: AppState, a: Action): AppState {
         const added = savedObjects<T>(inc).filter(x => typeof x.id === 'string' && x.id.trim() && !seen.has(x.id))
         return added.length ? [...cur, ...added] : cur
       }
-      const settings = { ...s.settings, ...a.state.settings, profile: normalizeProfile(a.state.settings?.profile ?? s.settings.profile) }
+      const settings = { ...s.settings, ...a.state.settings, workPreferences:normalizeWorkPreferences(a.state.settings?.workPreferences ?? s.settings.workPreferences), profile: normalizeProfile(a.state.settings?.profile ?? s.settings.profile) }
       const categories = byId(s.categories, a.state.categories)
       return {
         ...s,

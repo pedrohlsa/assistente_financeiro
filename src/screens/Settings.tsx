@@ -1,3 +1,5 @@
+import { Moon, Sun } from 'lucide-react'
+import { Avatar, Chip, ChipRow, Picker, ProfileCard } from '../components/design'
 // Configurações (seções 34, 35, 36 — backup/exportação/privacidade)
 import React, { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -18,6 +20,8 @@ export default function SettingsScreen() {
   const driverMode = isDriver(s)
   const businessMode = isBusiness(s)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [changingProfile,setChangingProfile]=useState(false)
+  const prefs=s.workPreferences || {}
   const [newCat, setNewCat] = useState('')
   const [newCatType, setNewCatType] = useState<'income' | 'expense'>('expense')
   const [pendingImport, setPendingImport] = useState<any>(null)
@@ -85,35 +89,32 @@ export default function SettingsScreen() {
       <div className="card stack">
         <h3>Perfil</h3>
         <div className="field">
-          <label htmlFor="settings-profile">Tipo de perfil</label>
-          <select id="settings-profile" className="input" value={s.profile}
-            onChange={e => dispatch({ type: 'settings', patch: { profile: normalizeProfile(e.target.value) } })}>
-            {PROFILE_OPTIONS.map(profile => <option key={profile} value={profile}>{PROFILE_LABEL[profile]}</option>)}
-          </select>
+          <ProfileCard profile={s.profile} selected onClick={()=>setChangingProfile(v=>!v)}/>
+          {changingProfile && PROFILE_OPTIONS.filter(p=>p!==s.profile).map(p=><ProfileCard key={p} profile={p} selected={false} onClick={()=>{dispatch({type:'settings',patch:{profile:p}});setChangingProfile(false)}}/>)}
         </div>
         <div className="field"><label>Seu nome</label>
           <input className="input" value={s.name} onChange={e => dispatch({ type: 'settings', patch: { name: e.target.value } })} /></div>
         <div className="field"><label>Tema</label>
-          <div className="chips">
-            {(['light', 'dark'] as const).map(t => (
-              <button key={t} className={`chip ${s.theme === t ? 'active' : ''}`} onClick={() => dispatch({ type: 'settings', patch: { theme: t } })}>
-                {t === 'light' ? '☀️ Claro' : '🌙 Escuro'}
-              </button>
-            ))}
-          </div>
+          <Picker label="Tema" value={s.theme==='dark'?'dark':'light'} onChange={t=>dispatch({type:'settings',patch:{theme:t==='dark'?'dark':'light'}})} options={[{value:'light',label:'Claro',icon:<Sun size={16}/>},{value:'dark',label:'Escuro',icon:<Moon size={16}/>}]} />
+
         </div>
         <div className="field"><label>Moeda</label>
-          <select className="input" value={s.currency} onChange={e => dispatch({ type: 'settings', patch: { currency: e.target.value } })}>
-            <option value="BRL">Real (R$)</option>
-          </select>
+          <span>Real (R$)</span>
         </div>
       </div>
 
+      <section className="card stack"><h3>Trabalho</h3>
+        {driverMode?<><div className="field"><label>Veículo</label><Picker label="Veículo" value={prefs.vehicle||''} options={['Próprio','Financiado','Alugado'].map(v=>({label:v,value:v}))} onChange={vehicle=>dispatch({type:'settings',patch:{workPreferences:{...prefs,vehicle}}})}/></div>
+        <div className="field"><label>Seguro</label><Picker label="Seguro" value={prefs.insurance||''} options={['Sim','Não'].map(v=>({label:v,value:v}))} onChange={insurance=>dispatch({type:'settings',patch:{workPreferences:{...prefs,insurance}}})}/></div>
+        <ChipRow label="Aplicativos">{['Uber','99','inDrive','Outro'].map(app=><Chip key={app} selected={prefs.platforms?.includes(app)} onClick={()=>{const apps=prefs.platforms||[];dispatch({type:'settings',patch:{workPreferences:{...prefs,platforms:apps.includes(app)?apps.filter(a=>a!==app):[...apps,app]}}})}}>{app}</Chip>)}</ChipRow></>:
+        <label className="field">{businessMode?'Principal serviço':'Principal fonte de renda'}<input className="input" maxLength={80} value={prefs.activity||''} onChange={e=>dispatch({type:'settings',patch:{workPreferences:{...prefs,activity:e.target.value}}})}/></label>}
+        {!driverMode&&<ChipRow label="Dias de trabalho">{WD.map((d,i)=><Chip key={d} selected={s.workDays.includes(i)} onClick={()=>dispatch({type:'settings',patch:{workDays:s.workDays.includes(i)?s.workDays.filter(n=>n!==i):[...s.workDays,i]}})}>{d}</Chip>)}</ChipRow>}
+      </section>
       {driverMode ? (
         <div className="card stack">
           <h3>Meta e trabalho</h3>
           <div className="field"><label>Objetivo de lucro mensal (R$)</label>
-            <input className="input" inputMode="decimal" defaultValue={String(s.monthlyProfitTarget)} onBlur={e => dispatch({ type: 'settings', patch: { monthlyProfitTarget: num(e.target.value, s.monthlyProfitTarget) } })} /></div>
+            <SettingsMoney key={s.monthlyProfitTarget} value={s.monthlyProfitTarget} onSave={v=>dispatch({type:'settings',patch:{monthlyProfitTarget:v}})}/></div>
           <div className="field"><label>Margem de segurança (%)</label>
             <input className="input" inputMode="numeric" defaultValue={String(s.safetyMarginPct)} onBlur={e => dispatch({ type: 'settings', patch: { safetyMarginPct: num(e.target.value, s.safetyMarginPct) } })} /></div>
           <div className="field"><label>Dias em que você trabalha</label>
@@ -132,7 +133,7 @@ export default function SettingsScreen() {
         <div className="card stack">
           <h3>Planejamento mensal</h3>
           <div className="field"><label>Quanto deseja guardar por mês (R$)</label>
-            <input className="input" inputMode="decimal" defaultValue={String(s.monthlyProfitTarget)} onBlur={e => dispatch({ type: 'settings', patch: { monthlyProfitTarget: num(e.target.value, s.monthlyProfitTarget) } })} /></div>
+            <SettingsMoney key={s.monthlyProfitTarget} value={s.monthlyProfitTarget} onSave={v=>dispatch({type:'settings',patch:{monthlyProfitTarget:v}})}/></div>
           <div className="field"><label>Margem de segurança (%)</label>
             <input className="input" inputMode="numeric" defaultValue={String(s.safetyMarginPct)} onBlur={e => dispatch({ type: 'settings', patch: { safetyMarginPct: num(e.target.value, s.safetyMarginPct) } })} /></div>
           <p className="tiny">Usado na previsão do mês e no card "Meta mensal para guardar" da tela inicial.</p>
@@ -153,7 +154,7 @@ export default function SettingsScreen() {
           </div>
           {s.ask99Fee && (
             <div className="field"><label>Valor da taxa de saque (R$)</label>
-              <input className="input" inputMode="decimal" defaultValue={String(s.platform99Fee)} onBlur={e => dispatch({ type: 'settings', patch: { platform99Fee: num(e.target.value, s.platform99Fee) } })} /></div>
+              <SettingsMoney key={s.platform99Fee} value={s.platform99Fee} onSave={v=>dispatch({type:'settings',patch:{platform99Fee:v}})}/></div>
           )}
         </div>
       )}
@@ -163,15 +164,15 @@ export default function SettingsScreen() {
           <h3>Custos do veículo</h3>
           <div className="form-grid">
             <div className="field"><label>Preço combustível manual (R$/L)</label>
-              <input className="input" inputMode="decimal" defaultValue={s.fuelPricePerLiter || ''} placeholder="0,00" onBlur={e => dispatch({ type: 'settings', patch: { fuelPricePerLiter: num(e.target.value, 0) } })} /></div>
+              <SettingsMoney key={s.fuelPricePerLiter} value={s.fuelPricePerLiter} onSave={v=>dispatch({type:'settings',patch:{fuelPricePerLiter:v}})}/></div>
             <div className="field"><label>Consumo manual (km/L)</label>
               <input className="input" inputMode="decimal" defaultValue={s.kmPerLiter || ''} placeholder="0" onBlur={e => dispatch({ type: 'settings', patch: { kmPerLiter: num(e.target.value, 0) } })} /></div>
             <div className="field"><label>Custos fixos mensais (R$)</label>
-              <input className="input" inputMode="decimal" defaultValue={s.fixedMonthlyCosts || ''} placeholder="0,00" onBlur={e => dispatch({ type: 'settings', patch: { fixedMonthlyCosts: num(e.target.value, 0) } })} /></div>
+              <SettingsMoney key={s.fixedMonthlyCosts} value={s.fixedMonthlyCosts} onSave={v=>dispatch({type:'settings',patch:{fixedMonthlyCosts:v}})}/></div>
             <div className="field"><label>Mínimo por km (R$)</label>
-              <input className="input" inputMode="decimal" defaultValue={s.minPerKm || ''} placeholder="0,00" onBlur={e => dispatch({ type: 'settings', patch: { minPerKm: num(e.target.value, 0) } })} /></div>
+              <SettingsMoney key={s.minPerKm} value={s.minPerKm} onSave={v=>dispatch({type:'settings',patch:{minPerKm:v}})}/></div>
             <div className="field"><label>Confortável por km (R$)</label>
-              <input className="input" inputMode="decimal" defaultValue={s.comfortPerKm || ''} placeholder="0,00" onBlur={e => dispatch({ type: 'settings', patch: { comfortPerKm: num(e.target.value, 0) } })} /></div>
+              <SettingsMoney key={s.comfortPerKm} value={s.comfortPerKm} onSave={v=>dispatch({type:'settings',patch:{comfortPerKm:v}})}/></div>
           </div>
           <p className="tiny">Tudo começa zerado. Abastecimentos com valor, litros e hodômetro formam as médias reais; os campos manuais servem apenas como referência quando ainda não há histórico.</p>
         </div>
@@ -185,9 +186,7 @@ export default function SettingsScreen() {
         </p>
         <div className="row">
           <input className="input" placeholder="Nome da categoria" value={newCat} onChange={e => setNewCat(e.target.value)} />
-          <select className="input" style={{ width: 130 }} value={newCatType} onChange={e => setNewCatType(e.target.value as any)}>
-            <option value="expense">Despesa</option><option value="income">Receita</option>
-          </select>
+          <Avatar name={newCat}/></div><div><Picker label="Tipo de categoria" value={newCatType} onChange={v=>setNewCatType(v==='income'?'income':'expense')} options={[{value:'expense',label:'Despesa'},{value:'income',label:'Receita'}]}/>
         </div>
         <button className="btn btn-soft btn-sm" disabled={!newCat.trim()} onClick={() => {
           dispatch({ type: 'addCategory', c: { id: uid(), name: newCat.trim(), type: newCatType, icon: '🏷️', custom: true } })
@@ -199,7 +198,7 @@ export default function SettingsScreen() {
             {state.categories.filter(c => c.custom).map(c => (
               <div key={c.id} className="spread" style={{ padding: '4px 0' }}>
                 <span className="small" style={{ opacity: c.archived ? 0.5 : 1 }}>
-                  {c.icon} {c.name} <span className="tiny">({c.type === 'income' ? 'entrada' : 'despesa'}{c.archived ? ' · arquivada' : ''})</span>
+                  <Avatar name={c.name}/> {c.name} <span className="tiny">({c.type === 'income' ? 'entrada' : 'despesa'}{c.archived ? ' · arquivada' : ''})</span>
                 </span>
                 <button className="link tiny" onClick={() => dispatch({ type: 'archiveCategory', id: c.id, archived: !c.archived })}>
                   {c.archived ? 'Reativar' : 'Arquivar'}
@@ -325,7 +324,7 @@ export default function SettingsScreen() {
             <div className="suggestion-row">
               <button className="chip active" onClick={() => {
                 dispatch({ type: 'mergeState', state: pendingImport })
-                setPendingImport(null); toast({ text: 'Backup mesclado. ✅' })
+                setPendingImport(null); toast({ text: 'Backup mesclado.' })
               }}>Mesclar</button>
               <button className="chip" onClick={() => setConfirmReplace(true)}>Substituir tudo</button>
               <button className="chip" onClick={() => setPendingImport(null)}>Cancelar</button>
@@ -357,7 +356,7 @@ export default function SettingsScreen() {
             dispatch({ type: 'hydrate', state: pendingImport })
             setPendingImport(null)
             setConfirmReplace(false)
-            toast({ text: 'Backup restaurado. ✅' })
+            toast({ text: 'Backup restaurado.' })
           },
         }]}
       />
@@ -402,4 +401,9 @@ function BusinessTargetField({ label, value, onSave }: { label: string; value: n
       }} />
     </div>
   )
+}
+
+function SettingsMoney({value,onSave}:{value:number;onSave:(n:number)=>void}) {
+  const [text,setText]=useState(value?String(value):'')
+  return <MoneyInput value={text} onChange={setText} onBlur={e=>{const n=e.target.value.trim()?parseMoney(e.target.value):0;if(Number.isFinite(n)&&n>=0)onSave(n);else setText(String(value))}}/>
 }
