@@ -28,7 +28,7 @@ import type { AppState } from '../../models/types'
 import { CATEGORY_KEYWORDS, usableCategories, guessCategory } from '../../data/categories'
 import { addDays, fromISO, todayISO, toISO } from '../../utils/format'
 import { normalizeName, sentenceCase } from '../../utils/text'
-import { isDriver } from '../../services/profile'
+import { isBusiness, isDriver } from '../../services/profile'
 import { spokenPayerName } from '../clauses'
 import { buildPersonalModel, adaptiveEnabled } from '../personalModel'
 import { pareceChegada, pedeProximaEntrada } from '../arrival'
@@ -43,6 +43,7 @@ import type {
   QueryOrder, QueryPeriod, QuerySource,
 } from './types'
 import { QUERY_DSL_VERSION } from './types'
+import { planBusinessQuery } from './business'
 
 export interface PlannedQuery {
   plan: AssistantQueryPlan
@@ -956,6 +957,10 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
 
   const driver = isDriver(state.settings)
   const normalized = normalizeQuery(input)
+  if (isBusiness(state.settings)) {
+    const business = planBusinessQuery(normalized, hoje)
+    if (business) return business
+  }
   // Dinheiro em espécie e saldo da carteira do app não são lançamentos.
   if (/\bquanto\b/.test(normalized) && /\bcarteira\s+d[ao]\s+(?:uber|99|in\s*driv)/.test(normalized)) return null
   if (/\bquanto\b/.test(normalized) && /\b(?:tenho|sobrou|resta|ficou|tem)\b/.test(normalized)

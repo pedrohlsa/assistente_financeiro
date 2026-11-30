@@ -3,7 +3,7 @@ import { AppState, Insight, IntervalUnit, ParsedAction, RecurrenceOccurrence, Re
 import { addDays, dateForDayOfMonth, daysInMonth, dueLabel, fmtBRL, fmtNum, fromISO, isCalendarDate, MESES_PT_BR, monthKey, monthShortLabel, stampOf, todayISO, toISO } from '../utils/format'
 import { normalizeName, sentenceCase, weekdayName } from '../utils/text'
 import { installmentsThisMonth, monthlyCommitments, installmentsInMonth, chargesInMonth, cardInvoice, directInstallmentPaidAmount, installmentRemaining, invoiceOpenAmount, hasAmbiguousLegacyCardBalance, validPaymentDate } from './cards'
-import { BUSINESS_CATEGORIES, isBusiness, RIDE_INCOME_CATEGORIES } from './profile'
+import { businessMovementBucket, isBusiness, RIDE_INCOME_CATEGORIES } from './profile'
 
 export interface PeriodStats {
   income: number
@@ -63,14 +63,14 @@ export function periodStats(s: AppState, from: string, to: string, today = today
 
 export function businessPeriodStats(s: AppState, from: string, to: string, today = todayISO()) {
   const until = to < today ? to : today
-  const { service, sale, materials, expenses } = BUSINESS_CATEGORIES
   let incomeCents = 0, materialsCents = 0, expensesCents = 0
   for (const tx of s.transactions) {
     if (!inRange(tx.date, from, until) || !Number.isFinite(tx.amount) || tx.amount <= 0) continue
     const cents = Math.round(tx.amount * 100)
-    if (tx.type === 'income' && (tx.category === service || tx.category === sale)) incomeCents += cents
-    if (tx.type === 'expense' && tx.category === materials) materialsCents += cents
-    if (tx.type === 'expense' && tx.category === expenses) expensesCents += cents
+    const bucket = businessMovementBucket(tx)
+    if (bucket === 'service' || bucket === 'sale') incomeCents += cents
+    if (bucket === 'materials') materialsCents += cents
+    if (bucket === 'expenses') expensesCents += cents
   }
   return {
     income: incomeCents / 100,

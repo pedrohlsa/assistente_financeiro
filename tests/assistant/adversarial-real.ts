@@ -15456,6 +15456,43 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       state.transactions.length === 0))
   }
 
+  // SAL — consultas do salão seguem o mesmo recorte da Home.
+  {
+    const today = '2026-09-15'
+    const entries = [
+      ['income', 'atendimentos', 1000, today],
+      ['income', 'venda-produtos', 250, today],
+      ['expense', 'material-produtos', 225, today],
+      ['expense', 'despesas-salao', 310.50, today],
+      ['income', 'salario', 8000, today],
+      ['expense', 'casa', 400, today],
+      ['income', 'atendimentos', 9000, '2026-09-16'],
+      ['income', 'atendimentos', 400, '2026-08-31'],
+    ] as const
+    const state = buildState({ profile: 'negocio', transactions: entries.map(([type, category, amount, date]) =>
+      ({ type, category, amount, date })) })
+    const questions = [
+      ['quanto lucrei no salão esse mês?', fmtBRL(714.5)],
+      ['quanto gastei de produto?', fmtBRL(225)],
+      ['quanto o produto representa do que entrou?', '18'],
+      ['quanto saiu em gastos do salão?', fmtBRL(310.5)],
+      ['quanto entrou no salão esse mês?', fmtBRL(1250)],
+      ['quanto lucrei no salão mês passado?', fmtBRL(400)],
+      ['quanto entrou de atendimentos?', fmtBRL(1000)],
+      ['quanto ganhei com venda de produtos?', fmtBRL(250)],
+    ] as const
+    for (const [i, [message, expected]] of questions.entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('SAL-consulta-' + i, { message, reply: r.response.reply, plan: r.focus?.lastQueryPlan }, expected,
+        r.response.mode === 'answer' && r.response.actions.length === 0 && r.response.reply.includes(expected) &&
+        !!r.focus?.lastQueryPlan && 'businessScope' in r.focus.lastQueryPlan))
+    }
+    const noIncome = buildState({ profile: 'negocio', transactions: [{ type: 'expense', category: 'material-produtos', amount: 19, date: today }] })
+    const r = await orchestrate({ state: noIncome, message: 'quanto o produto representa do que entrou?', today, remoteEnabled: false })
+    out.push(result('SAL-percentual-sem-entrada', r.response.reply, 'Participação indisponível sem receita confirmada',
+      r.response.mode === 'answer' && !r.response.actions.length && /sem entradas|sem receita/i.test(r.response.reply) && !/0[,\d]*%/.test(r.response.reply)))
+  }
+
   return out
 }
 

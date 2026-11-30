@@ -1,3 +1,4 @@
+import { businessMovementBucket } from '../../services/profile'
 // EXECUTOR da Query DSL — SOMENTE LEITURA, determinístico, offline.
 //
 // Recebe um plano já validado e o estado como VALOR. Não existe `dispatch`, não
@@ -62,13 +63,18 @@ function rowsOf(state: AppState, plan: AssistantQueryPlan, today: string): Query
     case 'transactions': {
       for (const t of state.transactions || []) {
         if (!t || !inRange(t.date, from, realizedTo)) continue
+        if (plan.businessScope) {
+          const bucket = businessMovementBucket(t)
+          if (!bucket || !Number.isFinite(t.amount) || t.amount <= 0 ||
+            (plan.businessScope !== 'all' && plan.businessScope !== bucket)) continue
+        }
         out.push({
-          id: t.id, date: t.date, value: Number(t.amount) || 0,
+          id: t.id, date: t.date, value: plan.businessScope ? Math.round(t.amount * 100) / 100 : Number(t.amount) || 0,
           label: t.description || catById(state.categories, t.category).name,
           category: t.category, origin: t.origin, txType: t.type,
           platform: plataformaDe(t.description),
         })
-        if (out.length >= MAX_ROWS) break
+        if (!plan.businessScope && out.length >= MAX_ROWS) break
       }
       return out
     }
@@ -590,6 +596,7 @@ function baseParaShare(state: AppState, plan: AssistantQueryPlan, today: string)
     ...plan,
     group: 'none',
     metric: 'sum',
+    ...(plan.businessScope && { businessScope: 'all' as const }),
     filter: {
       txType: tipoBase,
       realizedOnly: plan.filter.realizedOnly,
@@ -704,9 +711,11 @@ export function runQuery(state: AppState, plan: AssistantQueryPlan, today = toda
     caveats.push(`Não tenho quilometragem de trabalho registrada ${plan.comparePeriod.label} para comparar.`)
   } else if (plan.comparePeriod) {
     const c = agrega(state, plan, plan.comparePeriod, today)
+    const compareBase = plan.businessScope && plan.metric === 'share'
+      ? baseParaShare(state, { ...plan, period: plan.comparePeriod }, today) : base
     compareCount = c.rows.length
     compareTotal = plan.metric === 'share'
-      ? (base > 0 ? (c.ag.total / base) * 100 : 0)
+      ? (compareBase > 0 ? (c.ag.total / compareBase) * 100 : plan.businessScope ? undefined : 0)
       : c.ag.total
     compareGroups = new Map([...c.ag.groups.entries()].map(([k, g]) =>
       [k, aplicaMetrica(g.valores, g.rows, plan, state, plan.comparePeriod!, today)]))
@@ -954,7 +963,8 @@ export function runQuery(state: AppState, plan: AssistantQueryPlan, today = toda
     estimated: plan.period.future || plan.source === 'projections' || plan.source === 'recurring'
       || (plan.source === 'plans' && plan.field !== 'paid') || (rows.length > 0 && rows.every(row => !!row.estimated)),
     sample: { rows: rows.length, from: datas[0] || plan.period.from, to: datas[datas.length - 1] || plan.period.to },
-    empty: rows.length === 0,
+    empty: rows.length === 0 && !(plan.businessScope && plan.metric === 'share' && base > 0),
+    ...(plan.businessScope && plan.metric === 'share' && { shareWithoutBase: base <= 0 }),
     ...(driving && !rows.length ? { missingDistance: true } : {}),
     caveats,
     facts,

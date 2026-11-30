@@ -8044,3 +8044,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - As cláusulas do salão distinguem atendimento, venda, compra de material e despesa do salão. Quantidades de clientes não viram dinheiro. Uma pessoa que declarou pagamento pode aparecer como origem quando o nome veio na frase.
 - Vinte relatos e um turno misto ficaram vermelhos na base. Os casos verificam confirmação explícita, centavos, origem, data, fala negada e pergunta sem movimentação.
+
+## Negócio próprio — 5. Consultas no assistente
+
+- A DSL consulta o lucro, as entradas, os gastos do salão, os materiais e a proporção de materiais sobre as entradas. Os recortes usam as mesmas categorias e a mesma precisão em centavos da Home; entradas futuras e o histórico pessoal ficam fora da conta.
+- Oito perguntas e a consulta sem receita falharam na base. Sem uma entrada confirmada, a participação do produto fica indisponível.

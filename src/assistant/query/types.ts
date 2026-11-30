@@ -194,6 +194,8 @@ export const QUERY_ORDERS: QueryOrder[] = [
 // Plano
 // ---------------------------------------------------------------------------
 
+export const BUSINESS_QUERY_SCOPES = ['all', 'materials', 'expenses', 'service', 'sale'] as const
+
 export interface AssistantQueryPlan {
   version: typeof QUERY_DSL_VERSION
   source: QuerySource
@@ -213,6 +215,7 @@ export interface AssistantQueryPlan {
    * aritmética e sem sentido nenhum.
    */
   shareBase?: 'income' | 'expense' | 'same'
+  businessScope?: typeof BUSINESS_QUERY_SCOPES[number]
   /** Mostra as compras pela data da operação ao lado das faturas do período. */
   showCardPurchases?: boolean
   /** Rótulo humano do que se está medindo ("Gasto com obra"). */
@@ -294,6 +297,7 @@ export interface AssistantQueryResult {
   sample: { rows: number; from: string; to: string }
   /** Sem base para responder. O app CALA e diz o que falta (regra 43). */
   empty: boolean
+  shareWithoutBase?: boolean
   missingDistance?: boolean
   /** O que estes dados NÃO permitem afirmar. Vai para a resposta. */
   caveats: string[]

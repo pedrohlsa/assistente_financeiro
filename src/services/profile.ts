@@ -1,6 +1,6 @@
 // Regras de perfil — fonte única de verdade sobre o que cada tipo de usuário vê.
 // profile: 'driver' (motorista de app) | 'autonomo' | 'clt' | 'negocio' | 'other'
-import { AppState, ParsedAction, ProfileId, SavedProfileId, Settings } from '../models/types'
+import { AppState, ParsedAction, ProfileId, SavedProfileId, Settings, Transaction } from '../models/types'
 import { normalizeName } from '../utils/text'
 
 export type { ProfileId } from '../models/types'
@@ -37,6 +37,18 @@ export const BUSINESS_CATEGORIES = {
   materials: 'material-produtos',
   expenses: 'despesas-salao',
 } as const
+
+export function businessMovementBucket(tx: Pick<Transaction, 'type' | 'category'>) {
+  const { service, sale, materials, expenses } = BUSINESS_CATEGORIES
+  if (tx.type === 'income') {
+    if (tx.category === service) return 'service'
+    if (tx.category === sale) return 'sale'
+  }
+  if (tx.type === 'expense') {
+    if (tx.category === materials) return 'materials'
+    if (tx.category === expenses) return 'expenses'
+  }
+}
 
 /** Categoria padrão de receita quando o texto não deixa claro a origem. */
 export function defaultIncomeCategory(s: Settings): string {

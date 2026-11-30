@@ -1,3 +1,4 @@
+import { BUSINESS_QUERY_SCOPES } from './types'
 // VALIDAÇÃO DO PLANO DE CONSULTA — o `validateAction` das perguntas.
 //
 // Um plano pode vir de duas fontes: do planner local (`query/parse.ts`) ou da IA
@@ -10,7 +11,7 @@
 
 import type { AppState, TxType } from '../../models/types'
 import { usableCategories } from '../../data/categories'
-import { isDriver } from '../../services/profile'
+import { isBusiness, isDriver } from '../../services/profile'
 import { normalizeName } from '../../utils/text'
 import { isPlausibleDate, semNulosOpcionais } from '../contracts'
 import {
@@ -125,7 +126,7 @@ function validatePeriod(raw: any, todayIso: string): QueryPeriod | QueryErrorCod
  * fora: `null` neles continua recusado. Nenhum campo deste contrato dá a `null`
  * um sentido próprio — "não há plano" é `source: 'none'`, uma string.
  */
-const PLANO_OPCIONAIS = ['version', 'field', 'metric', 'group', 'order', 'comparePeriod', 'filter', 'limit', 'shareBase', 'label', 'showCardPurchases'] as const
+const PLANO_OPCIONAIS = ['version', 'field', 'metric', 'group', 'order', 'comparePeriod', 'filter', 'limit', 'shareBase', 'label', 'showCardPurchases', 'businessScope'] as const
 /** Todo filtro é opcional: `null` é "sem essa restrição". */
 const FILTRO_OPCIONAIS = [
   'categories', 'excludeCategories', 'txType', 'cardNames', 'excludeCardNames', 'goalName', 'text', 'excludeText', 'excludeTexts',
@@ -294,6 +295,12 @@ export function validateQueryPlan(
     return { ok: false, code: 'profile-forbidden', detail: source }
   }
 
+  if (raw.businessScope !== undefined) {
+    if (!isBusiness(state.settings)) return { ok: false, code: 'profile-forbidden', detail: 'businessScope' }
+    if (source !== 'transactions' || !BUSINESS_QUERY_SCOPES.includes(raw.businessScope)) {
+      return { ok: false, code: 'field-not-in-source', detail: 'businessScope' }
+    }
+  }
   const permitidos = FIELDS_BY_SOURCE[source]
   const field: QueryField = raw.field === undefined ? permitidos[0] : raw.field
   if (typeof field !== 'string') return { ok: false, code: 'unknown-field' }
@@ -355,6 +362,7 @@ export function validateQueryPlan(
       source, field, period, comparePeriod, filter,
       metric: metric as QueryMetric,
       group, order, limit, shareBase,
+      ...(raw.businessScope && { businessScope: raw.businessScope }),
       ...(raw.showCardPurchases === true && source === 'invoices' && (field === 'amount' || field === 'total')
         && metric === 'sum' && group === 'none' && !comparePeriod ? { showCardPurchases: true } : {}),
       label: strOf(raw.label, 80),
