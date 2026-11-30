@@ -8180,3 +8180,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Mantém indicadores de direção nas análises exclusivas do motorista
 
 - analises · [antes](docs/design/antes/analises-light-360.jpg) · [depois](docs/design/depois/analises-light-360.jpg)
+
+### Aplica o campo monetário e a leitura visual à análise de corrida
+
+- corrida · [antes](docs/design/antes/corrida-light-360.jpg) · [depois](docs/design/depois/corrida-light-360.jpg)
