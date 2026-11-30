@@ -62,7 +62,7 @@ import { askAssistant, ehDiaParado, listaDeLancamentos, normalizeQuestion, respo
 import { contaDeclarada, perguntaDeFatura, perguntaNominal } from './cashQuestions'
 import { buildCapabilities } from './capabilities'
 import { describeAction, META_OUTRA, NEXT_RIDE_DISTANCE, SAQUE, partesDoDia, totalComDoisPontos } from '../services/nlp'
-import { isDriver, findPossibleDuplicate, defaultIncomeCategory } from '../services/profile'
+import { isBusiness, isDriver, findPossibleDuplicate, defaultIncomeCategory } from '../services/profile'
 import { catById, guessCategory, usableCategories } from '../data/categories'
 import { addDays, fmtBRL, fmtHours, fmtNum, fromISO, MESES_PT_BR, nowPaymentTime, nowTime, parseMoney, todayISO, toISO, uid } from '../utils/format'
 import { matchRecurringPayment, occurrencesBetween, periodStats, possibleRecurringTransactions, recurringActiveOn, recurringLinkAction } from '../services/calc'
@@ -552,7 +552,7 @@ function runLocal(
   precomputada?: MessageAnalysis,
 ): LocalPass {
   const today = input.today || todayISO()
-  const analysis = precomputada || analyzeMessage(input.message, { driver: caps.isDriver, today })
+  const analysis = precomputada || analyzeMessage(input.message, { driver: caps.isDriver, business: isBusiness(caps), today })
 
   const rejected: LocalPass['rejected'] = []
   const candidates: AssistantCandidateAction[] = []
@@ -1713,7 +1713,7 @@ function answerFinancialEvent(input: OrchestratorInput, question: AssistantClari
     // devolveu os R$ 100?" repetia a pergunta e a despesa se perdia. A
     // pergunta antiga cai e a mensagem segue o caminho normal.
     if (!input.message.trimEnd().endsWith('?')
-      && analyzeMessage(input.message, { driver: caps.isDriver, today }).clauses.some(c => c.actions.length > 0)) return null
+      && analyzeMessage(input.message, { driver: caps.isDriver, business: isBusiness(caps), today }).clauses.some(c => c.actions.length > 0)) return null
     const query = looksLikeDataQuestion(input.message) ? respostaLocal(input.state, input.message, today, true) : null
     return query ? { draft: null, keepPending: true, focus: query.focus || input.focus,
       response: { ...answer, mode: 'clarify', clarification: question, reply: `${query.text}\n\n${question.question}` } }
@@ -3068,7 +3068,7 @@ async function purchaseWithFirstDue(input: OrchestratorInput, caps: AssistantCap
       const actions = candidates.map(c => c.id === target.id ? { ...c, action: updated.action } : c)
       if (result.response.mode === 'answer_and_actions') {
         // A resposta composta precisa usar a fatura com o vencimento informado.
-        const analysis = analyzeMessage(mention.message, { today, driver: caps.isDriver })
+        const analysis = analyzeMessage(mention.message, { today, driver: caps.isDriver, business: isBusiness(caps) })
         const questions = analysis.clauses.filter(c => c.intent === 'question' && !c.ambiguity)
         const corrected = answerQuestions(input.state, questions, actions, today, mention.message)
         const reply = [proposalText(actions, input.state), corrected.text, 'Confirmar?'].filter(Boolean).join('\n\n')
@@ -4344,7 +4344,7 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     // Sem data na resposta e com um RELATO novo ("recebi 200 do João"), a
     // pergunta de data cai: repeti-la engolia o lançamento seguinte.
     if (!corrected && /^\s*(?:(?:eu|hoje|ontem|ja)\s+)?(?:gastei|paguei|recebi|ganhei|comprei|abasteci|vendi|transferi|guardei|fiz|rodei|tirei|entrou|caiu)\b/i.test(input.message)
-      && analyzeMessage(input.message, { driver: caps.isDriver, today }).clauses.some(c => c.actions.length > 0)) {
+      && analyzeMessage(input.message, { driver: caps.isDriver, business: isBusiness(caps), today }).clauses.some(c => c.actions.length > 0)) {
       return orchestrate({ ...input, pendingClarification: undefined })
     }
     return {
@@ -4387,7 +4387,7 @@ Confirmar?`,
     && (() => {
       // Uma única ação do MESMO tipo ("recebi 3500" depois de "recebi meu
       // salário") ainda é a resposta do rascunho.
-      const novas = analyzeMessage(input.message, { driver: caps.isDriver, today }).clauses.flatMap(c => c.actions)
+      const novas = analyzeMessage(input.message, { driver: caps.isDriver, business: isBusiness(caps), today }).clauses.flatMap(c => c.actions)
       return novas.length > 1 || (novas.length === 1 && novas[0].kind !== input.draft!.partial.kind)
     })()
   if (isDraftFresh(input.draft) && !relatoNovo) {

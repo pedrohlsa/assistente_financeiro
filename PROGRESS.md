@@ -8039,3 +8039,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Entrou, Produto e Gasto do salão usam o formulário curto, `MoneyInput` e `validateAction`. O resumo realizado usa centavos e as quatro categorias do negócio. A meta usa o alvo mensal existente e progresso pelo lucro, separado da reserva e do saldo.
 - As exportações de Configurações e Análises usam a porta comum de download e a proteção CSV para texto. O resumo exportado do negócio repete o cálculo da Home. O JSON completo inclui lançamentos, perfil, categorias, meta e journal.
 - Seis regressões SAL ficaram vermelhas antes da etapa, incluindo restauração/mesclagem e valores com centavos nos arquivos.
+
+## Negócio próprio — 4. Assistente de lançamentos
+
+- As cláusulas do salão distinguem atendimento, venda, compra de material e despesa do salão. Quantidades de clientes não viram dinheiro. Uma pessoa que declarou pagamento pode aparecer como origem quando o nome veio na frase.
+- Vinte relatos e um turno misto ficaram vermelhos na base. Os casos verificam confirmação explícita, centavos, origem, data, fala negada e pergunta sem movimentação.

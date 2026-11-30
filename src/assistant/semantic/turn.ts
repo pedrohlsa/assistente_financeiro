@@ -22,7 +22,7 @@ import type { AnalyzedClause, MessageAnalysis } from '../clauses'
 import { looksLikeDataQuestion } from '../query/parse'
 import { looksLikeScenario } from '../scenario/parse'
 import { todayISO } from '../../utils/format'
-import { isDriver } from '../../services/profile'
+import { isBusiness, isDriver } from '../../services/profile'
 
 /** Versão da estrutura de turno — independente da versão do envelope. */
 export const TURN_PLAN_VERSION = 2 as const
@@ -88,7 +88,7 @@ export function buildTurnPlan(
   opts: { today?: string; inheritedKind?: 'income' | 'expense' } = {},
 ): AssistantTurnPlan {
   const today = opts.today || todayISO()
-  const analysis = analyzeMessage(message, { driver: isDriver(state.settings), today, inheritedKind: opts.inheritedKind })
+  const analysis = analyzeMessage(message, { driver: isDriver(state.settings), business: isBusiness(state.settings), today, inheritedKind: opts.inheritedKind })
 
   const blocks: TurnBlock[] = analysis.clauses.map(c => ({
     id: c.id,

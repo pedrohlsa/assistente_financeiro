@@ -15400,6 +15400,62 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       restored.assistantJournal?.some(x => x.batchId === 'sal-round-trip') && merged?.transactions.length === ledger.transactions.length))
   }
 
+  // SAL — leitura do chat e confirmação com a categoria certa.
+  {
+    const today = '2026-09-15'
+    const cases: [string, 'income' | 'expense', string, number, string?, string?][] = [
+      ['fiz uma extensão de cílios 180', 'income', 'atendimentos', 180],
+      ['atendi 3 clientes, 450', 'income', 'atendimentos', 450],
+      ['manutenção de cílios 90', 'income', 'atendimentos', 90],
+      ['vendi um sérum 60', 'income', 'venda-produtos', 60],
+      ['comprei cola 45', 'expense', 'material-produtos', 45],
+      ['paguei 120 de fios', 'expense', 'material-produtos', 120],
+      ['comprei descartáveis 38,90', 'expense', 'material-produtos', 38.90],
+      ['paguei o aluguel do salão 900', 'expense', 'despesas-salao', 900],
+      ['luz do salão 210', 'expense', 'despesas-salao', 210],
+      ['taxa da maquininha 12,50', 'expense', 'despesas-salao', 12.50],
+      ['ontem atendi 5 clientes, R$ 1.250,75', 'income', 'atendimentos', 1250.75, undefined, '2026-09-14'],
+      ['vendi um kit pós-atendimento por 89,95', 'income', 'venda-produtos', 89.95],
+      ['comprei pinça por 42,70', 'expense', 'material-produtos', 42.70],
+      ['comprei removedor por 22,35', 'expense', 'material-produtos', 22.35],
+      ['paguei a internet do estúdio 115,50', 'expense', 'despesas-salao', 115.50],
+      ['a água do salão ficou 70,25', 'expense', 'despesas-salao', 70.25],
+      ['paguei 320,40 de manutenção do equipamento do estúdio', 'expense', 'despesas-salao', 320.40],
+      ['paguei 150,80 pela limpeza do salão', 'expense', 'despesas-salao', 150.80],
+      ['gastei 78,55 com divulgação da loja', 'expense', 'despesas-salao', 78.55],
+      ['a Ana pagou 180,50 pela manutenção de cílios', 'income', 'atendimentos', 180.50, 'Ana'],
+    ]
+    for (const [i, [message, kind, category, amount, origin, date]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio', adaptiveAssistant: false })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const candidate = response.actions[0]
+      const action = candidate?.action as AppState['transactions'][number] & { kind?: string }
+      const proposed = response.mode === 'propose_actions' && response.actions.length === 1 &&
+        action?.kind === kind && action.amount === amount && action.category === category &&
+        action.origin === origin && (!date || action.date === date) && state.transactions.length === 0
+      const applied = proposed && applyBatchPure(state, [{ id: candidate.id, action: candidate.action }], { stamp: today + 'T10:00:01' })
+      out.push(result('SAL-fala-' + i, { message, response, saved: applied && applied.state.transactions[0] },
+        { kind, category, amount, origin, date, confirmation: true },
+        !!applied && applied.applied && applied.state.transactions.length === 1 &&
+        applied.state.transactions[0].amount === amount && applied.state.transactions[0].origin === origin &&
+        applied.state.transactions[0].profileAtCreation === 'negocio'))
+    }
+
+    const state = buildState({ profile: 'negocio' })
+    const mixed = await orchestrate({ state, message: 'Atendi 3 clientes, 450 e comprei cola 38,90', today, remoteEnabled: false })
+    const cancelled = await orchestrate({ state, message: 'Ainda não paguei o aluguel do salão 900', today, remoteEnabled: false })
+    const hypothetical = await orchestrate({ state, message: 'Posso comprar cola por 45?', today, remoteEnabled: false })
+    const ordinary = await orchestrate({ state, message: 'A Ana pagou 180', today, remoteEnabled: false })
+    const fuel = await orchestrate({ state, message: 'Rodei 120 km', today, remoteEnabled: false })
+    const mixedKinds = mixed.response.actions.map(({ action }) => action.kind === 'income' || action.kind === 'expense' ? action.category : action.kind)
+    out.push(result('SAL-multiplos-e-fronteiras', { mixedKinds, cancelled: cancelled.response, hypothetical: hypothetical.response, ordinary: ordinary.response, fuel: fuel.response },
+      'Duas categorias do salão na mesma frase; nenhum registro em negação, pergunta ou frase de jornada; nome explícito como origem',
+      mixedKinds.join(',') === 'atendimentos,material-produtos' &&
+      [cancelled, hypothetical, fuel].every(r => !r.response.actions.length) &&
+      (ordinary.response.actions as AssistantCandidateAction[]).some(a => a.action.kind === 'income' && a.action.origin === 'Ana' && a.action.category === 'atendimentos') &&
+      state.transactions.length === 0))
+  }
+
   return out
 }
 
