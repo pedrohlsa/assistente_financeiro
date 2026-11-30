@@ -733,6 +733,11 @@ const RECORRENCIA = new RegExp([
   String.raw`\b(?:por|ao|a\s+cada)\s+m[eê]s\b`,
   String.raw`\bmensalmente\b|\btodo\s+m[eê]s\b|\bmensal\b`,
   String.raw`\bcada\s+\d{1,2}\s+(?:dias|semanas|meses)\b`,
+  // "Pago 550 de aluguel do carro TODA SEGUNDA", "550 POR SEMANA": a conta
+  // semanal do motorista. "Na semana" é período, não repetição, e "semanal"
+  // sozinho também fica fora: "o repasse semanal da uber caiu 1.200" é registro.
+  String.raw`\btod[oa]s?\s+(?:as?\s+|os?\s+)?(?:segunda|ter[cç]a|quarta|quinta|sexta|s[áa]bado|domingo)s?(?:-feiras?)?\b`,
+  String.raw`\b(?:por|a\s+cada)\s+semana\b`,
   // "Meu salário cai dia 5": o presente diz que se repete ("caiu" é registro).
   // "Vence dia N" fica de fora: colide com pergunta sobre a fatura.
   String.raw`\b(?:cai|caem|entra|entram)\s+(?:sempre\s+)?(?:todo\s+)?(?:no\s+)?dia\s+\d{1,2}\b`,
@@ -1242,6 +1247,9 @@ function resolvePolaridade(input: string, actions: ParsedAction[]): ParseResult 
   const text = input.toLowerCase()
   const noun = text.match(SUBSTANTIVO_AMBIGUO)
   if (!noun) return null
+  // "O aluguel do carro é 550 POR SEMANA": conta que se repete é previsão
+  // (regra 33c), não um recebimento ou pagamento a decidir.
+  if (RECORRENCIA.test(text)) return null
   const outras = actions.filter(a => a.kind !== 'income' && a.kind !== 'expense')
   if (outras.length) return null
 

@@ -15373,6 +15373,34 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BJ — conta semanal e conta que vai vencer não viram lançamento nem pergunta de direção.
+  {
+    const today = '2026-11-25'
+    for (const [i, message] of ['pago 550 de aluguel do carro toda segunda', 'o aluguel do carro é 550 por semana', 'pago 80 de seguro por semana'].entries()) {
+      // A primeira perguntava ganho ou gasto; a segunda, recebeu ou pagou.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('BJ-semanal-' + i, { message, response: r.response }, 'previsão, aponta o Planejamento',
+        r.response.actions.length === 0 && r.response.mode === 'answer' && /Planejamento/.test(r.response.reply)))
+    }
+    for (const [i, message] of ['fiz 900 na semana', 'fiz 2400 essa semana'].entries()) {
+      // "Na semana" é período, não repetição.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('BJ-periodo-nao-repete-' + i, { message, response: r.response }, 'receita', (r.response.actions as any[]).some(x => x.action.kind === 'income')))
+    }
+    for (const [i, [message, valor, dia]] of ([['o seguro do carro vence dia 15, 230', 230, 15], ['a luz vence dia 10 e é 180', 180, 10], ['o ipva de 1.200 vence dia 20', 1200, 20]] as const).entries()) {
+      // Era lida como pergunta: "Nada cadastrado vence até 15/12".
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('BJ-vence-' + i, { message, reply: r.response.reply }, `${fmtBRL(valor)} vence dia ${dia}, nada registrado`,
+        r.response.actions.length === 0 && r.response.reply.includes(`${fmtBRL(valor)} vence dia ${dia}`) && /Não registrei nada/.test(r.response.reply)))
+    }
+    {
+      // A pergunta continua pergunta.
+      const r = await orchestrate({ state: motoristaRico(today), message: 'quanto vence dia 15?', today, remoteEnabled: false })
+      out.push(result('BJ-pergunta-continua', { reply: r.response.reply }, 'resposta de vencimento', !/^Entendi:/.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 

@@ -1,7 +1,7 @@
 import type { AppState } from '../models/types'
 import { dailyGoal, occurrencesBetween } from '../services/calc'
 import { isDriver } from '../services/profile'
-import { addDays, fmtBRL, fromISO, parseMoney, todayISO } from '../utils/format'
+import { addDays, fmtBRL, fmtNum, fromISO, parseMoney, todayISO } from '../utils/format'
 import { normalizeName, weekdayName } from '../utils/text'
 import { findAllDates } from './dates'
 import { normalizeNumberWords } from './numbers'
@@ -130,4 +130,28 @@ export function answerStatedDailyGoal(s: AppState, message: string): string | un
   return 'Meta não é lançamento: não registrei nada.\n\n'
     + `A meta diária é calculada pelo app a partir do objetivo de lucro do mês, das contas e das metas${atual > 0 ? `; hoje ela está em ${fmtBRL(atual)}` : ''}. `
     + 'Para mudar, ajuste o objetivo de lucro do mês em Configurações.'
+}
+
+/**
+ * "O seguro do carro VENCE DIA 15, 230": conta que vai vencer, dita como
+ * afirmação. Era lida como pergunta ("Nada cadastrado vence até 15/12"). Não é
+ * pagamento (regra 69) nem pergunta: o lugar dela é o Planejamento.
+ */
+export function answerBillDueStatement(s: AppState, message: string): string | undefined {
+  if (/\?/.test(message)) return undefined
+  const t = normalizeName(normalizeNumberWords(message).text).replace(/[.!]+$/, '').trim()
+  if (/\b(?:paguei|pago|quitei|gastei|vou\s+pagar)\b/.test(t)) return undefined
+  const m = t.match(/^(?:(?:o|a|meu|minha)\s+)?([a-z][a-z ]{2,30}?)\s+vence\s+(?:no\s+|todo\s+)?dia\s+(\d{1,2})\s*(?:,|e|-)?\s*(?:(?:e|eh|de|no\s+valor\s+de|fica|da)\s+)?(?:r\$\s*)?(\d+(?:[.,]\d+)?)\s*(?:reais)?$/)
+    || t.match(/^(?:(?:o|a|meu|minha)\s+)?([a-z][a-z ]{2,30}?)\s+(?:de\s+)?(?:r\$\s*)?(\d+(?:[.,]\d+)?)\s*(?:reais)?\s+vence\s+(?:no\s+|todo\s+)?dia\s+(\d{1,2})$/)
+  if (!m) return undefined
+  const valorPrimeiro = /^\d/.test(m[2]) && !/vence/.test(t.slice(0, t.indexOf(m[2])))
+  const [dia, valorTxt] = valorPrimeiro ? [m[3], m[2]] : [m[2], m[3]]
+  const valor = parseMoney(valorTxt)
+  if (!(valor > 0) || Number(dia) < 1 || Number(dia) > 31) return undefined
+  const nome = m[1].trim()
+  const cadastrada = s.recurring.find(r => r.kind !== 'income' && r.active !== false && normalizeName(r.name) === normalizeName(nome))
+  return `Entendi: ${nome} de ${fmtBRL(valor)} vence dia ${Number(dia)}. Não registrei nada, porque ainda não foi pago.\n\n`
+    + (cadastrada
+      ? `Essa conta já está no seu Planejamento (${fmtBRL(cadastrada.amount)} cadastrados). Quando pagar, diga "paguei ${nome}" que eu confirmo o vencimento.`
+      : `Cadastre em Planejamento, com o valor e o dia, para eu avisar antes de vencer. Quando pagar, diga "paguei ${fmtNum(valor, valor % 1 ? 2 : 0)} de ${nome}" que eu lanço.`)
 }

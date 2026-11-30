@@ -8039,3 +8039,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - "Gastei 12, 80 no almoço" pergunta "Foi R$ 12,80 ou dois gastos, de R$ 12,00 e R$ 80,00?", com as duas propostas prontas. Antes, registrava dois gastos sem perguntar. A reescrita para "12 e 80" só acontece logo depois de verbo de gasto. "Hoje deu 320, 80 de gasolina", "fiz 300, 120 na 99" e "uber 45, 99 30" continuam como estavam.
 - "Gastei 12,80R$ no almoço" registra o almoço com a descrição. Antes, o símbolo colado depois do valor apagava a descrição.
 - Processo: o GPT trabalha em worktrees deste mesmo repositório, e o `git stash` é compartilhado entre elas. Nesta rodada, um stash meu sumiu da lista e foi recuperado do commit solto. A prova de "falha antes" passou a usar um patch salvo fora do repositório, sem `git stash`. O stash do GPT ficou intocado.
+
+### Conta semanal e conta que vai vencer (`BJ`)
+
+- "Pago 550 de aluguel do carro toda segunda", "o aluguel do carro é 550 por semana" e "pago 80 de seguro por semana" dizem que a conta se repete, não registram nada e apontam o Planejamento (regra 33c). Antes, as frases perguntavam se foi ganho ou gasto, ou se foi recebido ou pago. "Toda segunda", "por semana" e "a cada semana" entraram na recorrência. Ficam fora "na semana" ("fiz 900 na semana"), que é período, e "semanal" sozinho ("o repasse semanal da uber caiu 1.200"), que é registro.
+- "O seguro do carro vence dia 15, 230", "a luz vence dia 10 e é 180" e "o ipva de 1.200 vence dia 20" dizem que a conta ainda não foi paga, apontam o Planejamento e mostram a frase para registrar quando pagar. Antes, eram lidas como pergunta ("Nada cadastrado vence até 15/12"). "Quanto vence dia 15?" continua sendo pergunta.
