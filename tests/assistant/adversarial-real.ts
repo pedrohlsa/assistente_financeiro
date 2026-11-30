@@ -15920,6 +15920,34 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && c.cardName === 'Nubank' && c.total === 300 && c.firstDueDate === '2026-11-28'))
   }
 
+  // QO — o rascunho anterior não absorve valor de aluguel negado nem de cartão simulado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 10 },
+    ] })
+    const send = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>) => orchestrate({
+      state, today, message, remoteEnabled: false, pending: previous?.response.actions, draft: previous?.draft,
+      pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+    })
+    for (const [i, message] of [
+      'o aluguel de 930 do Bruno não caiu sexta',
+      'simulei uma compra de 120 em 3x no cartão do Léo',
+    ].entries()) {
+      const first = await send('comprei arroz no Mercado Central ontem')
+      const skipped = await send(message, first)
+      const finished = await send('27 reais', skipped)
+      const a = finished.response.actions[0]?.action
+      out.push(result('QO-nao-executado-preserva-rascunho-' + i, { first: first.response, skipped: skipped.response, finished: finished.response },
+        'não grava o valor citado, depois propõe só os R$ 27 do arroz de ontem',
+        first.response.mode === 'clarify' && !first.response.actions.length && !!first.draft
+        && !skipped.response.actions.length && skipped.draft?.id === first.draft.id
+        && /pendente|simulação/.test(skipped.response.reply)
+        && finished.response.mode === 'propose_actions' && finished.response.actions.length === 1
+        && a?.kind === 'expense' && a.amount === 27 && a.date === '2026-11-24' && /arroz/i.test(a.description || '')))
+    }
+  }
+
   return out
 }
 

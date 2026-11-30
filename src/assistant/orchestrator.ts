@@ -3711,7 +3711,7 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
   if (countedRent) return countedRent
   const declined = caps.profile === 'autonomo' ? handleDeclinedCardFollowUp(input) : undefined
   if (declined) return declined
-  if (caps.profile === 'autonomo' && !input.draft && !input.pendingClarification) {
+  if (caps.profile === 'autonomo') {
     let nonEvent = readUnexecutedCardSpend(input.message, caps.cardNames, today)
     if (!nonEvent && answerUnreceivedRent(input.message)) {
       const [first] = segment(input.message, today)
@@ -3725,9 +3725,14 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
         const output = await orchestrate({ ...input, message: rest })
         return { ...output, response: { ...output.response, reply: note + '\n\n' + output.response.reply } }
       }
-      return { draft: null, keepPending: true, focus: input.focus,
-        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: note } }
+      const prior = input.pendingClarification
+      const reply = prior ? note + '\n\n' + prior.question : note
+      const base = { version: ASSISTANT_CONTRACT_VERSION, engine: 'local' as const, actions: [] as [], unresolved: [], reply }
+      return { draft: isDraftFresh(input.draft) ? input.draft : null, keepPending: true, focus: input.focus,
+        response: prior ? { ...base, mode: 'clarify', clarification: prior } : { ...base, mode: 'answer' } }
     }
+  }
+  if (caps.profile === 'autonomo' && !input.draft && !input.pendingClarification) {
     const read = (state: AppState) => answerAutonomoRent(state, input.message, today) || answerNamedCardDue(state, input.message, today)
     const answer = read(input.state)
     if (answer) return withPendingAnswer(input, { draft: null, focus: input.focus,
