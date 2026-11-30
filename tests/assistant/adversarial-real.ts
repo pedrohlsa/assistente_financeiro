@@ -15475,6 +15475,25 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BN — duas perguntas na mesma frase ("quanto… e quanto…").
+  {
+    const today = '2026-11-25'
+    const st = motoristaRico(today)
+    const gasto = (cat: string, de: string, ate: string) => Math.round(st.transactions.filter(x => x.type === 'expense' && x.category === cat && x.date >= de && x.date <= ate).reduce((a, x) => a + x.amount, 0) * 100) / 100
+    {
+      // A frase inteira virava busca por "o carro".
+      const r = await orchestrate({ state: st, message: 'quanto eu gastei com o carro e quanto com comida esse mês?', today, remoteEnabled: false })
+      out.push(result('BN-carro-e-comida', { reply: r.response.reply }, 'custo do veículo e a parte da comida',
+        /veículo custou/.test(r.response.reply) && /Com comida: não tenho nenhum lançamento este mês/.test(r.response.reply)))
+    }
+    {
+      const r = await orchestrate({ state: st, message: 'quanto gastei de gasolina e quanto de manutenção mês passado?', today, remoteEnabled: false })
+      out.push(result('BN-gasolina-e-manutencao', { reply: r.response.reply }, `${fmtBRL(gasto('combustivel', '2026-10-01', '2026-10-31'))} e a manutenção do mês passado`,
+        r.response.reply.includes(fmtBRL(gasto('combustivel', '2026-10-01', '2026-10-31'))) && /Manutenção/.test(r.response.reply) && /mês passado/.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 

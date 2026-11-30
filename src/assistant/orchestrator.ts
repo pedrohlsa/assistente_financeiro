@@ -3455,6 +3455,28 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     }
   }
   if (!input.pending?.length && !input.pendingClarification) {
+    // "Quanto eu gastei com o carro E QUANTO com comida esse mês?": duas
+    // perguntas. A primeira empresta o verbo à segunda, e o período dito no
+    // fim vale para as duas. Antes, a frase inteira virava busca por "o carro".
+    const dupla = input.message.match(/^\s*(quanto\s+(?:que\s+)?((?:eu\s+)?(?:gastei|paguei|recebi|ganhei|fiz|faturei|rodei))\b.+?)\s*,?\s+e\s+(quanto\b.+?)\s*\??\s*$/i)
+    if (dupla && !/\d/.test(input.message)) {
+      const periodo = dupla[3].match(/\s+((?:n?ess[ae]|n?est[ae])\s+(?:m[eê]s|semana|ano)|(?:no\s+|na\s+)?(?:m[eê]s|semana)\s+passad[ao]|hoje|ontem|anteontem)\s*$/i)?.[1]
+      const primeira = periodo && !/\b(?:m[eê]s|semana|ano|hoje|ontem|anteontem)\b/i.test(dupla[1]) ? `${dupla[1]} ${periodo}` : dupla[1]
+      const segunda = /^quanto\s+(?:que\s+)?(?:eu\s+)?(?:gastei|paguei|recebi|ganhei|fiz|faturei|rodei)\b/i.test(dupla[3]) ? dupla[3] : dupla[3].replace(/^quanto\s+/i, `quanto ${dupla[2]} `)
+      const partes = await Promise.all([primeira, segunda].map(message => orchestrate({ ...input, message: `${message}?`, pending: undefined, pendingClarification: undefined, draft: undefined })))
+      if (partes.every(r => r.response.mode === 'answer' && !r.response.actions.length && !/^Posso te ajudar|não consegui ler|se encaixe nisso com "/.test(r.response.reply))) {
+        return { draft: input.draft || null, keepPending: true, focus: partes[1].focus || input.focus,
+          response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
+            // A resposta vazia de uma das partes diz de qual assunto fala.
+            reply: partes.map((r, i) => {
+              const assunto = (i ? dupla[3] : dupla[1]).replace(/^quanto\s+(?:que\s+)?(?:eu\s+)?(?:(?:gastei|paguei|recebi|ganhei|fiz|faturei|rodei)\s+)?/i, '')
+                .replace(periodo || '\u0000', '').replace(/[?\s]+$/, '').trim()
+              return /^Não tenho nenhum lançamento que se encaixe nisso/.test(r.response.reply) && assunto
+                ? r.response.reply.replace(/^Não tenho nenhum lançamento que se encaixe nisso/, `${assunto.charAt(0).toUpperCase()}${assunto.slice(1)}: não tenho nenhum lançamento`)
+                : r.response.reply
+            }).join('\n\n') } }
+      }
+    }
     const combustivel = answerFuelForDistance(input.state, input.message)
     if (combustivel) return { draft: input.draft || null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: combustivel } }

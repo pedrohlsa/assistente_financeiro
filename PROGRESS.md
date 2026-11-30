@@ -8060,3 +8060,10 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - "Quanto sobra depois de pagar tudo?" responde o resultado do mês. Antes, a frase inteira virava texto de busca.
 - "Quanto preciso fazer por dia pra pagar as contas?" soma o que vence até o fim do mês (ou até o prazo dito), pela mesma fonte da resposta "o que vence" (`cashObligationsUntil`, regra 58), e divide pelos dias de trabalho. Sem conta cadastrada, diz que nada vence. Antes, pedia o valor.
 - Ficam em aberto: "quanto gastei com o carro e quanto com comida?", duas perguntas numa só com "o carro" como assunto, e "vale a pena alugar carro ou comprar?".
+
+### Duas perguntas na mesma frase (`BN`)
+
+- "Quanto eu gastei com o carro e quanto com comida esse mês?" e "quanto gastei de gasolina e quanto de manutenção mês passado?" respondem as duas perguntas, uma depois da outra. Antes, a frase inteira virava busca pelo texto "o carro".
+  - A segunda pergunta empresta o verbo da primeira, e o período dito no fim vale para as duas.
+  - Quando uma das partes não tem dado, a resposta diz de qual assunto fala ("Com comida: não tenho nenhum lançamento este mês").
+  - Só vale sem números na frase, para não colidir com os registros.
