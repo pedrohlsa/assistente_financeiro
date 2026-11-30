@@ -2767,6 +2767,58 @@ async function prepareCombinedRent(input: OrchestratorInput, caps: AssistantCapa
   return proposeDatedActions(input, actions, caps, today)
 }
 
+const COUNTED_RENT = new RegExp(String.raw`^(?:eu\s+)?recebi\s+(\d{1,3}|duas|dois)\s+parcelas?\s+d[eo]\s+aluguel\s+de\s+(${RENT_AMOUNT})(?:\s+(cada(?:\s+uma)?|no\s+total|ao\s+todo))?(?:\s*,?\s+d[ao]s?\s+(${RENT_HOMES}))?$`)
+
+function clarifyCountedRent(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
+  const prior = input.pendingClarification
+  const waiting = prior?.field === 'rent-counted-amount' && prior.rentSplit
+  if (!waiting && (prior || !/\bparcelas?\b/i.test(input.message))) return undefined
+  if (looksNegated(input.message) || input.message.includes('?')) return undefined
+  const said = normalizeName(normalizeNumberWords(input.message).text).replace(/[.!]+$/, '')
+  const dates = waiting ? [] : findAllDates(said, today)
+  const [when] = dates
+  const body = dates.reduceRight((s, d) => s.slice(0, d.start) + ' ' + s.slice(d.end), said)
+    .replace(/\s+/g, ' ').trim()
+  const match = waiting ? null : body.match(COUNTED_RENT)
+  const context = waiting || (match && {
+    count: /^\d+$/.test(match[1]) ? Number(match[1]) : 2,
+    total: exactMoneyAnswer(match[2]),
+    homes: match[4] ? listedHomes(match[4]) : [],
+    date: dates.length ? dates.length === 1 && when.kind === 'date' ? when.date : undefined : today,
+  })
+  if (!context || !(context.total > 0) || context.count < 2) return undefined
+  if (context.homes.length && context.homes.length !== context.count) {
+    return keepPendingClarification(input, { question: 'A quantidade de parcelas difere da lista de casas. Diga quanto entrou de cada casa.' })
+  }
+  if (context.count + (input.pending?.length || 0) > MAX_ACTIONS_PER_BATCH) {
+    return keepPendingClarification(input, { question: `A proposta aceita até ${MAX_ACTIONS_PER_BATCH} itens. Informe as casas em grupos menores.` })
+  }
+  const choice = waiting ? said.replace(/^(?:foi\s+)?(?:de\s+)?/, '') : match?.[3] || ''
+  if (/^(?:no\s+)?total$|^ao\s+todo$/.test(choice)) {
+    const names = context.homes.length ? ' (' + context.homes.join(' e ') + ')' : ''
+    const question = `Quanto dos ${fmtBRL(context.total)} entrou de cada casa${names}?`
+    return keepPendingClarification(input, { field: 'rent-split', question, rentSplit: context })
+  }
+  if (/^cada(?:\s+(?:uma|casa))?$/.test(choice)) {
+    const base = { kind: 'income' as const, category: 'aluguel', amount: context.total, date: context.date }
+    if (!context.homes.length) {
+      return keepPendingClarification(input, {
+        field: context.date ? 'rent-origins' : 'rent-origins-date',
+        question: `Quais casas pagaram ${fmtBRL(context.total)} cada? Informe o número de cada imóvel.`,
+        pendingActions: [base],
+      })
+    }
+    const actions = context.homes.map(origin => ({ ...base, origin }))
+    return context.date ? proposeDatedActions(input, actions, caps, today)
+      : keepPendingClarification(input, { field: 'date', question: 'Em que dia entraram esses aluguéis?', pendingActions: actions })
+  }
+  if (waiting && looksPast(input.message)) return undefined
+  const question = `Os ${fmtBRL(context.total)} foram de cada casa ou o total das ${context.count} parcelas?`
+  return keepPendingClarification(input, { field: 'rent-counted-amount', question, rentSplit: context, options: [
+    { label: 'De cada casa', value: 'cada' }, { label: 'No total', value: 'total' },
+  ] })
+}
+
 /** Um valor por imóvel precisa de uma lista explícita, mesmo com imóveis no histórico. */
 function prepareRepeatedRent(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
   const clarification = input.pendingClarification
@@ -3624,6 +3676,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
   const semTotalDito = input.pendingClarification ? input.message : partesDoDia(totalComDoisPontos(input.message))
   if (semTotalDito !== input.message) input = { ...input, message: semTotalDito }
   const caps = buildCapabilities(input.state)
+  const countedRent = caps.profile === 'autonomo' && !input.draft ? clarifyCountedRent(input, caps, today) : undefined
+  if (countedRent) return countedRent
   const declined = caps.profile === 'autonomo' ? handleDeclinedCardFollowUp(input) : undefined
   if (declined) return declined
   if (caps.profile === 'autonomo' && !input.draft && !input.pendingClarification) {

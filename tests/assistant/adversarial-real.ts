@@ -15860,6 +15860,32 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QM — “duas parcelas de 930” pede se o valor foi de cada casa ou da soma.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    const send = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>) => orchestrate({
+      state, today, message, remoteEnabled: false, pending: previous?.response.actions,
+      pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+    })
+    const initial = await send('recebi duas parcelas de aluguel de 930, da casa 3 e da casa 4 ontem')
+    const total = await send('foi no total', initial)
+    const split = await send('casa 3 pagou 500 e casa 4 pagou 430', total)
+    const a = split.response.actions[0]?.action, b = split.response.actions[1]?.action
+    out.push(result('QM-aluguel-quantidade-valor-total', { initial: initial.response, total: total.response, split: split.response }, 'divide somente depois de informar 500 e 430',
+      initial.response.mode === 'clarify' && !initial.response.actions.length && /cada|total/.test(initial.response.reply)
+      && total.response.mode === 'clarify' && !total.response.actions.length && total.response.clarification.field === 'rent-split'
+      && split.response.actions.length === 2 && a?.kind === 'income' && b?.kind === 'income'
+      && a.amount === 500 && b.amount === 430 && a.date === '2026-11-24' && b.date === '2026-11-24'
+      && normalizeName(a.origin) === 'casa 3' && normalizeName(b.origin) === 'casa 4'))
+    const each = await send('foi cada', initial)
+    const direct = await send('recebi 2 parcelas de aluguel de 930 cada, da casa 3 e da casa 4 ontem')
+    const checked = [each, direct].every(r => r.response.mode === 'propose_actions' && r.response.actions.length === 2
+      && r.response.actions.every(({ action }) => action.kind === 'income' && action.category === 'aluguel'
+        && action.amount === 930 && action.date === '2026-11-24'))
+    out.push(result('QM-aluguel-quantidade-valor-unitario', { each: each.response, direct: direct.response }, 'R$ 930 para cada casa, só quando explícito', checked))
+  }
+
   return out
 }
 
