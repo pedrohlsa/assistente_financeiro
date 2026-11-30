@@ -121,7 +121,7 @@ Para cada tela: antes e depois, nos temas claro e escuro, a 360 × 780 e a 412 �
 - **Barra de baixo:** item ativo com pílula e ícone preenchido e o botão do assistente central. Sempre 5 itens. A barra guarda só o que se usa todo dia.
   - Perfil de negócio: **Início · Agenda · ✦ · Movim. · Mais**. A aba Cartões que existe hoje na barra do negócio sai dela e volta para "Mais", onde o bloco de Cartões já mostra a fatura aberta. Metas também fica em "Mais" nesse perfil.
   - Demais perfis: como hoje (Início · Movim. · ✦ · Metas · Mais).
-  - Decisão do dono: cartão é coisa de uso semanal, e a agenda é de uso diário.
+  - Motivo: cartão é coisa de uso semanal, e a agenda é de uso diário.
 
 ## 8. Imagens e animações que você pode gerar
 
