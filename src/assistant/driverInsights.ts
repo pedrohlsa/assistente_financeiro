@@ -20,9 +20,9 @@
 // os outros perfis (regra 3).
 
 import type { AppState, Transaction, WorkSession } from '../models/types'
-import { fuelSpend } from '../services/calc'
+import { fuelSpend, periodStats } from '../services/calc'
 import { isDriver, isDrivingExpense, RIDE_INCOME_CATEGORIES } from '../services/profile'
-import { addDays, fmtBRL, fmtNum, fromISO, todayISO } from '../utils/format'
+import { addDays, fmtBRL, fmtNum, fromISO, parseMoney, todayISO } from '../utils/format'
 import { brDate } from './dates'
 import { normalizeName, weekdayName } from '../utils/text'
 import { currentMonthToDate, parsePeriod } from './query/period'
@@ -30,6 +30,36 @@ import { runQuery } from './query/engine'
 import { QUERY_DSL_VERSION } from './query/types'
 import { normalizeNumberWords } from './numbers'
 import { FALTAM_VIAGENS_POR_APP } from './driverAdvice'
+
+const DAILY_WORK_CHECK = /^(?:sera\s+(?:que|q)\s+)?(?:(?<before>hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?<verb>rodei|trabalhei|fiz|completei)\s+(?:(?<comparison>mais de|menos de|pelo menos|no maximo)\s+)?(?<value>\d+(?:[.,]\d+)*)(?:\s*(?<unit>km|quilometros?|horas?|hrs?|h|corridas?|viagens?|entregas?))?(?:\s+(?<after>hoje|hj|ontem|anteontem))?\s*\?+$/
+
+export function answerDailyWorkCheck(state: AppState, message: string, today: string): string | undefined {
+  if (!isDriver(state.settings)) return undefined
+  const reading = normalizeName(normalizeNumberWords(message).text).match(DAILY_WORK_CHECK)?.groups
+  if (!reading || (!reading.before && !reading.after) || (reading.before && reading.after && reading.before !== reading.after)) return undefined
+  const { verb, unit, comparison } = reading
+  const metric = unit && /^(?:corrid|viage|entrega)/.test(unit) && verb !== 'trabalhei' ? 'trips'
+    : unit && /^h/.test(unit) ? 'hours'
+      : verb === 'rodei' && (!unit || /^(?:km|quilometro)/.test(unit)) ? 'km' : undefined
+  const expected = parseMoney(reading.value)
+  if (!metric || !Number.isFinite(expected)) return undefined
+
+  const day = reading.after || reading.before
+  const offset = day === 'ontem' ? -1 : day === 'anteontem' ? -2 : 0
+  const date = addDays(today, offset)
+  const when = day === 'hj' ? 'hoje' : day
+  const actual = Number(periodStats(state, date, date, today)[metric].toFixed(3))
+  if (!Number.isFinite(actual) || actual <= 0) {
+    const missing = metric === 'km' ? 'quilometragem registrada' : metric === 'hours' ? 'horas registradas' : 'viagens registradas'
+    return `Não tenho ${missing} ${when} para conferir.`
+  }
+  const matched = comparison === 'mais de' ? actual > expected
+    : comparison === 'menos de' ? actual < expected
+      : comparison === 'pelo menos' ? actual >= expected
+        : comparison === 'no maximo' ? actual <= expected : actual === expected
+  const label = metric === 'km' ? 'km' : metric === 'hours' ? (actual === 1 ? 'hora' : 'horas') : (actual === 1 ? 'viagem' : 'viagens')
+  return `${matched ? 'Sim' : 'Não'}. O histórico mostra ${fmtNum(actual, 3)} ${label} ${when}.`
+}
 
 /** Janela padrão do "meu normal": um mês corrido de trabalho. */
 const JANELA_DIAS = 30

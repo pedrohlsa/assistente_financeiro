@@ -15773,6 +15773,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // BP — conferir uma medida do dia é consulta, inclusive com um número explícito.
+  {
+    const today = '2026-11-25'
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'driver', workSessions: [
+      { date: today, km: 200, hours: 9.5, trips: 14 },
+      { date: yesterday, km: 180.5, hours: 9, trips: 0 },
+    ] })
+    const cases = [
+      ['rodei 180 km hoje?', /^Não\..*200 km.*hoje/i],
+      ['será que rodei mais de 180 km hj?', /^Sim\..*200 km.*hoje/i],
+      ['ontem rodei 180,5 km?', /^Sim\..*180,5 km.*ontem/i],
+      ['rodei 180 hoje?', /^Não\..*200 km.*hoje/i],
+      ['fiz pelo menos 14 corridas hoje?', /^Sim\..*14 viagens.*hoje/i],
+      ['trabalhei 9 horas ontem?', /^Sim\..*9 horas.*ontem/i],
+      ['fiz 12 corridas ontem?', /^Não tenho.*viagens.*ontem/i],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('BP-conferencia-jornada-' + i, { message, response: r.response }, String(expected),
+        r.response.mode === 'answer' && r.response.actions.length === 0 && expected.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 

@@ -27,7 +27,7 @@ import { PEDE_APAGAR, analyzeMessage, appAntesDoValor, contestsProposal, datesMe
 import { categoryDilemma, outOfPatternWarning, withLearnedCategory, withLearnedSpelling } from './learning'
 import { explainRequest } from './explain'
 import { answerConversation, gastoEntreDois, isFocusFresh, looksLikeFollowUp } from './conversation'
-import { compareRideApps, driverInsight, PEDE_FOLGA_NO_DIA, PEDE_MINIMO_POR_KM, rideAppFollowUp } from './driverInsights'
+import { answerDailyWorkCheck, compareRideApps, driverInsight, PEDE_FOLGA_NO_DIA, PEDE_MINIMO_POR_KM, rideAppFollowUp } from './driverInsights'
 import { buildRemoteConversation } from './conversation/remoteContext'
 import type { RemoteConversationContext, RemoteTurnRelation } from './conversation/remoteContext'
 import { buildTurnPlan, hasBlock } from './semantic/turn'
@@ -3585,6 +3585,9 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       if (allApps) input = { ...input, message: `quanto entrou ${allApps[1]} somando todos os apps?` }
     }
   }
+  const dailyWorkCheck = !input.pendingClarification && answerDailyWorkCheck(input.state, input.message, today)
+  if (dailyWorkCheck) return { draft: input.draft || null, keepPending: true, focus: input.focus,
+    response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: dailyWorkCheck } }
   // "Rodei 30 mil km ESSE ANO?", "gastei 500 esse mês?": conferência de um
   // total, não lançamento de um dia (regra 33a). Virava 30.000 km de trabalho
   // hoje, com "Esse mês" de descrição. Vira a consulta do período.

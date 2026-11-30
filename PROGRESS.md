@@ -8126,3 +8126,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Rodei 180 e fiz 210”, com vírgula ou na ordem inversa, propõe os 180 km e os R$ 210. Antes, a distância sumia ou aparecia também como um valor de dinheiro a esclarecer.
 - O mesmo vale para distância com decimal ou por extenso e quando os dois números são iguais. “Rodei 180 reais” não acrescenta quilometragem, e “rodei 12 corridas” guarda só a contagem de viagens.
+
+### Conferência de quilometragem, horas e viagens de um dia (`BP`)
+
+- “Rodei 180 km hoje?”, “ontem rodei 180,5 km?”, “trabalhei 9 horas ontem?” e “fiz pelo menos 14 corridas hoje?” consultam o histórico. Antes, podiam preparar lançamentos ou perguntar se os quilômetros eram dinheiro.
+- A resposta compara o número dito com o total registrado no dia. Sem dados para aquela medida, informa a ausência de registros. As propostas em confirmação ficam disponíveis.
