@@ -9,6 +9,8 @@ import { addDays, fmtBRL, fromISO, parseMoney, todayISO } from '../utils/format'
 import { EmptyState, MoneyInput, Progress, Sheet, useToast } from '../components/ui'
 import { BusinessProfitGoal } from '../components/BusinessHome'
 import { GoalForm } from '../components/forms'
+import { Link } from 'react-router-dom'
+import { isBusiness } from '../services/profile'
 import { FinancialGoal } from '../models/types'
 
 function GoalCard({ g }: { g: FinancialGoal }) {
@@ -145,8 +147,9 @@ export default function Goals() {
         <button className="btn btn-soft btn-sm" onClick={() => setCreating(true)}>+ Nova meta</button>
       </div>
 
+      {state.settings.monthlyProfitTarget<=0 && <Link className="btn btn-soft btn-block" to="/config">Defina seu objetivo</Link>}
       {/* META DIÁRIA (seção 16) — só motorista */}
-      {driverMode && (
+      {driverMode && state.settings.monthlyProfitTarget > 0 && (
         <div className="card">
           <h3 className="muted">Sua meta {cadenceTitle}</h3>
           <div className="big-number" style={{ margin: '4px 0 10px' }}>{fmtBRL(goal.total * goalFactor)}</div>
@@ -187,7 +190,7 @@ export default function Goals() {
               <Progress pct={Math.min(msg.pct, 100)} tone={msg.negative ? 'danger' : msg.pct < 40 ? 'warn' : undefined} />
               <div className="spread" style={{ marginTop: 8 }}>
                 <span className="small muted">Guardado: {fmtBRL(msg.saved)} de {fmtBRL(msg.target)}</span>
-                <span className="small" style={{ fontWeight: 650 }}>{msg.reached ? '🎉 Meta mensal alcançada!' : `Faltam ${fmtBRL(msg.missing)}`}</span>
+                <span className="small" style={{ fontWeight: 650 }}>{msg.reached ? 'Meta mensal alcançada!' : `Faltam ${fmtBRL(msg.missing)}`}</span>
               </div>
             </div>
           )}
@@ -240,7 +243,7 @@ export default function Goals() {
       )}
       {state.goals.length === 0 ? (
         <div className="card">
-          <EmptyState emoji="🎯" text="Tem algum plano em mente?" cta="Criar minha primeira meta" onCta={() => setCreating(true)} />
+          <EmptyState scene="metas" text={driverMode?'Quanto quer guardar para a próxima troca de pneus?':isBusiness(state.settings)?'Quer guardar para uma cadeira nova no salão?':'O que você gostaria de comprar com a sua reserva?'} cta="Planejar um objetivo" onCta={() => setCreating(true)} />
         </div>
       ) : (
         <div className="stack">

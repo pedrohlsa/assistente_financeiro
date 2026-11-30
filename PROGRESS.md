@@ -8139,3 +8139,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Filtra categorias pelo perfil e agrupa o resultado de cada dia
 
 - movimentacoes · [antes](docs/design/antes/movimentacoes-light-360.jpg) · [depois](docs/design/depois/movimentacoes-light-360.jpg)
+
+### Relaciona objetivos e reservas ao perfil e localiza o prazo da meta
+
+- metas · [antes](docs/design/antes/metas-light-360.jpg) · [depois](docs/design/depois/metas-light-360.jpg)

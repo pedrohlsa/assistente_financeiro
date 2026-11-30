@@ -1,3 +1,4 @@
+import { DateField } from './DateField'
 // Formulários de registro — curtos, mobile-first (seções 11, 21, 22, 17, 24, 31, 32)
 import React, { useMemo, useState } from 'react'
 import { findGoalByExactName, useStore } from '../store/store'
@@ -238,6 +239,7 @@ export function MaintenanceForm({ onDone }: { onDone: () => void }) {
 }
 
 export function GoalForm({ onDone, goal }: { onDone: () => void; goal?: FinancialGoal }) {
+  const [invalidDeadline, setInvalidDeadline]=useState(false)
   const { state, dispatch } = useStore()
   const toast = useToast()
   const [name, setName] = useState(goal?.name || '')
@@ -279,14 +281,14 @@ export function GoalForm({ onDone, goal }: { onDone: () => void; goal?: Financia
       <div className="form-grid">
         <div className="field"><label>Valor total (R$)</label><MoneyInput value={target} onChange={setTarget} /></div>
         <div className="field"><label>Já guardado (R$)</label><MoneyInput value={saved} onChange={setSaved} /></div>
-        <div className="field full"><label>Prazo desejado (opcional)</label><input type="date" className="input" value={deadline} onChange={e => setDeadline(e.target.value)} /></div>
+        <div className="field full"><label>Prazo desejado (opcional)</label><DateField label="Prazo desejado" value={deadline} onChange={setDeadline} onInvalidChange={setInvalidDeadline}/></div>
       </div>
       {duplicate && !askDuplicate && (
         <p className="tiny" style={{ color: 'var(--warning)' }}>
           Já existe uma meta chamada “{duplicate.name}”. Vou confirmar com você antes de salvar.
         </p>
       )}
-      <button className="btn btn-primary btn-block" disabled={!name.trim() || !parseMoney(target)} onClick={save}>Salvar meta</button>
+      <button className="btn btn-primary btn-block" disabled={invalidDeadline || !name.trim() || !(parseMoney(target)>0)} onClick={save}>Salvar meta</button>
 
       <ConfirmDialog
         open={askDuplicate}
