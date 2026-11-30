@@ -8131,3 +8131,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Rodei 180 km hoje?”, “ontem rodei 180,5 km?”, “trabalhei 9 horas ontem?” e “fiz pelo menos 14 corridas hoje?” consultam o histórico. Antes, podiam preparar lançamentos ou perguntar se os quilômetros eram dinheiro.
 - A resposta compara o número dito com o total registrado no dia. Sem dados para aquela medida, informa a ausência de registros. As propostas em confirmação ficam disponíveis.
+
+### Leitura falada do painel junto do abastecimento (`BQ`)
+
+- “Abasteci 120 e o painel marcou 230.400 km”, “painel mostrou 230400” e “odômetro registrou 220.345” reconhecem a leitura do mostrador. Antes, ela era omitida ou aparecia como um valor em dinheiro a esclarecer.
+- Junto do abastecimento, o hodômetro acompanha o abastecimento. Se também houver distância rodada no relato, o assistente conserva as duas medidas. Perguntas sobre a leitura e valores com unidade em reais ficam fora da atualização do hodômetro.

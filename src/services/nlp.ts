@@ -1785,7 +1785,7 @@ function parseClause(input: string): ParsedAction[] {
   // Duas formas: com a unidade explícita ("estou com 220.007 km") e a coloquial
   // ("meu hodômetro tá 220007"), onde o "km" não é dito. A segunda só vale
   // quando a palavra "hodômetro" aparece — aí não há como confundir com valor.
-  const odoM = text.match(new RegExp(
+  const odoM = text.includes('?') ? null : text.match(new RegExp(
     String.raw`(?:hod[oô]metro(?:\s+atual)?|km\s+atual|(?:estou|t[oô])\s+(?:atualmente\s+)?com)\s*(?:em|de|:|t[aá]|est[aá]\s*(?:em)?)?\s*${NUM}\s*(?:mil\s*)?(?:km|quil[oô]metros?)(?:\s+rodados?)?`,
     'i',
   )) || text.match(new RegExp(
@@ -1798,7 +1798,7 @@ function parseClause(input: string): ParsedAction[] {
     // com 2 problemas" não é quilometragem.
     // "O PAINEL marca 45320", "odômetro mostrando 45.320": o mostrador é o
     // hodômetro, e o número virava R$ 45.320,00 sem ação.
-    String.raw`(?:(?:carro|ve[ií]culo|moto)\s+(?:t[aá]|est[aá])\s+(?:com|marcando|em|rodado)|(?:painel|od[oô]metro|marcador)(?:\s+(?:(?:t[aá]|est[aá]|tava|estava)\s+)?(?:com|marca(?:ndo|va)?|mostra(?:ndo|va)?|em|no))?(?:\s+(?:tava|estava))?\s*:?)\s*(?:${NUM}\s*(?:mil\s*(?:km|quil[oô]metros?)?|km|quil[oô]metros?)|(\d{1,3}(?:\.\d{3})+|\d{4,}))(?![\wÀ-ÿ\d]|[.,]\d)`,
+    String.raw`(?:(?:carro|ve[ií]culo|moto)\s+(?:t[aá]|est[aá])\s+(?:com|marcando|em|rodado)|(?:painel|od[oô]metro|marcador)(?:\s+(?:(?:t[aá]|est[aá]|tava|estava)\s+)?(?:com|marc(?:a(?:ndo|va)?|ou)|mostr(?:a(?:ndo|va)?|ou)|registrou|em|no))?(?:\s+(?:tava|estava))?\s*:?)\s*(?:${NUM}\s*(?:mil\s*(?:km|quil[oô]metros?)?|km|quil[oô]metros?)|(\d{1,3}(?:\.\d{3})+|\d{4,}))(?![\wÀ-ÿ\d]|[.,]\d|\s+(?:reais?|centavos?|contos?|litros?)\b)`,
     'i',
   ))
   if (odoM) {

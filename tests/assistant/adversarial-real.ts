@@ -15797,6 +15797,35 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // BQ — a leitura dita pelo mostrador é do hodômetro, inclusive junto do abastecimento.
+  {
+    const today = '2026-11-25'
+    const cases = [
+      ['abasteci 120 e o painel marcou 230.400 km', 120, 230400, undefined, undefined],
+      ['abasteci 120, painel mostrou 230400', 120, 230400, undefined, undefined],
+      ['ontem abasteci 98,76 e o hodômetro marcou 220.345 km', 98.76, 220345, '2026-11-24', undefined],
+      ['abasteci 120 e o painel marcou 230.400 km, depois rodei 180 km', 120, 230400, undefined, 180],
+      ['abasteci etanol 98,76 odômetro registrou 220.345', 98.76, 220345, undefined, undefined],
+    ] as const
+    for (const [i, [message, amount, odometer, date, km]] of cases.entries()) {
+      const r = await orchestrate({ state: buildState({ profile: 'driver' }), message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(a => a.action)
+      out.push(result('BQ-hodometro-abastecimento-' + i, { message, response: r.response }, { amount, odometer, date, km },
+        r.response.mode === 'propose_actions' && !r.response.unresolved.length && actions.length === (km ? 2 : 1)
+        && actions.some(a => a.kind === 'fuel' && a.amount === amount && a.odometer === odometer && (!date || a.date === date)
+          && (i !== 4 || a.fuelType === 'Etanol'))
+        && (!km || actions.some(a => a.kind === 'work' && a.km === km))))
+    }
+    const r = await orchestrate({ state: buildState({ profile: 'driver' }), message: 'o painel marcou 230.400 km', today, remoteEnabled: false })
+    const actions = r.response.actions.map(a => a.action)
+    const question = await orchestrate({ state: buildState({ profile: 'driver' }), message: 'painel mostrou 230.400 km?', today, remoteEnabled: false })
+    const money = await orchestrate({ state: buildState({ profile: 'driver' }), message: 'painel mostrou 230.400 reais', today, remoteEnabled: false })
+    out.push(result('BQ-hodometro-avulso', { r: r.response, question: question.response, money: money.response }, 'Somente a leitura afirmada do hodômetro',
+      r.response.mode === 'propose_actions' && !r.response.unresolved.length
+      && actions.length === 1 && actions.some(a => a.kind === 'odometer' && a.value === 230400)
+      && !question.response.actions.length && !(money.response.actions as AssistantCandidateAction[]).some(a => a.action.kind === 'odometer')))
+  }
+
   return out
 }
 

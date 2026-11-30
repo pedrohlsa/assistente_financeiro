@@ -18,6 +18,9 @@
 | “paguei o seguro que vence dia 15, 230” | Registra o pagamento com a data de 15/11 e a descrição “Seguro que vence”. | O “dia 15” é o vencimento, não o dia do pagamento; a data é lida antes do parser. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
 
+| “quanto preciso fazer amanhã?” | Respondeu que a meta de hoje já foi batida. | A resposta precisa explicitar o critério usado para calcular a meta de amanhã. |
+| “gastei 150 de gasolina hoje?” | Propôs o abastecimento de R$ 150,00. | Pergunta de conferência deve consultar o histórico entre os lançamentos do dia. |
+
 
 ## Negócio próprio
 
