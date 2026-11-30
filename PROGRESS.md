@@ -8167,3 +8167,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Organiza perfil, preferências de trabalho, tema e categorias
 
 - configuracoes · [antes](docs/design/antes/configuracoes-light-360.jpg) · [depois](docs/design/depois/configuracoes-light-360.jpg)
+
+### Destaca o custo por km e identifica a vida útil das manutenções
+
+- veiculo · [antes](docs/design/antes/veiculo-light-360.jpg) · [depois](docs/design/depois/veiculo-light-360.jpg)

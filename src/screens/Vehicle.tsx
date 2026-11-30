@@ -1,3 +1,6 @@
+import { CarFront, FileClock, Fuel, TriangleAlert } from 'lucide-react'
+import { StatTile } from '../components/design'
+import { ConfirmDialog } from '../components/ui'
 // Meu veículo: cadastro, manutenção, combustível, custo real por km (seções 19, 21, 22, 23)
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -9,6 +12,7 @@ import { FuelForm, MaintenanceForm } from '../components/forms'
 
 export default function VehicleScreen() {
   const { state, dispatch } = useStore()
+  const [removal,setRemoval]=useState<string>()
   const toast = useToast()
   const navigate = useNavigate()
   const [editingVehicle, setEditingVehicle] = useState(!state.vehicle)
@@ -55,6 +59,7 @@ export default function VehicleScreen() {
         <h1>Meu veículo</h1>
       </div>
 
+      <section className="home-hero"><StatTile label="Custo total por km" value={kc.total>0?fmtBRL(kc.total):'Sem referência'} change={kc.total>0?'Combustível, manutenção e custos fixos':'Registre os custos para calcular'}/></section>
       {/* CADASTRO */}
       {editingVehicle ? (
         <div className="card">
@@ -70,15 +75,15 @@ export default function VehicleScreen() {
           <button className="btn btn-primary btn-block" style={{ marginTop: 14 }} onClick={saveVehicle} disabled={!model}>Salvar</button>
         </div>
       ) : (
-        <div className="card tappable" onClick={() => setEditingVehicle(true)}>
+        <button className="card design-row" onClick={() => setEditingVehicle(true)}>
           <div className="row">
-            <div className="tx-icon">🚗</div>
+            <div className="tx-icon"><CarFront/></div>
             <div className="grow">
               <h3>{state.vehicle!.brand} {state.vehicle!.model} {state.vehicle!.year}</h3>
               <p className="tiny">Hodômetro: {fmtNum(odometer, 0)} km · toque para editar</p>
             </div>
           </div>
-        </div>
+        </button>
       )}
 
       {/* CUSTO REAL POR KM (seção 23) */}
@@ -119,14 +124,14 @@ export default function VehicleScreen() {
       </div>
       {consumptionAlert && (
         <div className="card" style={{ marginTop: 12, borderColor: 'var(--warning)' }}>
-          <div className="row"><span style={{ fontSize: '1.2rem' }}>⚠️</span><p className="small">{consumptionAlert}</p></div>
+          <div className="row"><span style={{ fontSize: '1.2rem' }}><TriangleAlert/></span><p className="small">{consumptionAlert}</p></div>
         </div>
       )}
       {state.fuelRecords.length > 0 && (
         <div className="card" style={{ marginTop: 12, padding: '4px 16px' }}>
           {[...state.fuelRecords].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6).map(f => (
             <div key={f.id} className="row list-item">
-              <div className="tx-icon">⛽</div>
+              <div className="tx-icon"><Fuel/></div>
               <div className="grow">
                 <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>{fmtBRL(f.amount)} · {fmtNum(f.liters)} L</div>
                 <div className="tiny">{fromISO(f.date).toLocaleDateString('pt-BR')} · {fmtBRL(f.pricePerLiter)}/L{f.station ? ` · ${f.station}` : ''}{f.odometer ? ` · ${fmtNum(f.odometer, 0)} km` : ''}</div>
@@ -143,7 +148,7 @@ export default function VehicleScreen() {
       </div>
       {state.maintenance.length === 0 ? (
         <div className="card">
-          <EmptyState emoji="🔧" text='Nenhuma manutenção registrada. Diga ao assistente: "troquei o óleo por 280 com 84 mil km".' cta="Registrar manutenção" onCta={() => setMaintOpen(true)} />
+          <EmptyState scene="driver" text='Nenhuma manutenção registrada. Diga ao assistente: "troquei o óleo por 280 com 84 mil km".' cta="Registrar manutenção" onCta={() => setMaintOpen(true)} />
         </div>
       ) : (
         <div className="stack">
@@ -175,7 +180,7 @@ export default function VehicleScreen() {
                 )}
                 <div className="spread" style={{ marginTop: 8 }}>
                   <span className="tiny">Instalado aos {fmtNum(mi.kmInstalled, 0)} km por {fmtBRL(mi.cost)}</span>
-                  <button className="link tiny" onClick={() => dispatch({ type: 'removeMaintenance', id: mi.id })}>Remover</button>
+                  <button className="link tiny" onClick={()=>setRemoval(mi.id)}>Remover</button>
                 </div>
               </div>
             )
@@ -183,6 +188,8 @@ export default function VehicleScreen() {
         </div>
       )}
 
+      <section className="card"><h3><FileClock size={18}/> Documentos e seguros</h3><p className="small muted">Área prevista para documentos do veículo e vencimentos do seguro.</p></section>
+      <ConfirmDialog open={!!removal} title="Remover manutenção?" onClose={()=>setRemoval(undefined)} actions={[{label:'Remover',tone:'danger',onClick:()=>{if(removal)dispatch({type:'removeMaintenance',id:removal});setRemoval(undefined)}}]}/>
       {/* MODO MOTORISTA — resumo mês (seção 19) */}
       {m.km > 0 && (
         <>
