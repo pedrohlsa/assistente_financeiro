@@ -1,7 +1,7 @@
 // Histórico com timeline, filtros e busca global (seções 13 e 30)
 import React, { useMemo, useState } from 'react'
 import { useStore } from '../store/store'
-import { isDriver } from '../services/profile'
+import { isDriver, PROFILE_LABEL } from '../services/profile'
 import { transactionOccurrence } from '../services/calc'
 import { financingForTransaction } from '../services/cards'
 import { catById } from '../data/categories'
@@ -36,10 +36,6 @@ const SOURCE_LABEL: Record<string, string> = {
 const TYPE_LABEL: Record<string, string> = {
   income: 'Receita', expense: 'Despesa', saving: 'Guardado na reserva',
   'financed-cash-inflow': 'Entrada financiada (não é receita)',
-}
-
-const PROFILE_LABEL: Record<string, string> = {
-  driver: 'Motorista de aplicativo', autonomo: 'Autônomo', clt: 'CLT', business: 'Outro', other: 'Outro',
 }
 
 export default function Transactions() {

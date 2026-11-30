@@ -284,7 +284,7 @@ export async function runProperties(): Promise<PropertyReport> {
 
   // --- 11. Ação remota respeita o perfil ---------------------------------
   check(r, 'ação de motorista é bloqueada em outro perfil', () => {
-    for (const profile of ['clt', 'autonomo', 'other', 'business'] as const) {
+    for (const profile of ['clt', 'autonomo', 'other', 'negocio'] as const) {
       const caps = buildCapabilities(buildState({ profile }))
       for (const kind of ['work', 'fuel', 'odometer', 'maintenance']) {
         const res = validateAction({ kind, amount: 10, km: 10, value: 10, item: 'óleo', cost: 10 }, caps, TODAY, { allowRemoteOnly: true })

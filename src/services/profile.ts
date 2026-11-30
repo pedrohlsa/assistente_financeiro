@@ -1,12 +1,28 @@
 // Regras de perfil — fonte única de verdade sobre o que cada tipo de usuário vê.
-// profile: 'driver' (motorista de app) | 'autonomo' | 'clt' | 'business' (legado) | 'other'
-import { AppState, ParsedAction, Settings } from '../models/types'
+// profile: 'driver' (motorista de app) | 'autonomo' | 'clt' | 'negocio' | 'other'
+import { AppState, ParsedAction, ProfileId, SavedProfileId, Settings } from '../models/types'
 import { normalizeName } from '../utils/text'
 
-export type ProfileId = Settings['profile']
+export type { ProfileId } from '../models/types'
+
+export const PROFILE_LABEL: Record<SavedProfileId, string> = {
+  driver: 'Motorista de aplicativo', autonomo: 'Autônomo', clt: 'CLT',
+  negocio: 'Negócio próprio', other: 'Outro', business: 'Outro',
+}
+
+export const PROFILE_OPTIONS: ProfileId[] = ['driver', 'autonomo', 'clt', 'negocio', 'other']
+
+export const isLegacyBusinessProfile = (profile: unknown): boolean => profile === 'business'
+
+export function normalizeProfile(profile: unknown): ProfileId {
+  if (isLegacyBusinessProfile(profile)) return 'negocio'
+  return PROFILE_OPTIONS.find(option => option === profile) ?? 'other'
+}
+
+export const isBusiness = (s: Pick<Settings, 'profile'>): boolean => s.profile === 'negocio'
 
 /** Único perfil que enxerga corridas, km, veículo, combustível e taxa da 99. */
-export const isDriver = (s: Settings): boolean => s.profile === 'driver'
+export const isDriver = (s: Pick<Settings, 'profile'>): boolean => s.profile === 'driver'
 
 /** Categorias de receita ligadas a transporte por aplicativo. */
 export const RIDE_INCOME_CATEGORIES = ['corridas']
@@ -79,6 +95,7 @@ export function findPossibleDuplicate(state: AppState, action: ParsedAction, exa
 
 /** Rótulo do objetivo mensal conforme o perfil. */
 export function monthlyTargetLabel(s: Settings): string {
+  if (isBusiness(s)) return 'Meta de lucro do mês'
   return isDriver(s) ? 'Objetivo de lucro mensal' : 'Quanto deseja guardar por mês'
 }
 

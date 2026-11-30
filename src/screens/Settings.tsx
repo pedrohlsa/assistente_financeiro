@@ -6,7 +6,7 @@ import { monthKey, parseMoney, todayISO, uid } from '../utils/format'
 import { catById } from '../data/categories'
 import { monthStats, monthlySavingGoal } from '../services/calc'
 import { ConfirmDialog, useToast } from '../components/ui'
-import { GOAL_CADENCE_LABEL, GoalCadence, goalCadenceOf, isDriver } from '../services/profile'
+import { GOAL_CADENCE_LABEL, GoalCadence, goalCadenceOf, isDriver, normalizeProfile, PROFILE_LABEL, PROFILE_OPTIONS } from '../services/profile'
 import { canShareFile, saveTextFile, shareTextFile } from '../services/exportFile'
 import { csvCell } from '../utils/text'
 
@@ -114,6 +114,13 @@ export default function SettingsScreen() {
 
       <div className="card stack">
         <h3>Perfil</h3>
+        <div className="field">
+          <label htmlFor="settings-profile">Tipo de perfil</label>
+          <select id="settings-profile" className="input" value={s.profile}
+            onChange={e => dispatch({ type: 'settings', patch: { profile: normalizeProfile(e.target.value) } })}>
+            {PROFILE_OPTIONS.map(profile => <option key={profile} value={profile}>{PROFILE_LABEL[profile]}</option>)}
+          </select>
+        </div>
         <div className="field"><label>Seu nome</label>
           <input className="input" value={s.name} onChange={e => dispatch({ type: 'settings', patch: { name: e.target.value } })} /></div>
         <div className="field"><label>Tema</label>

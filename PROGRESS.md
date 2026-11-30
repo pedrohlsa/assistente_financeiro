@@ -8023,3 +8023,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
   - por extenso: "trezentos e doze e cinquenta" e "doze e oitenta".
 - "Abasteci 98,76 com 220.345 km" e "abasteci 98 com 84 mil km" guardam o hodômetro no abastecimento. Antes, o "com N km" ficava fora da proposta, com valor decimal ou inteiro. Só conta como hodômetro um número de mil para cima.
 - Fica em aberto: "ontem 8,5h e 210,30" pergunta se os R$ 210,30 foram ganho ou gasto. A regra 34 manda perguntar quando o valor vem sem verbo, mesmo com as horas ao lado.
+
+## Negócio próprio — 1. Tipos, perfil e dados legados
+
+- Perfil selecionável no cadastro e em Configurações. Backups e armazenamento com o perfil ativo legado `business` abrem como `negocio` sem alterar os registros já gravados. A troca de perfil preserva os lançamentos e seus metadados.
+- Na base da feat, os dois regressivos SAL de hidratação e mesclagem falharam como esperado.

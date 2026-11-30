@@ -13,7 +13,7 @@ import { DEFAULT_CATEGORIES, mergeDefaultCategories } from '../data/categories'
 import { buildDemoData } from '../data/demo'
 import { addDays, monthKey, nowPaymentTime, nowStamp, nowTime, todayISO, uid } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
-import { defaultIncomeCategory } from '../services/profile'
+import { defaultIncomeCategory, isLegacyBusinessProfile, normalizeProfile } from '../services/profile'
 import { nextCashEventTime, recurringOccurrenceState, transactionOccurrence } from '../services/calc'
 import type { TransactionOccurrence } from '../services/calc'
 import { canPayInstallment, cardInvoice, checkPlanRemoval, currentInvoice, directInstallmentPaidAmount, financingForTransaction,
@@ -80,7 +80,7 @@ function normalizeState(raw: any): AppState {
   return {
     ...initialState,
     ...raw,
-    settings: { ...defaultSettings, ...(raw?.settings || {}) },
+    settings: { ...defaultSettings, ...raw?.settings, profile: normalizeProfile(raw?.settings?.profile ?? defaultSettings.profile) },
     transactions: savedObjects(raw?.transactions),
     // Fusão, não substituição: quem já usava o app recebe as categorias padrão
     // novas sem perder as personalizadas nem o estado "arquivada".
@@ -328,7 +328,7 @@ export function reducer(s: AppState, a: Action): AppState {
       }
       return {
         ...s,
-        settings: { ...s.settings, ...(a.state.settings || {}) },
+        settings: { ...s.settings, ...a.state.settings, profile: normalizeProfile(a.state.settings?.profile ?? s.settings.profile) },
         transactions: byId(s.transactions, a.state.transactions),
         categories: byId(s.categories, a.state.categories),
         workSessions: byId(s.workSessions, a.state.workSessions),
@@ -611,13 +611,17 @@ export function resetAllData(dispatch: React.Dispatch<Action>) {
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, initialState, (init) => {
+  const [loaded] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY)
-      if (raw) return hydrateForTest(JSON.parse(raw))
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        return { state: hydrateForTest(parsed), legacyProfile: isLegacyBusinessProfile(parsed?.settings?.profile) }
+      }
     } catch { /* estado corrompido → começa limpo */ }
-    return init
+    return { state: initialState, legacyProfile: false }
   })
+  const [state, dispatch] = useReducer(reducer, loaded.state)
 
   /**
    * Falha ao GRAVAR. O `getItem` sempre teve `try`; o `setItem` não tinha, e
@@ -645,7 +649,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // O snapshot já está atualizado antes de o browser poder recarregar. O
   // debounce permanece durante o uso, mas sair/ocultar a página descarrega a
   // gravação imediatamente; reset cancela a fila antes de remover a chave.
-  useLayoutEffect(() => { save.queue(state) }, [state, save])
+  useLayoutEffect(() => {
+    if (!loaded.legacyProfile || state !== loaded.state) save.queue(state)
+  }, [state, save, loaded])
   useLayoutEffect(() => {
     activeSave = save
     const onHidden = () => { if (document.visibilityState === 'hidden') save.flush() }

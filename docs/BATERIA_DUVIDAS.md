@@ -14,3 +14,9 @@
 | “fiz 12 na uber e 6 na 99” | Propôs R$ 12 e R$ 6 de receita. | Valores pequenos podem ser viagens, não reais. Perguntar exigiria um limite de valor que também pegaria uma corrida curta de verdade. (Claude, 29/11) |
 | “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
 | “fiz 300 no feriado” | Registrou hoje, sem perguntar o dia. | O app não conhece feriados; “no feriado” deveria virar pergunta de dia. (Claude, 29/11) |
+
+## Negócio próprio
+
+- Troca de perfil e backup legado. O reconhecimento de `business` ocorre em memória ao abrir os dados. Uma gravação solicitada pelo uso do app pode salvar o perfil ativo como `negocio`; os valores armazenados em `profileAtCreation` permanecem como vieram.
+- Recorte do salão. O resumo usa as quatro categorias novas e seus tipos originais. Históricos pessoais, categorias antigas e parcelas sem classificação de salão seguem em movimentações, relatórios e backup. Os gastos do salão usam uma categoria única, com o detalhe na descrição.
+- Lançamento rápido de entrada. “Entrou” usa Atendimentos por padrão. Vendas podem ser lançadas pelo chat ou pelo formulário completo com a categoria Venda de produtos.

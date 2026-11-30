@@ -15301,6 +15301,24 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // SAL — compatibilidade do perfil do salão.
+  {
+    const historic = [
+      { id: 'sal-old', type: 'expense' as const, amount: 101.25, category: 'casa', date: '2026-09-15', profileAtCreation: 'business' as const },
+      { id: 'sal-older', type: 'income' as const, amount: 250, category: 'outros-in', date: '2026-09-15' },
+    ]
+    const backup = { settings: { profile: 'business' }, transactions: historic }
+    const restored = hydrateForTest(backup)
+    out.push(result('SAL-backup-business', restored.settings.profile, 'negocio',
+      String(restored.settings.profile) === 'negocio' && backup.settings.profile === 'business' &&
+      JSON.stringify(restored.transactions) === JSON.stringify(historic)))
+    const switched = reducer(restored, { type: 'settings', patch: { profile: 'driver' } })
+    const merged = reducer(switched, { type: 'mergeState', state: backup as unknown as AppState })
+    out.push(result('SAL-troca-de-perfil', { profile: merged.settings.profile, transactions: merged.transactions },
+      'Perfil ativo negócio, histórico intacto, sem duplicar', String(merged.settings.profile) === 'negocio' &&
+      switched.settings.profile === 'driver' && JSON.stringify(merged.transactions) === JSON.stringify(historic)))
+  }
+
   return out
 }
 

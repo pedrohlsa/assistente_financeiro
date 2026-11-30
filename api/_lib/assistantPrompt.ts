@@ -82,6 +82,7 @@ const PROFILE_BRIEF: Record<string, string> = {
   driver: 'motorista de aplicativo: pode falar de corridas, Uber, 99, inDrive, ganhos diários, meta diária, combustível, km, manutenção, custo por km e horas trabalhadas.',
   autonomo: 'renda própria (aluguéis recebidos, serviços, vendas, comissões). Fale de resultado mensal, contas, previsão e meta mensal para guardar. NUNCA presuma que autônomo é motorista.',
   clt: 'salário e entradas fixas. Priorize contas mensais, orçamento, resultado do mês, quanto pode gastar e quanto pode guardar.',
+  negocio: 'negócio próprio: entradas de atendimentos e vendas, compras de material, despesas do salão e meta de lucro mensal.',
   business: 'linguagem financeira pessoal neutra (perfil legado, trate como "outro").',
   other: 'linguagem financeira pessoal neutra e genérica.',
 }
