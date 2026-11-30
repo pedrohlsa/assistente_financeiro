@@ -8028,3 +8028,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - Perfil selecionável no cadastro e em Configurações. Backups e armazenamento com o perfil ativo legado `business` abrem como `negocio` sem alterar os registros já gravados. A troca de perfil preserva os lançamentos e seus metadados.
 - Na base da feat, os dois regressivos SAL de hidratação e mesclagem falharam como esperado.
+
+## Negócio próprio — 2. Categorias
+
+- Fusão por ID em cadastro, troca de perfil e restauração. Categorias legadas, personalizadas e arquivadas são preservadas; objetos inválidos são descartados na fronteira. Atendimentos é o padrão de receita do perfil.
+- O regressivo de categoria padrão mantém Corridas no motorista e exige Atendimentos no negócio. A bateria de categorias falhou antes do ajuste.

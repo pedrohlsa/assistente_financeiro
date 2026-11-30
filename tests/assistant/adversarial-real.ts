@@ -21,7 +21,7 @@ import { buildState } from './harness'
 import { PALAVRAS_REAIS_PROTEGIDAS, repairStructuralTypos } from '../../src/assistant/semantic/normalize'
 import { guessCategory } from '../../src/data/categories'
 import { normalizeName } from '../../src/utils/text'
-import { shouldAsk99Fee } from '../../src/services/profile'
+import { defaultIncomeCategory, shouldAsk99Fee } from '../../src/services/profile'
 
 const TODAY = '2026-09-15'
 
@@ -15317,6 +15317,29 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('SAL-troca-de-perfil', { profile: merged.settings.profile, transactions: merged.transactions },
       'Perfil ativo negócio, histórico intacto, sem duplicar', String(merged.settings.profile) === 'negocio' &&
       switched.settings.profile === 'driver' && JSON.stringify(merged.transactions) === JSON.stringify(historic)))
+  }
+
+  // SAL — categorias próprias chegam pelo perfil, por ID.
+  {
+    const archived = { id: 'material-produtos', name: 'Material da Ana', type: 'expense', icon: '✦', archived: true }
+    const custom = { id: 'custom-ana', name: 'Curso', type: 'expense', icon: '📚', custom: true }
+    const categories = [null, archived, custom]
+    const wanted = ['atendimentos', 'venda-produtos', 'material-produtos', 'despesas-salao']
+    let restored: AppState | undefined
+    try { restored = hydrateForTest({ settings: { profile: 'negocio' }, categories }) } catch { /* fronteira anterior ao ajuste */ }
+    out.push(result('SAL-categorias-legadas', restored?.categories, 'Categorias novas por ID, com arquivadas e personalizadas intactas',
+      !!restored && wanted.every(id => restored.categories.filter(c => c.id === id).length === 1) &&
+      restored.categories.includes(archived as AppState['categories'][number]) &&
+      restored.categories.includes(custom as AppState['categories'][number])))
+    const driver = buildState({ profile: 'driver' })
+    const business = reducer(driver, { type: 'settings', patch: { profile: 'negocio' } })
+    const back = reducer(business, { type: 'settings', patch: { profile: 'driver' } })
+    const defaults = [defaultIncomeCategory(driver.settings), defaultIncomeCategory(business.settings), defaultIncomeCategory(back.settings)]
+    out.push(result('SAL-categorias-e-motorista', { defaults, business: business.categories },
+      'Corridas no motorista, Atendimentos no negócio, categorias de motorista intactas',
+      defaults.join(',') === 'corridas,atendimentos,corridas' &&
+      wanted.every(id => business.categories.some(c => c.id === id)) &&
+      driver.categories.every(c => back.categories.includes(c))))
   }
 
   return out

@@ -13,7 +13,7 @@ import { DEFAULT_CATEGORIES, mergeDefaultCategories } from '../data/categories'
 import { buildDemoData } from '../data/demo'
 import { addDays, monthKey, nowPaymentTime, nowStamp, nowTime, todayISO, uid } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
-import { defaultIncomeCategory, isLegacyBusinessProfile, normalizeProfile } from '../services/profile'
+import { defaultIncomeCategory, isBusiness, isLegacyBusinessProfile, normalizeProfile } from '../services/profile'
 import { nextCashEventTime, recurringOccurrenceState, transactionOccurrence } from '../services/calc'
 import type { TransactionOccurrence } from '../services/calc'
 import { canPayInstallment, cardInvoice, checkPlanRemoval, currentInvoice, directInstallmentPaidAmount, financingForTransaction,
@@ -77,14 +77,15 @@ function normalizeState(raw: any): AppState {
   // filtro solto.
   const arr = <T,>(v: any, fallback: T[] = []): T[] =>
     (Array.isArray(v) ? v.filter(x => x !== null && x !== undefined) : fallback)
+  const settings = { ...defaultSettings, ...raw?.settings, profile: normalizeProfile(raw?.settings?.profile ?? defaultSettings.profile) }
   return {
     ...initialState,
     ...raw,
-    settings: { ...defaultSettings, ...raw?.settings, profile: normalizeProfile(raw?.settings?.profile ?? defaultSettings.profile) },
+    settings,
     transactions: savedObjects(raw?.transactions),
     // Fusão, não substituição: quem já usava o app recebe as categorias padrão
     // novas sem perder as personalizadas nem o estado "arquivada".
-    categories: mergeDefaultCategories(raw?.categories),
+    categories: mergeDefaultCategories(savedObjects<Category>(raw?.categories), settings),
     workSessions: savedObjects(raw?.workSessions),
     fuelRecords: savedObjects(raw?.fuelRecords),
     maintenance: savedObjects(raw?.maintenance),
@@ -212,8 +213,9 @@ export function reducer(s: AppState, a: Action): AppState {
       const balanceAsOf = stamp?.includes('T')
         ? `${stamp.slice(0, 11)}${nextCashEventTime(s, stamp.slice(0, 10), stamp.slice(11))}`
         : stamp
-      return { ...s, settings: { ...s.settings, ...a.patch,
-        ...(stamp ? { balanceAsOf } : {}) } }
+      const settings = { ...s.settings, ...a.patch, ...(stamp ? { balanceAsOf } : {}) }
+      const categories = a.patch.profile && isBusiness(settings) ? mergeDefaultCategories(s.categories, settings) : s.categories
+      return { ...s, settings, categories }
     }
     case 'assistantPreferenceUpsert': {
       if (!isSafePreference(a.preference)) return s
@@ -326,11 +328,13 @@ export function reducer(s: AppState, a: Action): AppState {
         const added = savedObjects<T>(inc).filter(x => typeof x.id === 'string' && x.id.trim() && !seen.has(x.id))
         return added.length ? [...cur, ...added] : cur
       }
+      const settings = { ...s.settings, ...a.state.settings, profile: normalizeProfile(a.state.settings?.profile ?? s.settings.profile) }
+      const categories = byId(s.categories, a.state.categories)
       return {
         ...s,
-        settings: { ...s.settings, ...a.state.settings, profile: normalizeProfile(a.state.settings?.profile ?? s.settings.profile) },
+        settings,
         transactions: byId(s.transactions, a.state.transactions),
-        categories: byId(s.categories, a.state.categories),
+        categories: isBusiness(settings) ? mergeDefaultCategories(categories, settings) : categories,
         workSessions: byId(s.workSessions, a.state.workSessions),
         fuelRecords: byId(s.fuelRecords, a.state.fuelRecords),
         maintenance: byId(s.maintenance, a.state.maintenance),

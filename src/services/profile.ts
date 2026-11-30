@@ -31,8 +31,16 @@ export const VEHICLE_EXPENSE_CATEGORIES = new Set(['combustivel', 'manutencao', 
 export const isDrivingExpense = (category?: string, description?: string): boolean =>
   VEHICLE_EXPENSE_CATEGORIES.has(category || '') || /^taxa\s+(?:d[ao]\s+)?99$/.test(normalizeName(description))
 
+export const BUSINESS_CATEGORIES = {
+  service: 'atendimentos',
+  sale: 'venda-produtos',
+  materials: 'material-produtos',
+  expenses: 'despesas-salao',
+} as const
+
 /** Categoria padrão de receita quando o texto não deixa claro a origem. */
 export function defaultIncomeCategory(s: Settings): string {
+  if (isBusiness(s)) return BUSINESS_CATEGORIES.service
   return isDriver(s) ? 'corridas' : 'outros-in'
 }
 
