@@ -15882,6 +15882,45 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // BU — consultas sobre um feriado cujo dia precisa ser confirmado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 271.45, date: '2026-11-20' },
+      { type: 'income', category: 'corridas', description: '99', amount: 55, date: '2026-11-20' },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 174.81, date: '2026-11-24' },
+      { type: 'expense', category: 'combustivel', description: 'Abastecimento', amount: 91.27, date: '2026-11-20' },
+      { type: 'expense', category: 'combustivel', amount: 311, date: '2026-11-21' },
+    ] })
+    const ask = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) => orchestrate({
+      state, message, today, remoteEnabled: false, focus: prior?.focus,
+      pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+    })
+    const asksDay = (r: Awaited<ReturnType<typeof orchestrate>>) =>
+      r.response.mode === 'clarify' && !r.response.actions.length && /data.*feriado/i.test(r.response.reply)
+    const reads = (r: Awaited<ReturnType<typeof orchestrate>>, expected: RegExp) =>
+      r.response.mode === 'answer' && !r.response.actions.length && expected.test(r.response.reply)
+    for (const [id, message, date, expected] of [
+      ['receita', 'quanto ganhei no feriado?', '20/11', /R\$\s*326,45/],
+      ['plataforma', 'quanto fiz na Uber nesse feriado?', 'foi dia 20/11', /Uber.*R\$\s*271,45/],
+      ['combustivel', 'quanto gastei de combustível no último feriado?', 'em 20/11', /R\$\s*91,27/],
+    ] as const) {
+      const first = await ask(message)
+      const next = await ask(date, first)
+      out.push(result('BU-feriado-' + id, { first: first.response, next: next.response },
+        'Pede a data e consulta somente o dia e o assunto solicitados', asksDay(first) && reads(next, expected)))
+    }
+    const explicit = await ask('quanto ganhei no feriado de ontem?')
+    out.push(result('BU-feriado-data-explicita', explicit.response, 'Consulta só o dia anterior', reads(explicit, /R\$\s*174,81/)))
+    const first = await ask('quanto ganhei no feriado?')
+    const future = await ask('amanhã', first)
+    const newEntry = await ask('gastei 32,59 no mercado hoje', first)
+    out.push(result('BU-feriado-futuro-ou-fato-novo', { future: future.response, newEntry: newEntry.response },
+      'Mantém a pergunta com data futura, mas deixa um novo registro seguir', asksDay(future)
+      && newEntry.response.mode === 'propose_actions' && newEntry.response.actions.length === 1
+      && newEntry.response.actions[0].action.kind === 'expense' && newEntry.response.actions[0].action.amount === 32.59))
+  }
+
   return out
 }
 

@@ -8146,3 +8146,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Fiz 210 hoje?”, “fiz mais de 200 na Uber hoje?” e “gastei 150 de gasolina hoje?” comparam o valor dito com o total realizado no histórico para o dia e o assunto. Antes, podiam propor a receita ou o gasto perguntado.
 - A leitura usa a DSL de consulta para aplicar o filtro e responder “Sim” ou “Não”. Quando o recorte está vazio, informa que ainda não há lançamentos para conferir. “Recebi 99 reais hoje?” compara dinheiro, sem filtrar pela plataforma.
+
+### Consultas sobre um feriado (`BU`)
+
+- “Quanto ganhei no feriado?”, “quanto fiz na Uber nesse feriado?” e “quanto gastei de combustível no último feriado?” pedem a data. Antes, o feriado virava texto de busca ou a resposta usava o total do mês.
+- A data informada depois recupera a consulta com o mesmo filtro de plataforma ou categoria. Uma data futura mantém a pergunta em aberto, e um novo lançamento segue normalmente. O dia dito na própria consulta também é usado.

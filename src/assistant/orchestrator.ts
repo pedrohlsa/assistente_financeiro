@@ -4173,13 +4173,14 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: [], unresolved: [], clarification: pc, reply: pc.question },
     }
   }
-  if (pc?.field === 'query-date' && pc.queryTemplate && pc.options?.length) {
+  if (pc?.field === 'query-date' && pc.queryTemplate) {
     const said = normalizeName(input.message).replace(/[.!?]+$/g, '').trim()
     const date = dateInAnswer(weekdayChoiceWord(input.message), today)
-    const choice = pc.options.find(o => normalizeName(o.label) === said || o.value === said
+    const choice = pc.options?.find(o => normalizeName(o.label) === said || o.value === said
       || ((date?.kind === 'date' || date?.kind === 'future') && date.date === o.value))
-    if (choice) {
-      const query = pc.queryTemplate.replace('%DATE%', choice.value)
+    const selectedDay = choice?.value ?? (!pc.options?.length && date?.kind === 'date' ? date.date : undefined)
+    if (selectedDay) {
+      const query = pc.queryTemplate.replace('%DATE%', selectedDay)
       const response = respostaLocal(input.state, query, today, true)
       return {
         draft: null, keepPending: true, focus: response?.focus || input.focus,
@@ -4187,6 +4188,7 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
           reply: response?.text || 'O dia foi selecionado. Reformule a pergunta com esse dia para eu consultar.' },
       }
     }
+    if (!pc.options?.length && date?.kind === 'future') return keepPendingClarification(input, pc)
     if (!looksLikeQuestion(input.message) && !looksPast(input.message)) return {
       draft: null, keepPending: true,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: [], unresolved: [],

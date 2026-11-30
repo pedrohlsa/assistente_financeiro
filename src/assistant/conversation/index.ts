@@ -16,8 +16,9 @@ import type { AppState } from '../../models/types'
 import type { AssistantClarification } from '../contracts'
 import { fmtBRL, fmtNum, todayISO } from '../../utils/format'
 import { normalizeName, sentenceCase } from '../../utils/text'
+import { isDriver } from '../../services/profile'
 import { looksLikeQuestion } from '../clauses'
-import { brDate, findAllDates } from '../dates'
+import { brDate, findAllDates, UNSPECIFIED_HOLIDAY } from '../dates'
 import { pedeReservaDeCaixa } from '../cashQuestions'
 import { planQuery, runPlannedQuery } from '../query'
 import { leadSimNao } from '../query/answer'
@@ -76,7 +77,8 @@ export function answerConversation(
   const queryText = normalizeQuery(message)
   if (looksLikeQuestion(message) && !pedeReservaDeCaixa(queryText)) {
     const today = opts.today || todayISO()
-    const invalid = findAllDates(message, today).find(d => d.kind === 'invalid')
+    const dates = findAllDates(message, today)
+    const invalid = dates.find(d => d.kind === 'invalid')
     const interval = looksLikeScenario(message) ? undefined : parseCalendarRange(queryText, today)
     const realized = /\b(?:gastei|paguei|recebi|ganhei|guardei|faturei|entrou|saiu)\b/.test(queryText)
     const futureEnd = interval?.period && interval.period.to > today && realized && !/\b(?:vou|vai|sera|previsto)\b/.test(queryText)
@@ -93,6 +95,26 @@ export function answerConversation(
         } : {}),
       },
       focus: opts.focus || { updatedAt: Date.now() },
+    }
+    const holiday = isDriver(state.settings) && (realized || /\bfiz\b/.test(queryText)) && !looksLikeScenario(message)
+      ? UNSPECIFIED_HOLIDAY.exec(message) : null
+    if (holiday) {
+      const start = holiday.index
+      const end = start + holiday[0].length
+      const [day] = dates
+      const explicit = dates.length === 1 && (day.kind === 'date' || day.kind === 'future')
+        && day.start >= end && /^\s*(?:(?:d[eo]|em|no)\s+)?$/i.test(message.slice(end, day.start))
+      if (explicit || !dates.length) {
+        const queryTemplate = `${message.slice(0, start).trimEnd()} em %DATE%${message.slice(explicit ? day.end : end)}`.trim()
+        if (explicit && day.kind === 'date') {
+          const answer = answerConversation(state, queryTemplate.replace('%DATE%', day.date), opts)
+          return answer?.kind === 'query' ? { ...answer, beyondLegacy: true } : answer
+        }
+        const question = 'Qual foi a data do feriado? Pode dizer o dia e o mês.'
+        return { kind: 'clarify', reply: question, confidence: 'high',
+          clarification: { question, options: [], field: 'query-date', queryTemplate },
+          focus: opts.focus || { updatedAt: opts.now ?? Date.now() } }
+      }
     }
   }
   const escolha = gastoEntreDois(state, queryText, opts)

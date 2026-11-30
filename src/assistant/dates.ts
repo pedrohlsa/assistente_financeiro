@@ -427,6 +427,8 @@ export function findDate(text: string, today = todayISO()): DateResolution | nul
   return best
 }
 
+export const UNSPECIFIED_HOLIDAY = /\b(?:no|nesse|neste|naquele|durante\s+o)\s+(?:(?:[uú]ltimo|passado)\s+)?feriado(?:\s+passado)?\b/i
+
 export interface UnresolvedTemporalHint {
   text: string
   start: number
@@ -446,7 +448,7 @@ export function findUnresolvedTemporalHint(text: string, includeUnspecifiedHolid
     /\b(?:semana|m[eê]s|ano)\s+(?:retrasad[oa]|anterior)\b/i,
     /\b(?:no|na)?\s*(?:fim|final|in[íi]cio|come[çc]o|metade)\s+(?:d[oa]\s+)?(?:semana|m[eê]s|ano)\b/i,
     /\b(?:no|na)?\s*pr[óo]xim[oa]\s+(?:fim\s+de\s+semana|feriado)\b/i,
-    ...(includeUnspecifiedHoliday ? [/\b(?:no|nesse|neste|naquele|durante\s+o)\s+(?:(?:[uú]ltimo|passado)\s+)?feriado(?:\s+passado)?\b/i] : []),
+    ...(includeUnspecifiedHoliday ? [UNSPECIFIED_HOLIDAY] : []),
     /\b(?:semana|m[eê]s|ano)\s+seguinte\b/i,
     /\bano\s+passado\b/i,
     /\bdaqui\s+(?:a|h[áa])\s+pouco\b/i,
