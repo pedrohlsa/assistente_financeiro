@@ -3105,6 +3105,37 @@ function compraNoCartao(mensagem: string, candidates: AssistantCandidateAction[]
   return { partial, missing, purchaseDateQuestion: said.question }
 }
 
+const INDEPENDENT_CARD_PURCHASE = /(?:[.;]\s+|\s+e\s+)(?=(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*(?:comprei|passei|paguei|gastei|parcelei)\s)/i
+
+/** Cada trecho com os próprios termos passa pelo mesmo fluxo de uma compra. */
+async function purchasesWithOwnFirstDue(input: OrchestratorInput, today: string): Promise<OrchestratorOutput | undefined> {
+  if (input.draft || input.pendingClarification || input.message.includes('?')) return undefined
+  const pieces = input.message.split(INDEPENDENT_CARD_PURCHASE)
+  if (pieces.length < 2 || !pieces.every(text => readCardPurchaseDue(text, today, true))) return undefined
+  const previous = input.pending || []
+  if (pieces.length + previous.length > MAX_ACTIONS_PER_BATCH) {
+    return keepPendingClarification(input, { question: `A proposta aceita até ${MAX_ACTIONS_PER_BATCH} itens. Envie as compras em grupos menores.` })
+  }
+  const outputs = await Promise.all(pieces.map(message => orchestrate({ ...input, message, pending: undefined, remoteEnabled: false })))
+  const settled = outputs.map(({ response }) => response.mode === 'propose_actions' && !response.unresolved.length
+    && response.actions.length === 1 && response.actions[0].action.kind === 'card-purchase'
+    && response.actions[0].action.firstDueDate ? [response.actions[0]] : [])
+  const waiting = settled.flatMap((actions, index) => actions.length ? [] : [index])
+  if (!waiting.length) return preparedActionResponse(input.state, {
+    actions: settled.flat(), notes: [], clarification: undefined,
+  }, previous)
+  if (waiting.length !== 1) return undefined
+  const [at] = waiting
+  const { response, draft } = outputs[at]
+  if (response.mode !== 'clarify' || response.actions.length || draft?.partial.kind !== 'card-purchase') return undefined
+  const before = settled.slice(0, at).flat()
+  const after = settled.slice(at + 1).flat()
+  return {
+    ...preparedActionResponse(input.state, { actions: [...before, ...after], notes: [], clarification: response.clarification }, previous),
+    draft: { ...draft, companion: { before: [...previous, ...before].map(item => item.id), after: after.map(item => item.id) } },
+  }
+}
+
 /** Um vencimento explicitamente dito pertence ao parcelamento, não ao registro de caixa. */
 async function purchaseWithFirstDue(input: OrchestratorInput, caps: AssistantCapabilities, today: string): Promise<OrchestratorOutput | undefined> {
   const mention = readCardPurchaseDue(input.message, today, caps.profile === 'autonomo')
@@ -3913,6 +3944,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     if (purchase !== input.message) input = { ...input, message: purchase }
   }
   const command = input.message
+  const separateDue = caps.profile === 'autonomo' ? await purchasesWithOwnFirstDue(input, today) : undefined
+  if (separateDue) return separateDue
   const due = await purchaseWithFirstDue(input, caps, today)
   if (due) return due
 

@@ -15886,6 +15886,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('QM-aluguel-quantidade-valor-unitario', { each: each.response, direct: direct.response }, 'R$ 930 para cada casa, só quando explícito', checked))
   }
 
+  // QN — cada compra conserva o próprio cartão e primeiro vencimento.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 10 },
+      { name: 'Nubank', limit: 5000, closingDay: 13, dueDay: 22 },
+    ] })
+    const send = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>) => orchestrate({
+      state, today, message, remoteEnabled: false, pending: previous?.response.actions, draft: previous?.draft,
+      pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+    })
+    const first = 'ontem passei 120 no cartão do Léo em 3x, vence dia 10'
+    const second = 'hoje comprei uma cadeira de 300 em 3x no Nubank, vence dia 28'
+    for (const [i, separator] of ['; ', '. ', ' e '].entries()) {
+      const { response } = await send(first + separator + second)
+      const a = response.actions[0]?.action, b = response.actions[1]?.action
+      const confirmed = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result('QN-cartao-dois-vencimentos-diretos-' + i, { separator, response, plan: confirmed.state.installmentPlans },
+        'Léo 120 a partir de 10/12; Nubank 300 a partir de 28/11',
+        response.mode === 'propose_actions' && response.actions.length === 2 && a?.kind === 'card-purchase' && b?.kind === 'card-purchase'
+        && a.cardName === 'Cartão do Léo' && a.total === 120 && a.firstDueDate === '2026-12-10' && a.date === '2026-11-24'
+        && b.cardName === 'Nubank' && b.total === 300 && b.firstDueDate === '2026-11-28' && b.date === today
+        && confirmed.applied && confirmed.state.installments.length === 6 && !confirmed.state.transactions.length))
+    }
+    const pending = await send(first + '; ' + second.replace('dia 28', 'dia 31/11'))
+    const done = await send('dia 28', pending)
+    const c = done.response.actions[1]?.action
+    out.push(result('QN-cartao-dois-vencimentos-um-invalido', { pending: pending.response, done: done.response }, 'guarda a compra do Léo e pede só a data correta do Nubank',
+      pending.response.mode === 'clarify' && pending.response.clarification.field === 'firstDueDate' && pending.response.actions.length === 1
+      && done.response.mode === 'propose_actions' && done.response.actions.length === 2
+      && done.response.actions[0].id === pending.response.actions[0].id && c?.kind === 'card-purchase'
+      && c.cardName === 'Nubank' && c.total === 300 && c.firstDueDate === '2026-11-28'))
+  }
+
   return out
 }
 
