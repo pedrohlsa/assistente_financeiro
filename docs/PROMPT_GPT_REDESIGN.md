@@ -118,7 +118,10 @@ Para cada tela: antes e depois, nos temas claro e escuro, a 360 × 780 e a 412 �
 - **Assistente:** balões com hierarquia (a resposta em texto, o número em destaque), sugestões do perfil em `ChipRow`, os cartões de proposta (Confirmar/Cancelar) com os avisos de duplicidade e de valor fora do padrão bem visíveis, e o estado "pensando".
 - **Configurações:** lista agrupada (Perfil, Trabalho, Notificações, Privacidade e assistente, Dados e backup), com o perfil em `ProfileCard` e o tema em segmentado com ícones. As categorias personalizadas têm um formulário com `Picker`, uma prévia do ícone e a lista com arquivar e desarquivar.
 - **Meu veículo** (motorista): o custo por km em destaque, as manutenções como cartões com barra de vida útil e o espaço para a futura aba "Documentos e seguros" (proposta 2).
-- **Barra de baixo:** item ativo com pílula e ícone preenchido e o botão do assistente central. No perfil de negócio, troque "Movim." por "Agenda" e leve Movimentações para dentro da Home ou do Mais, para continuar com 5 itens.
+- **Barra de baixo:** item ativo com pílula e ícone preenchido e o botão do assistente central. Sempre 5 itens. A barra guarda só o que se usa todo dia.
+  - Perfil de negócio: **Início · Agenda · ✦ · Movim. · Mais**. A aba Cartões que existe hoje na barra do negócio sai dela e volta para "Mais", onde o bloco de Cartões já mostra a fatura aberta. Metas também fica em "Mais" nesse perfil.
+  - Demais perfis: como hoje (Início · Movim. · ✦ · Metas · Mais).
+  - Decisão do dono: cartão é coisa de uso semanal, e a agenda é de uso diário.
 
 ## 8. Imagens e animações que você pode gerar
 
