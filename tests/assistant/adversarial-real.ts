@@ -15276,6 +15276,31 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BG — vírgula decimal em relatos completos, por extenso e em soma; hodômetro com "com N km".
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, conf]] of ([
+      ['hoje rodei 187,6 km, 9,5 horas e fiz 312,45', (a: any[]) => a.some(x => x.kind === 'work' && x.km === 187.6 && x.hours === 9.5) && a.some(x => x.kind === 'income' && x.amount === 312.45)],
+      ['dia 20 fiz 245,80', (a: any[]) => a.length === 1 && a[0].amount === 245.8 && a[0].date === '2026-11-20'],
+      ['fiz 12,80 + 9,93 + 15,40 hoje', (a: any[]) => a.length === 1 && a[0].amount === 38.13],
+      ['gastei 3,50 + 2,25 de café', (a: any[]) => a.length === 1 && a[0].amount === 5.75],
+      ['recebi 1.180,40 da uber e 640,60 da 99 na semana', (a: any[]) => a.length === 2 && a[0].amount === 1180.4 && a[1].amount === 640.6],
+      ['paguei 12,8 de estacionamento e 9,9 de lanche', (a: any[]) => a.length === 2 && a[0].amount === 12.8 && a[1].amount === 9.9],
+      ['a corrida deu 22,7', (a: any[]) => a.some(x => x.kind === 'income' && x.amount === 22.7)],
+      ['abasteci 50 reais e 30 centavos', (a: any[]) => a.length === 1 && a[0].amount === 50.3],
+      ['fiz trezentos e doze e cinquenta', (a: any[]) => a.length === 1 && a[0].amount === 312.5],
+      ['gastei doze e oitenta no almoço', (a: any[]) => a.length === 1 && a[0].amount === 12.8],
+      // O hodômetro ficava fora da proposta.
+      ['abasteci 98,76 com 220.345 km', (a: any[]) => a.length === 1 && a[0].amount === 98.76 && a[0].odometer === 220345],
+      ['abasteci 98 com 84 mil km', (a: any[]) => a.length === 1 && a[0].odometer === 84000],
+    ] as const).entries()) {
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('BG-' + i, { message, response: r.response }, 'leitura do relato',
+        r.response.mode === 'propose_actions' && conf((r.response.actions as any[]).map(x => x.action))))
+    }
+  }
+
   return out
 }
 

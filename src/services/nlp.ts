@@ -2304,6 +2304,15 @@ function parseClause(input: string): ParsedAction[] {
     }
   }
 
+  // "Abasteci 98,76 COM 220.345 KM": no abastecimento, o "com N km" de cinco
+  // dígitos ou "N mil km" é o hodômetro. Ficava fora da proposta.
+  const abastecimento = actions.find(a => a.kind === 'fuel' && !(a as any).odometer) as Extract<ParsedAction, { kind: 'fuel' }> | undefined
+  if (abastecimento) {
+    const odo = text.match(/\bcom\s+(\d{1,3}(?:\.\d{3})+|\d{5,}|\d+(?:[.,]\d+)?\s*mil)\s*(?:km|quil[oô]metros?)(?![\p{L}\p{M}])/iu)
+    const valor = odo ? parseKmValue(odo[1]) : NaN
+    if (valor >= 1000) abastecimento.odometer = valor
+  }
+
   // "30 de lanche E 20 DE ÁGUA": com comida ao lado, a água é a de beber, não
   // a conta. Ia para Casa.
   if (actions.some(a => a.kind === 'expense' && a.category === 'alimentacao')) {

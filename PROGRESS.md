@@ -8009,3 +8009,17 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - "A gasolina subiu pra 6,19", "o etanol tá 4,29" e "a gasolina foi de 5,89 pra 6,19" dizem que é o preço do litro e não registram nada. Antes, viravam uma despesa de R$ 6,19 chamada "Gasolina subiu" (regra 69). O valor precisa ter centavos e caber num litro: "a gasolina foi 150" continua sendo pagamento.
 - "Se a gasolina for 5,89, quanto gasto pra rodar 180 km?", "com a gasolina a 5,89 quanto gasto por km?" e "quanto gasto de gasolina pra rodar 180 km se o carro faz 12 km por litro?" calculam o combustível em `src/assistant/fuelTrip.ts`. A conta usa o preço e o consumo da frase, ou os da régua `fuelCostBasis` (regra 58), e diz qual usou. Antes, as duas primeiras gravavam uma despesa de R$ 5,89, e a última era recusada. Variação de preço, km a mais, lucro, manutenção, "quanto cobrar" e "quanto sobra" continuam com o motor de cenário e com as respostas que já existiam. Fora do motorista, a frase não registra nada e não fala de km (regra 3).
 - "Fiz 120 km e ganhei 200" registra os 120 km. Antes, só "rodei" era lido como quilometragem.
+
+### Vírgula decimal em relatos completos e hodômetro com "com N km" (`BG`)
+
+- Mais frases com vírgula decimal, todas já lidas certas e agora travadas no bloco `BG-`:
+  - "rodei 187,6 km, 9,5 horas e fiz 312,45";
+  - "dia 20 fiz 245,80";
+  - somas como "12,80 + 9,93 + 15,40" e "3,50 + 2,25 de café";
+  - "1.180,40 da uber e 640,60 da 99";
+  - "12,8 de estacionamento e 9,9 de lanche";
+  - "a corrida deu 22,7";
+  - "50 reais e 30 centavos";
+  - por extenso: "trezentos e doze e cinquenta" e "doze e oitenta".
+- "Abasteci 98,76 com 220.345 km" e "abasteci 98 com 84 mil km" guardam o hodômetro no abastecimento. Antes, o "com N km" ficava fora da proposta, com valor decimal ou inteiro. Só conta como hodômetro um número de mil para cima.
+- Fica em aberto: "ontem 8,5h e 210,30" pergunta se os R$ 210,30 foram ganho ou gasto. A regra 34 manda perguntar quando o valor vem sem verbo, mesmo com as horas ao lado.
