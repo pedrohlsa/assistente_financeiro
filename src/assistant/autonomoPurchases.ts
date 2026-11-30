@@ -52,9 +52,42 @@ const WEIGHT_PRICE = new RegExp(String.raw`^\s+(a|por)\s+(${AMOUNT})(?:\s+(?:(?:
 const UNPRICED_CONTAINERS = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)comprei\s+\d{1,4}\s+(?:caixas?|pacotes?|garrafas?|latas?|sacos?|bandejas?|unidades?)\s+d[eo]\s+([\p{L}][\p{L}\p{M}'’ -]*)[.!]*$`, 'iu')
 const gramUnit = (unit: string) => /^(?:g|gramas?)$/i.test(unit)
 
+const MARKET_FIRST_TOTAL = new RegExp(String.raw`^(n[oa]\s+.+?)\s+(?:foi|foram|deu|ficou)\s+(${AMOUNT})\s+(${SPOKEN_DAY})$`, 'iu')
+const MARKET_FIRST_VERB = new RegExp(String.raw`^(?:${SPOKEN_DAY}\s+)?(?:gastei|paguei|comprei)\s+${AMOUNT}\s+`, 'iu')
+const MARKET_NEXT_TOTAL = new RegExp(String.raw`^(${AMOUNT})\s+(${SPOKEN_DAY})(?:\s+(n[oa]\s+.+))?$`, 'iu')
+const MARKET_NEXT_PLACE = new RegExp(String.raw`^(n[oa]\s+.+?)\s+(${AMOUNT})\s+(${SPOKEN_DAY})$`, 'iu')
+
+function marketOnly(text: string): boolean {
+  const name = spokenMarketName(text)
+  return !!name && normalizeName(text).replace(/^n[ao]\s+/, '') === normalizeName(name)
+}
+
+/** Só completa a elipse quando o segundo trecho diz valor e dia. */
+function normalizeDatedMarketPair(text: string): string | undefined {
+  const pair = text.replace(/[.!]+$/, '').match(/^(.+?)\s+e\s+(?:mais\s+)?(.+)$/i)
+  if (!pair) return undefined
+  const [, before, after] = pair
+  const first = before.match(MARKET_FIRST_TOTAL)
+  const market = first ? (marketOnly(first[1]) ? first[1] : undefined)
+    : MARKET_FIRST_VERB.test(before) ? spokenMarketName(before) : undefined
+  if (!market) return undefined
+  const follow = after.match(MARKET_NEXT_TOTAL)
+  const ordered = after.match(MARKET_NEXT_PLACE)
+  if (!follow && !ordered) return undefined
+  const firstSpend = first ? `gastei ${first[2]} ${market} ${first[3]}` : before
+  const nextAmount = follow ? follow[1] : ordered?.[2]
+  const nextDay = follow ? follow[2] : ordered?.[3]
+  const explicitPlace = follow ? follow[3] : ordered?.[1]
+  if (explicitPlace && !marketOnly(explicitPlace)) return undefined
+  const place = explicitPlace || (first ? market : `${/^(?:feira|mercearia)/i.test(market) ? 'na' : 'no'} ${market}`)
+  return `${firstSpend} e gastei ${nextAmount} ${place} ${nextDay}`
+}
+
 export function normalizeGrocerySpend(text: string): string {
   if (text.includes('?')) return text
   const said = normalizeNumberWords(text).text
+  const pair = normalizeDatedMarketPair(said)
+  if (pair) return pair
   const containers = said.match(UNPRICED_CONTAINERS)
   if (containers) return `${containers[1]}comprei ${containers[2]}`
   const weight = said.match(WEIGHTED)

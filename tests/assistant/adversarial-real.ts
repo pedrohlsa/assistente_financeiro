@@ -15736,6 +15736,25 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'expense' && a.amount === 28))
   }
 
+  // QH — frase curta com dois dias não perde o segundo gasto nem o estabelecimento.
+  {
+    const state = buildState({ profile: 'autonomo' })
+    for (const [i, [today, message, firstAmount, firstStore, secondAmount, secondStore]] of ([
+      ['2026-11-25', 'no Mercado Central foram 80 ontem e 50 hoje', 80, 'mercado central', 50, 'mercado central'],
+      ['2027-01-01', 'ontem gastei 130 no Mercado Central e 35 hoje no Atacadão', 130, 'mercado central', 35, 'atacadao'],
+      ['2027-03-01', 'no Atacadão foi 50 ontem e na feira 30 hoje', 50, 'atacadao', 30, 'feira'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action, b = response.actions[1]?.action
+      const yesterday = addDays(today, -1)
+      out.push(result('QH-mercado-dois-dias-' + i, { message, response }, { firstAmount, firstStore, yesterday, secondAmount, secondStore, today },
+        response.mode === 'propose_actions' && response.actions.length === 2 && !response.unresolved.length && a?.kind === 'expense'
+        && a.amount === firstAmount && a.date === yesterday && a.category === 'alimentacao' && normalizeName(a.description) === firstStore
+        && b?.kind === 'expense' && b.amount === secondAmount && b.date === today && b.category === 'alimentacao'
+        && normalizeName(b.description) === secondStore))
+    }
+  }
+
   return out
 }
 
