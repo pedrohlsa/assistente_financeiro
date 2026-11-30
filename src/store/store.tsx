@@ -30,7 +30,7 @@ const STORAGE_KEY = 'assistfin-state-v1'
 const defaultSettings: Settings = {
   name: '', currency: 'BRL', theme: 'light', profile: 'driver', priority: '',
   onboarded: false, demo: false,
-  monthlyProfitTarget: 4500, safetyMarginPct: 10,
+  monthlyProfitTarget: 0, safetyMarginPct: 10,
   workDays: [1, 2, 3, 4, 5, 6],
   homeCards: ['km', 'trips', 'netkm', 'perhour'],
   fuelPricePerLiter: 0, kmPerLiter: 0, minPerKm: 0, comfortPerKm: 0,

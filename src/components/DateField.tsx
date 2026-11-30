@@ -14,6 +14,7 @@ export function DateField({
   id,
   disabled,
   required,
+  onInvalidChange,
 }: {
   value: string
   onChange: (iso: string) => void
@@ -22,6 +23,7 @@ export function DateField({
   max?: string
   id?: string
   disabled?: boolean
+  onInvalidChange?: (invalid: boolean) => void
   required?: boolean
 }) {
   const [text, setText] = useState(display(value))
@@ -39,6 +41,9 @@ export function DateField({
   const valid = (iso: string) => isCalendarDate(iso) && (!min || iso >= min) && (!max || iso <= max)
   const selected = text.split('/').reverse().join('-')
   const invalid = !!text && !valid(selected)
+  useEffect(() => {
+    onInvalidChange?.(invalid)
+  }, [invalid, onInvalidChange])
   function emit(iso: string) {
     emitted.current = iso
     onChange(iso)

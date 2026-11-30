@@ -8125,3 +8125,7 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 ## Redesign profissional
 
 Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 360 × 780 e 412 × 915, em claro e escuro. A [galeria dos componentes](docs/design/depois/componentes-light-360.jpg) também tem versão escura. Em desenvolvimento, abra /#/dev/componentes. Manrope e Lucide são empacotados para uso offline.
+
+### Personaliza o cadastro e só cria objetivo mensal informado
+
+- cadastro · [antes](docs/design/antes/cadastro-light-360.jpg) · [depois](docs/design/depois/cadastro-light-360.jpg)

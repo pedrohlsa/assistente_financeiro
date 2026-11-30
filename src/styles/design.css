@@ -371,3 +371,4 @@ button:disabled {
     scroll-behavior: auto !important;
   }
 }
+.onboarding{padding-top:32px}.onboarding-brand{display:flex;align-items:center;gap:8px;color:var(--accent);font-size:1.4rem}.onboarding-brand .illustration{width:44px;height:40px}.onboarding-brand small{margin-left:auto;font-size:var(--caption);color:var(--text-2)}.onboarding-steps{display:flex;gap:4px;margin:20px 0 28px}.onboarding-steps i{height:4px;background:var(--border);border-radius:20px;flex:1}.onboarding-steps .done{background:var(--accent)}.onboarding h1{font-size:var(--display);max-width:15ch;margin-bottom:8px}.onboarding .card{padding:20px}.onboarding .stack>.illustration{width:140px;height:auto}

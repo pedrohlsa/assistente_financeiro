@@ -414,6 +414,12 @@ export interface Settings {
   currency: string
   theme: 'light' | 'dark' | 'auto'
   profile: ProfileId
+  workPreferences?: {
+    vehicle?: string
+    insurance?: string
+    platforms?: string[]
+    activity?: string
+  }
   priority: string
   onboarded: boolean
   demo: boolean
