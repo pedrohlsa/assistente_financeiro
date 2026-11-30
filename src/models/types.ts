@@ -33,6 +33,8 @@ export interface Transaction {
   recurringId?: string
   /** Plano que gerou esta entrada financiada. Ausente em históricos antigos. */
   financedPlanId?: string
+  businessAppointmentId?: string
+  businessClientId?: string
   /**
    * Data da ocorrência que originou este lançamento. Junto com `recurringId`
    * forma a chave única que impede confirmar duas vezes o mesmo período.
@@ -528,6 +530,7 @@ export interface BusinessClient {
 export type BusinessAppointmentStatus = 'scheduled' | 'completed' | 'cancelled'
 
 export interface BusinessAppointment {
+  price?: number
   id: string
   clientId: string
   service: string

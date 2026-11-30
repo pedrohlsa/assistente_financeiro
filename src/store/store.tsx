@@ -240,6 +240,12 @@ export function reducer(s: AppState, a: Action): AppState {
       return businessAppointmentError(s, a.appointment) ? s
         : { ...s, businessAppointments: saveById(s.businessAppointments || [], a.appointment) }
     case 'addTx': {
+      if (a.tx.businessAppointmentId) {
+        const appointment=s.businessAppointments?.find(x=>x.id===a.tx.businessAppointmentId)
+        if (!isBusiness(s.settings) || appointment?.status!=='completed' ||
+          appointment.clientId!==a.tx.businessClientId || a.tx.type!=='income' ||
+          s.transactions.some(t=>t.businessAppointmentId===appointment.id)) return s
+      }
       if (!validPaymentDate(a.tx.date)) return s
       return { ...s, transactions: [{ ...a.tx,
         time: a.tx.time ? nextCashEventTime(s, a.tx.date, a.tx.time) : a.tx.time }, ...s.transactions] }

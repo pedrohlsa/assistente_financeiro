@@ -8151,3 +8151,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Identifica cartões pela cor do banco e facilita o registro de parcelas
 
 - cartoes · [antes](docs/design/antes/cartoes-light-360.jpg) · [depois](docs/design/depois/cartoes-light-360.jpg)
+
+### Mostra a semana da agenda e oferece recebimento com confirmação
+
+- agenda · [antes](docs/design/antes/agenda-light-360.jpg) · [depois](docs/design/depois/agenda-light-360.jpg)

@@ -17,6 +17,7 @@ export function validBusinessAppointment(appointment: BusinessAppointment): bool
   return filled(appointment.id, 100) && filled(appointment.clientId, 100) && filled(appointment.service, 100) &&
     isCalendarDate(appointment.date) && appointment.date >= '1900-01-01' &&
     (appointment.time === undefined || (typeof appointment.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(appointment.time))) &&
+    (appointment.price === undefined || (Number.isFinite(appointment.price) && appointment.price > 0)) &&
     optionalText(appointment.notes, 300) &&
     (appointment.status === undefined || ['scheduled', 'completed', 'cancelled'].includes(appointment.status))
 }

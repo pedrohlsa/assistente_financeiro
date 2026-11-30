@@ -1,10 +1,13 @@
+import { Avatar, Chip, ChipRow, Picker } from '../components/design'
+import { DateField } from '../components/DateField'
+import { prepareBusinessQuickEntry } from '../services/businessQuickEntry'
 import React, { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Sheet, useToast } from '../components/ui'
+import { ConfirmDialog, EmptyState, MoneyInput, Sheet, useToast } from '../components/ui'
 import type { BusinessAppointment, BusinessAppointmentStatus, BusinessClient } from '../models/types'
 import { adjacentCalendarMonth, businessAppointmentError, businessClientError, calendarMonth } from '../services/businessCalendar'
 import { useStore } from '../store/store'
-import { fromISO, isCalendarDate, todayISO, uid } from '../utils/format'
+import { addDays, fmtBRL, fromISO, isCalendarDate, nowTime, parseMoney, todayISO, uid } from '../utils/format'
 import { sentenceCase, WEEKDAY_SHORT } from '../utils/text'
 
 const statusLabel: Record<BusinessAppointmentStatus, string> = {
@@ -56,6 +59,7 @@ function AppointmentForm({ day, appointment, onDone, onClient }: {
   const [service, setService] = useState(appointment?.service || 'Manutenção de cílios')
   const [date, setDate] = useState(appointment?.date || day)
   const [time, setTime] = useState(appointment?.time || '')
+  const [price,setPrice]=useState(appointment?.price?String(appointment.price):'')
   const [notes, setNotes] = useState(appointment?.notes || '')
   const [error, setError] = useState('')
 
@@ -70,7 +74,7 @@ function AppointmentForm({ day, appointment, onDone, onClient }: {
     <form className="stack" onSubmit={event => {
       event.preventDefault()
       const saved: BusinessAppointment = { id: appointment?.id || uid(), clientId, service: service.trim(), date,
-        time: time || undefined, notes: notes.trim() || undefined, status: appointment?.status || 'scheduled' }
+        price:price.trim()?parseMoney(price):undefined, time: time || undefined, notes: notes.trim() || undefined, status: appointment?.status || 'scheduled' }
       const issue = businessAppointmentError(state, saved)
       if (issue) { setError(issue); return }
       dispatch({ type: 'saveBusinessAppointment', appointment: saved })
@@ -79,21 +83,17 @@ function AppointmentForm({ day, appointment, onDone, onClient }: {
     }}>
       <div className="field">
         <label htmlFor={id + '-client'}>Cliente</label>
-        <select id={id + '-client'} className="input" required value={clientId} onChange={event => selectClient(event.target.value)}>
-          <option value="">Selecione</option>
-          {clients.map(client => (
-            <option key={client.id} value={client.id}>{sentenceCase(client.name)}{client.phone ? ` · ${client.phone}` : ''}</option>
-          ))}
-        </select>
+        <Picker id={id+'-client'} label="Cliente" value={clientId} onChange={selectClient} options={clients.map(client=>({value:client.id,label:client.name,description:client.phone,icon:<Avatar name={client.name}/>}))}/>
       </div>
       <div className="field">
         <label htmlFor={id + '-service'}>Serviço</label>
         <input id={id + '-service'} className="input" required maxLength={100} value={service} onChange={event => setService(event.target.value)} />
       </div>
+      <div className="field"><label htmlFor={id+'-price'}>Valor combinado (opcional)</label><MoneyInput id={id+'-price'} value={price} onChange={setPrice}/></div>
       <div className="grid-2">
         <div className="field">
           <label htmlFor={id + '-date'}>Data</label>
-          <input id={id + '-date'} className="input" type="date" min="1900-01-01" max="9999-12-31" required value={date} onChange={event => setDate(event.target.value)} />
+          <DateField id={id + '-date'} label="Data do atendimento" min="1900-01-01" max="9999-12-31" required value={date} onChange={setDate} />
         </div>
         <div className="field">
           <label htmlFor={id + '-time'}>Horário (opcional)</label>
@@ -125,21 +125,23 @@ export default function BusinessAgenda() {
   const [editor, setEditor] = useState<Editor>()
   const clients = state.businessClients || []
   const appointments = state.businessAppointments || []
+  const [cancelItem,setCancelItem]=useState<BusinessAppointment>()
+  const [receipt,setReceipt]=useState<BusinessAppointment>()
+  const [amount,setAmount]=useState('')
+  const prepared=receipt && prepareBusinessQuickEntry(state,'income',amount,receipt.date,receipt.service,today)
+  const offer=(item:BusinessAppointment)=>{setReceipt(item);setAmount(item.price?String(item.price):'')}
+  const weekStart=addDays(day,-fromISO(day).getDay())
   const clientsById = new Map(clients.map(client => [client.id, client]))
   const marked = new Set(appointments.filter(a => a.status !== 'cancelled').map(a => a.date))
   const appointmentsForDay = appointments.filter(item => item.date === day).sort((a, b) =>
     (a.time || '99:99').localeCompare(b.time || '99:99'))
   const close = () => setEditor(undefined)
-  const navigateMonth = (delta: number) => {
-    const next = adjacentCalendarMonth(day, delta)
-    if (next >= '1900-01-01' && isCalendarDate(next)) selectDay(next)
-  }
-
   function updateStatus(appointment: BusinessAppointment, status: BusinessAppointmentStatus) {
     const next = { ...appointment, status }
     const issue = businessAppointmentError(state, next)
     if (issue) { toast({ text: issue }); return }
     dispatch({ type: 'saveBusinessAppointment', appointment: next })
+    if(status==='completed' && appointment.date<=today && !state.transactions.some(t=>t.businessAppointmentId===appointment.id)) offer(next)
     toast({ text: `Atendimento ${statusLabel[status].toLowerCase()}.` })
   }
 
@@ -158,44 +160,31 @@ export default function BusinessAgenda() {
       {tab === 'agenda' ? (
         <>
           <div className="card stack">
-            <div className="spread">
-              <button className="btn btn-soft btn-sm" aria-label="Mês anterior" onClick={() => navigateMonth(-1)}>‹</button>
-              <h2 className="small" aria-live="polite">{sentenceCase(fromISO(day).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }))}</h2>
-              <button className="btn btn-soft btn-sm" aria-label="Próximo mês" onClick={() => navigateMonth(1)}>›</button>
-            </div>
-            <div className="agenda-grid">
-              {WEEKDAY_SHORT.map(label => <span key={label} className="tiny" aria-hidden="true">{label}</span>)}
-              {calendarMonth(day).map(cell => (
-                cell.inMonth ? (
-                  <button key={cell.date} className={`agenda-day ${day === cell.date ? 'selected' : ''}`}
-                    aria-label={`${dateText(cell.date)}${marked.has(cell.date) ? ', com atendimento' : ''}`}
-                    aria-current={cell.date === today ? 'date' : undefined} aria-pressed={day === cell.date} onClick={() => selectDay(cell.date)}>
-                    <span>{cell.day}</span>{marked.has(cell.date) && <span className="agenda-dot" aria-hidden="true" />}
-                  </button>
-                ) : <span key={cell.date} className="tiny agenda-adjacent" aria-hidden="true">{cell.day}</span>
-              ))}
-            </div>
+            <DateField label="Escolher data da agenda" value={day} min="1900-01-01" onChange={iso=>{if(isCalendarDate(iso))selectDay(iso)}}/>
+            <div className="spread"><button className="chip" aria-label="Semana anterior" onClick={()=>selectDay(addDays(day,-7))}>‹</button><strong>Semana de {fromISO(weekStart).toLocaleDateString('pt-BR',{day:'numeric',month:'short'})}</strong><button className="chip" aria-label="Próxima semana" onClick={()=>selectDay(addDays(day,7))}>›</button></div>
+            <ChipRow label="Dias da semana">{WEEKDAY_SHORT.map((label,i)=>{const date=addDays(weekStart,i);return <Chip key={date} selected={date===day} aria-label={dateText(date)+(marked.has(date)?', com atendimento':'')} onClick={()=>selectDay(date)}>{label} {Number(date.slice(8))}</Chip>})}</ChipRow>
             <button className="link small" onClick={() => selectDay(today)}>Voltar para hoje</button>
           </div>
 
           <div className="card stack">
             <h2 className="small">{dateText(day)}</h2>
             <button className="btn btn-primary btn-block" onClick={() => setEditor({ type: 'appointment' })}>Novo atendimento</button>
-            {appointmentsForDay.length === 0 && <p className="small muted">Sem atendimentos neste dia.</p>}
+            {appointmentsForDay.length === 0 && <EmptyState scene="agenda" text="Sem atendimentos neste dia."/>}
             {appointmentsForDay.map(item => (
               <article key={item.id} className="stack agenda-appointment">
                 <div className="spread">
-                  <strong>{sentenceCase(clientsById.get(item.clientId)?.name) || 'Cliente indisponível'}</strong>
-                  <span className="badge neutral">{statusLabel[item.status || 'scheduled']}</span>
+                  <Avatar name={clientsById.get(item.clientId)?.name || ''}/><strong>{sentenceCase(clientsById.get(item.clientId)?.name) || 'Cliente indisponível'}</strong>
+                  <span className={'badge '+(item.status==='completed'?'pos':item.status==='cancelled'?'neg':'neutral')}>{statusLabel[item.status || 'scheduled']}</span>
                 </div>
-                <p className="small">{item.time || 'Sem horário'} · {sentenceCase(item.service)}</p>
+                <p className="small">{item.time || 'Sem horário'} · {sentenceCase(item.service)} · {item.price?fmtBRL(item.price):'Valor a combinar'}</p>
+                {item.status==='completed' && item.date<=today && !state.transactions.some(t=>t.businessAppointmentId===item.id) && <button className="link" onClick={()=>offer(item)}>Registrar entrada</button>}
                 {item.notes && <p className="small muted">{sentenceCase(item.notes)}</p>}
                 <div className="chips">
                   <button className="chip" onClick={() => setEditor({ type: 'appointment', appointment: item })}>Editar atendimento</button>
                   {(!item.status || item.status === 'scheduled') ? (
                     <>
                       <button className="chip" onClick={() => updateStatus(item, 'completed')}>Concluir</button>
-                      <button className="chip" onClick={() => updateStatus(item, 'cancelled')}>Cancelar horário</button>
+                      <button className="chip" onClick={() => setCancelItem(item)}>Cancelar horário</button>
                     </>
                   ) : <button className="chip" onClick={() => updateStatus(item, 'scheduled')}>Reabrir</button>}
                 </div>
@@ -216,6 +205,13 @@ export default function BusinessAgenda() {
         </div>
       )}
 
+      <ConfirmDialog open={!!cancelItem} title="Cancelar este horário?" text={cancelItem?.service} onClose={()=>setCancelItem(undefined)} actions={[{label:'Cancelar horário',tone:'danger',onClick:()=>{if(cancelItem)updateStatus(cancelItem,'cancelled');setCancelItem(undefined)}}]}/>
+      <Sheet open={!!receipt} onClose={()=>setReceipt(undefined)} title="Registrar entrada do atendimento" footer={<div className="stack"><button className="btn btn-primary" disabled={!prepared?.ok} onClick={()=>{
+        if(!receipt || !prepared?.ok || prepared.action.kind!=='income' || !prepared.action.category) return
+        dispatch({type:'addTx',tx:{id:uid(),type:'income',amount:prepared.action.amount,category:prepared.action.category,date:receipt.date,time:nowTime(),description:receipt.service,origin:clientsById.get(receipt.clientId)?.name,businessAppointmentId:receipt.id,businessClientId:receipt.clientId,source:'quick',profileAtCreation:state.settings.profile}})
+        toast({text:'Entrada registrada.'});setReceipt(undefined)
+      }}>Confirmar entrada</button><button className="btn btn-ghost" onClick={()=>setReceipt(undefined)}>Agora não</button></div>}>
+      {receipt && <div className="stack"><strong>{receipt.service}</strong><p>{clientsById.get(receipt.clientId)?.name} · {dateText(receipt.date)}</p><label className="field">Valor recebido (R$)<MoneyInput value={amount} onChange={setAmount}/></label></div>}</Sheet>
       <Sheet open={!!editor} onClose={close}
         title={editor?.type === 'client' ? (editor.client ? 'Editar cliente' : 'Cadastrar cliente')
           : editor?.appointment ? 'Editar atendimento' : 'Novo atendimento'}>
