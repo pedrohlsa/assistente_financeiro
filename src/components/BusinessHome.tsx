@@ -1,3 +1,4 @@
+import { DateField } from '../components/DateField'
 import React, { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { isValidationFailure } from '../assistant/contracts'
@@ -59,7 +60,7 @@ function QuickEntryForm({ kind, onDone }: { kind: BusinessQuickKind; onDone: () 
       </div>
       <div className="field">
         <label htmlFor={id + '-date'}>Data</label>
-        <input className="input" id={id + '-date'} type="date" required max={today} value={date} onChange={e => setDate(e.target.value)} />
+        <DateField label="Data" id={id + '-date'} required max={today} value={date} onChange={setDate} />
       </div>
       <div className="field">
         <label htmlFor={id + '-description'}>Descrição (opcional)</label>

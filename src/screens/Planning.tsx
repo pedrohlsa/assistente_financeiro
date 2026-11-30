@@ -1,3 +1,4 @@
+import { CategoryIcon } from '../components/CategoryIcon'
 // Contas fixas, previsão 30 dias e orçamentos (seções 24, 25, 26)
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -6,6 +7,8 @@ import { budgetUsage, currentBalance, describeRecurrence, forecast30, upcomingBi
 import { dueLabel, fmtBRL } from '../utils/format'
 import { sentenceCase } from '../utils/text'
 import { ConfirmDialog, EmptyState, Progress, Sheet, useToast } from '../components/ui'
+import { ListRow } from '../components/design'
+import { ArrowDownLeft, ArrowUpRight } from 'lucide-react'
 import { BudgetForm, RecurringForm } from '../components/forms'
 import { RecurringExpense } from '../models/types'
 import { catById } from '../data/categories'
@@ -54,6 +57,8 @@ export default function Planning() {
         </p>
       </div>
 
+      <div className="section-title"><h2>Linha do tempo</h2></div>
+      <section className="card">{[...incomes.map(x=>({...x,incoming:true})),...bills.map(x=>({...x,incoming:false}))].sort((a,b)=>a.inDays-b.inDays).map((x,i)=><ListRow key={x.name+i} icon={x.incoming?<ArrowDownLeft/>:<ArrowUpRight/>} title={sentenceCase(x.name)} subtitle={dueLabel(x.inDays,x.incoming?'income':'expense')} value={fmtBRL(x.amount)}/>)}{!incomes.length&&!bills.length&&<EmptyState scene="planejamento" text="Nenhum vencimento nos próximos 30 dias." cta="Planejar uma conta" onCta={()=>setBillOpen(true)}/>}</section>
       {/* CONTAS E ENTRADAS RECORRENTES — áreas separadas para não misturar conceitos. */}
       <div className="section-title">
         <h2>Recorrências</h2>
@@ -80,7 +85,7 @@ export default function Planning() {
       {(recurringTab === 'expense' ? bills : incomes).length === 0 ? (
         <div className="card">
           <EmptyState
-            emoji={recurringTab === 'expense' ? '📄' : '💵'}
+            scene="planejamento"
             text={recurringTab === 'expense' ? 'Nenhuma conta a pagar cadastrada.' : 'Nenhuma entrada recorrente cadastrada.'}
             cta={recurringTab === 'expense' ? 'Adicionar conta' : 'Adicionar entrada'}
             onCta={() => recurringTab === 'expense' ? setBillOpen(true) : setIncomeOpen(true)}
@@ -90,7 +95,7 @@ export default function Planning() {
         <div className="card" style={{ padding: '4px 16px' }}>
           {(recurringTab === 'expense' ? bills : incomes).map((b, i) => (
             <div key={b.name + i} className="row list-item">
-              <div className="tx-icon">{recurringTab === 'expense' ? '📄' : '💵'}</div>
+              <div className="tx-icon">{recurringTab === 'expense' ? <ArrowUpRight/> : <ArrowDownLeft/>}</div>
               <div className="grow">
                 <div style={{ fontWeight: 650, fontSize: '0.92rem' }}>{sentenceCase(b.name)}</div>
                 <div className="tiny">{dueLabel(b.inDays, b.kind)}</div>
@@ -125,7 +130,7 @@ export default function Planning() {
         <button className="link" onClick={() => setBudgetOpen(true)}>+ Novo orçamento</button>
       </div>
       {state.budgets.length === 0 ? (
-        <div className="card"><EmptyState emoji="🎯" text="Crie limites mensais por categoria para controlar gastos." cta="Criar orçamento" onCta={() => setBudgetOpen(true)} /></div>
+        <div className="card"><EmptyState scene="metas" text="Crie limites mensais por categoria para controlar gastos." cta="Criar orçamento" onCta={() => setBudgetOpen(true)} /></div>
       ) : (
         <div className="stack">
           {state.budgets.map(b => {
@@ -135,7 +140,7 @@ export default function Planning() {
             return (
               <div key={b.id} className="card" style={{ padding: '14px 16px' }}>
                 <div className="spread">
-                  <h3>{cat.icon} {cat.name}</h3>
+                  <h3><CategoryIcon id={cat.id} name={cat.name}/> {cat.name}</h3>
                   <span className={`badge ${pct >= 100 ? 'neg' : pct >= 70 ? 'warn' : 'pos'}`}>{pct}%</span>
                 </div>
                 <p className="tiny" style={{ margin: '4px 0 8px' }}>{fmtBRL(used)} de {fmtBRL(b.limit)} por mês</p>

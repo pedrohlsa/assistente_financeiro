@@ -1,3 +1,5 @@
+import { CategoryIcon } from '../components/CategoryIcon'
+import { Picker } from '../components/design'
 import { DateField } from './DateField'
 // Formulários de registro — curtos, mobile-first (seções 11, 21, 22, 17, 24, 31, 32)
 import React, { useMemo, useState } from 'react'
@@ -70,7 +72,7 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
         <div className="chips">
           {cats.map(c => (
             <button key={c.id} className={`chip ${(category || suggested) === c.id ? 'active' : ''}`} onClick={() => setCategory(c.id)}>
-              {c.icon} {c.name}
+              <CategoryIcon id={c.id} name={c.name}/> {c.name}
             </button>
           ))}
         </div>
@@ -84,12 +86,12 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
         <div className="form-grid">
           <div className="field">
             <label htmlFor="transaction-date">Data</label>
-            <input id="transaction-date" type="date" className="input" max={today} value={date} aria-invalid={!dateValid}
-              onChange={e => setDate(e.target.value)} />
+            <DateField label="Data" id="transaction-date" max={today} value={date}
+              onChange={setDate} />
             {!dateValid && <p className="tiny muted">Informe uma data válida até hoje.</p>}
           </div>
           <div className="field"><label>Pagamento</label>
-            <select className="input" value={payment} onChange={e => setPayment(e.target.value)}>{PAYMENTS.map(p => <option key={p}>{p}</option>)}</select>
+            <Picker label="Pagamento" value={payment} onChange={v=>setPayment(v)} options={[...PAYMENTS.map(p=>({value:p,label:p}))]}/>
           </div>
           <div className="field full"><label>Observação</label><input className="input" value={note} onChange={e => setNote(e.target.value)} /></div>
         </div>
@@ -173,9 +175,7 @@ export function FuelForm({ onDone }: { onDone: () => void }) {
         <div className="field"><label>Litros</label><input className="input" inputMode="decimal" value={liters} onChange={e => setLiters(e.target.value)} placeholder="41" /></div>
         <div className="field"><label>KM atual (hodômetro)</label><input className="input" inputMode="numeric" value={odometer} onChange={e => setOdometer(e.target.value)} placeholder="222000" /></div>
         <div className="field"><label>Combustível</label>
-          <select className="input" value={fuelType} onChange={e => setFuelType(e.target.value)}>
-            <option>Gasolina</option><option>Etanol</option><option>Diesel</option><option>GNV</option>
-          </select>
+          <Picker label="Combustível" value={fuelType} onChange={v=>setFuelType(v)} options={[{value:'Gasolina',label:'Gasolina'},{value:'Etanol',label:'Etanol'},{value:'Diesel',label:'Diesel'},{value:'GNV',label:'GNV'}]}/>
         </div>
         <div className="field full"><label>Posto</label><input className="input" value={station} onChange={e => setStation(e.target.value)} placeholder="ex.: BR (opcional)" /></div>
       </div>
@@ -444,15 +444,10 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
         <div className="field full"><label>Nome</label><input className="input" autoFocus placeholder={kind === 'income' ? 'ex.: Salário, Aluguel casa 1' : 'ex.: Aluguel, Internet, Netflix'} value={name} onChange={e => setName(e.target.value)} /></div>
         <div className="field"><label>Valor (R$)</label><MoneyInput value={amount} onChange={setAmount} /></div>
         <div className="field"><label>Categoria</label>
-          <select className="input" value={category} onChange={e => setCategory(e.target.value)}>
-            {catList.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...catList.map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
         </div>
         <div className="field full"><label>Com que frequência se repete?</label>
-          <select className="input" value={freqId} onChange={e => setFreqId(e.target.value)}>
-            {QUICK_FREQUENCIES.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
-            <option value="custom">Personalizada…</option>
-          </select>
+          <Picker label="Frequência" value={freqId} onChange={v=>setFreqId(v)} options={[...QUICK_FREQUENCIES.map(f=>({value:f.id,label:f.label})),{value:'custom',label:'Personalizada…'}]}/>
         </div>
         {isCustom && (
           <div className="field full">
@@ -460,17 +455,14 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
             <div className="row" style={{ gap: 8 }}>
               <input className="input" inputMode="numeric" style={{ maxWidth: 90 }} value={customInterval}
                 onChange={e => setCustomInterval(e.target.value.replace(/\D/g, ''))} />
-              <select className="input" value={customUnit} onChange={e => setCustomUnit(e.target.value as IntervalUnit)}>
-                <option value="day">Dias</option><option value="week">Semanas</option>
-                <option value="month">Meses</option><option value="year">Anos</option>
-              </select>
+              <Picker label="Unidade" value={customUnit} onChange={v=>setCustomUnit(v as IntervalUnit)} options={[{value:'day',label:'Dias'},{value:'week',label:'Semanas'},{value:'month',label:'Meses'},{value:'year',label:'Anos'}]}/>
             </div>
             {!intervalOk && <span className="tiny" style={{ color: 'var(--danger)' }}>Informe um número entre 1 e 999.</span>}
           </div>
         )}
         <div className="field full">
           <label>{kind === 'income' ? 'Data do primeiro recebimento' : 'Data do primeiro vencimento'}</label>
-          <input type="date" className="input" value={startDate} onChange={e => setStartDate(e.target.value)} />
+          <DateField label="Primeira ocorrência" value={startDate} onChange={setStartDate} />
           <span className="tiny">Todas as próximas datas são contadas a partir daqui.</span>
         </div>
         <div className="field full">
@@ -479,7 +471,7 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
             <span className="tiny">Sem data final (repete indefinidamente)</span>
           </label>
           {!noEnd && (
-            <input type="date" className="input" style={{ marginTop: 8 }} value={endDate} onChange={e => setEndDate(e.target.value)} />
+            <DateField label="Data final" value={endDate} onChange={setEndDate} />
           )}
         </div>
       </div>
@@ -529,9 +521,7 @@ export function BudgetForm({ onDone }: { onDone: () => void }) {
   return (
     <div className="stack">
       <div className="field"><label>Categoria</label>
-        <select className="input" value={category} onChange={e => setCategory(e.target.value)}>
-          {state.categories.filter(c => c.type === 'expense' && !c.archived && isEntryCategoryVisible(c, state.settings)).map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
-        </select>
+        <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...state.categories.filter(c => c.type === 'expense' && !c.archived && isEntryCategoryVisible(c, state.settings)).map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
       </div>
       <div className="field"><label>Limite mensal (R$)</label><MoneyInput autoFocus value={limit} onChange={setLimit} /></div>
       <button className="btn btn-primary btn-block" disabled={!parseMoney(limit)} onClick={save}>Salvar</button>

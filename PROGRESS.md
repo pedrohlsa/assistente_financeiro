@@ -8143,3 +8143,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Relaciona objetivos e reservas ao perfil e localiza o prazo da meta
 
 - metas · [antes](docs/design/antes/metas-light-360.jpg) · [depois](docs/design/depois/metas-light-360.jpg)
+
+### Organiza entradas e saídas previstas em uma linha do tempo
+
+- planejamento · [antes](docs/design/antes/planejamento-light-360.jpg) · [depois](docs/design/depois/planejamento-light-360.jpg)
