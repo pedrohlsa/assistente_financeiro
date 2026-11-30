@@ -8049,3 +8049,7 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - "Fechei com 410,80, 11 horas de volante, 214 km" registra a receita e a jornada. Antes, os R$ 410,80 sumiam. "Fechei com 8h de volante" registra as horas; antes, caía na ajuda. "Fechei o dia com…" continua com o leitor próprio que já existia.
 - "Almocei 22,90", "jantei 35" e "lanchei 12" registram o gasto em Alimentação. Antes, ficavam sem ação. Isso fecha o relato longo "rodei 9 horas, fiz 18 corridas, deu 342,50 na uber e 87,30 na 99, abasteci 120 e almocei 22,90", que agora sai com as cinco ações.
+
+### "Quantas vezes abasteci" (`BL`)
+
+- "Quantas vezes abasteci esse mês?" e "quantas vezes paguei estacionamento?" contam pela categoria. Antes, a explicação de "quantas vezes eu fiz isso?" interceptava a pergunta e pedia o nome de um lugar. A explicação continua valendo para a proposta na tela (regra 42).

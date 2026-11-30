@@ -17,7 +17,7 @@
 //    vezes nessa categoria, a última em 12/07" — não uma tela de scores.
 
 import type { AppState, ParsedAction } from '../models/types'
-import { catById } from '../data/categories'
+import { catById, guessCategory } from '../data/categories'
 import { fmtBRL } from '../utils/format'
 import { brDate } from './dates'
 import { sentenceCase } from '../utils/text'
@@ -83,7 +83,9 @@ export function explainRequest(input: ExplainInput): string | undefined {
   if (RE_APRENDEU.test(t)) return respostaAprendeu(state, today)
   if (RE_PERIODO.test(t)) return respostaPeriodo(state, today)
   if (RE_VALOR.test(t)) return respostaValor(input)
-  if (RE_QUANTAS.test(t) && !NOMEIA_ALVO.test(t)) return respostaQuantas(input)
+  // "Quantas vezes ABASTECI esse mês?": a categoria já está na frase, e quem
+  // conta é a consulta. Pedia o nome de um lugar.
+  if (RE_QUANTAS.test(t) && !NOMEIA_ALVO.test(t) && !/\babastec|\b(?:almocei|jantei|lanchei)\b/.test(t) && !guessCategory(t, 'expense')) return respostaQuantas(input)
   if (RE_CATEGORIA.test(t) || RE_CATEGORIA_ALT.test(t)) return respostaCategoria(input)
   // "Qual a categoria?" com a proposta na tela fala DELA — respondia o resumo
   // de gastos por categoria do mês.

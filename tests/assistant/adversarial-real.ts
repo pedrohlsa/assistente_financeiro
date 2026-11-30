@@ -15423,6 +15423,26 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BL — "quantas vezes abasteci" conta pela categoria.
+  {
+    const today = '2026-11-25'
+    const st = motoristaRico(today)
+    const abastecimentos = st.transactions.filter(x => x.type === 'expense' && x.category === 'combustivel' && x.date >= '2026-11-01' && x.date <= today).length
+    {
+      // Pedia o nome de um lugar.
+      const r = await orchestrate({ state: st, message: 'quantas vezes abasteci esse mês?', today, remoteEnabled: false })
+      out.push(result('BL-quantas-vezes-abasteci', { reply: r.response.reply }, `${abastecimentos}`,
+        new RegExp(`Combustível este mês: ${abastecimentos}\\b`).test(r.response.reply)))
+    }
+    {
+      // A pergunta sobre a proposta na tela continua com a explicação (regra 42).
+      const r1 = await orchestrate({ state: st, message: 'gastei 30 no mercado', today, remoteEnabled: false })
+      const r2 = await orchestrate({ state: st, message: 'quantas vezes eu fiz isso?', today, remoteEnabled: false, pending: r1.response.actions })
+      out.push(result('BL-quantas-vezes-isso', { reply: r2.response.reply }, 'explicação sobre Mercado', /Mercado/.test(r2.response.reply)))
+    }
+  }
+
   return out
 }
 
