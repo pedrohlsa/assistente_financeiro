@@ -8159,3 +8159,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Reúne visitas e recebimentos vinculados na ficha da cliente
 
 - clientes · [antes](docs/design/antes/clientes-light-360.jpg) · [depois](docs/design/depois/clientes-light-360.jpg)
+
+### Distingue propostas, valores e sugestões do perfil no chat
+
+- assistente · [antes](docs/design/antes/assistente-light-360.jpg) · [depois](docs/design/depois/assistente-light-360.jpg)

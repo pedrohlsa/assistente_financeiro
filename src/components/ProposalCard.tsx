@@ -1,3 +1,6 @@
+import { TriangleAlert } from 'lucide-react'
+import { Picker } from './design'
+import { DateField } from './DateField'
 // Revisão da proposta ANTES de registrar — um card por ação.
 //
 // Substitui o botão único "Confirmar" que era tudo-ou-nada: agora dá para
@@ -75,7 +78,10 @@ export function ProposalCard({
     setEditing(e => e && ({ ...e, action: { ...e.action, [name]: value } }))
   }
 
+  const [invalidDates,setInvalidDates]=useState<Record<string,boolean>>({})
+  React.useEffect(()=>{setInvalidDates({})},[editing?.id])
   const save = () => {
+    if(Object.values(invalidDates).some(Boolean)) return
     if (!editing) return
     // MESMA validação do servidor e do motor local — nunca uma segunda regra
     // para o que o usuário digita à mão (regra 26). É isto que mantém a
@@ -131,10 +137,10 @@ export function ProposalCard({
             )}
 
             {p.duplicateWarning && (
-              <div className="tiny" style={{ marginTop: 6, color: 'var(--warning)' }}>⚠️ {p.duplicateWarning}</div>
+              <div className="proposal-warning"><TriangleAlert size={18}/> {p.duplicateWarning}</div>
             )}
             {p.patternWarning && (
-              <div className="tiny" style={{ marginTop: 6, color: 'var(--warning)' }}>⚠️ {p.patternWarning}</div>
+              <div className="proposal-warning"><TriangleAlert size={18}/> {p.patternWarning}</div>
             )}
             {p.outcome && (
               <div className="tiny" style={{ marginTop: 6, color: p.outcome.ok ? 'var(--success)' : 'var(--danger)' }}>
@@ -186,10 +192,7 @@ export function ProposalCard({
               if (f.control === 'select') {
                 return (
                   <label key={f.name} className="field"><span>{f.label}</span>
-                    <select className="input" value={v ?? ''} onChange={e => setCampo(f.name, e.target.value || undefined)}>
-                      <option value="">— não informado —</option>
-                      {f.options?.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                    </select>
+                    <Picker label={f.label} value={String(v ?? '')} onChange={value=>setCampo(f.name,value || undefined)} options={[{value:'',label:'Não informado'},...(f.options||[]).map(o=>({label:o.label,value:o.value}))]}/>
                   </label>
                 )
               }
@@ -197,8 +200,7 @@ export function ProposalCard({
                 return (
                   <label key={f.name} className="field">
                     <span>{f.label}{f.allowsFuture ? '' : ' (só o que já aconteceu)'}</span>
-                    <input className="input" type="date" value={v || ''} max={f.allowsFuture ? undefined : todayISO()}
-                      onChange={e => setCampo(f.name, e.target.value || undefined)} />
+                    <DateField label={f.label} value={String(v || '')} max={f.allowsFuture?undefined:todayISO()} onChange={value=>setCampo(f.name,value || undefined)} onInvalidChange={bad=>setInvalidDates(prev=>prev[f.name]===bad?prev:{...prev,[f.name]:bad})}/>
                   </label>
                 )
               }
@@ -220,7 +222,7 @@ export function ProposalCard({
             {erro && (
               <div className="tiny" role="alert" style={{ color: 'var(--danger)' }}>✕ {erro}</div>
             )}
-            <button className="btn btn-primary" onClick={save}>Salvar alteração</button>
+            <button className="btn btn-primary" disabled={Object.values(invalidDates).some(Boolean)} onClick={save}>Salvar alteração</button>
           </div>
         )}
       </Sheet>

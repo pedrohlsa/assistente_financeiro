@@ -1,3 +1,4 @@
+import { ChipRow } from '../components/design'
 // Assistente — a tela é fina de propósito.
 //
 // Toda a interpretação (segmentação, cobertura, roteamento local×remoto,
@@ -19,7 +20,7 @@ import { ChatMessage, ProposedAction } from '../models/types'
 import { nowTime, uid } from '../utils/format'
 import { Icon, useToast } from '../components/ui'
 import { ProposalCard } from '../components/ProposalCard'
-import { isDriver, shouldAsk99Fee } from '../services/profile'
+import { isBusiness, isDriver, shouldAsk99Fee } from '../services/profile'
 import { plainChatText } from '../utils/text'
 import { fmtBRL } from '../utils/format'
 import { listenOnce, SPEECH_MESSAGES, SpeechError, speechAvailable, stopListening } from '../services/speech'
@@ -39,6 +40,7 @@ export default function Chat() {
   const [thinking, setThinking] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const askHandled = useRef(false)
+  const businessMode=isBusiness(state.settings)
   const driverMode = isDriver(state.settings)
 
   /**
@@ -324,9 +326,9 @@ export default function Chat() {
       <div className="chat-scroll" ref={scrollRef}>
         {state.chat.length === 0 && (
           <div className="card" style={{ background: 'var(--accent-soft)', borderColor: 'transparent' }}>
-            <h3 style={{ marginBottom: 6 }}>Eu cuido dos seus números enquanto você cuida da sua rotina. ✦</h3>
+            <h3 style={{ marginBottom: 6 }}>O que aconteceu hoje?</h3>
             <p className="small muted">
-              {driverMode
+              {businessMode?'Conte um atendimento ou uma compra do salão. Por exemplo, “comprei cola por 45 reais”.':driverMode
                 ? 'Escreva ou fale naturalmente: ganhos, gastos, km, abastecimentos e manutenções — ou pergunte sobre seu dinheiro. Pode mandar tudo numa mensagem só.'
                 : 'Escreva ou fale naturalmente: o que entrou, o que saiu, contas e metas — ou pergunte sobre seu dinheiro. Pode mandar tudo numa mensagem só.'}
             </p>
@@ -335,7 +337,7 @@ export default function Chat() {
 
         {state.chat.map(m => (
           <div key={m.id} className={`bubble ${m.role === 'user' ? 'user' : 'ai'}`}>
-            {plainChatText(m.text)}
+            {m.role==='user'?plainChatText(m.text):plainChatText(m.text).split(/(R\$[\s\u00a0]*[\d.]+,\d{2})/g).map((part,i)=>part.startsWith('R$')?<strong className="chat-money" key={i}>{part}</strong>:part)}
 
             {/* LEGADO: mensagens salvas antes do contrato v1 */}
             {m.pending && m.pending.length > 0 && (
@@ -381,13 +383,13 @@ export default function Chat() {
         ))}
 
         {thinking && (
-          <div className="bubble ai" style={{ opacity: 0.7 }}>
+          <div className="bubble ai" role="status" aria-label="Pensando">
             <span className="thinking-dots"><span>●</span><span>●</span><span>●</span></span>
           </div>
         )}
         {state.chat.length === 0 && (
-          <div className="suggestion-row">
-            {assistantSuggestions(state, { now: new Date() }).map(sg => (
+          <ChipRow label="Sugestões do perfil">
+            {(businessMode?[{text:'Fiz uma extensão de cílios por 180',kind:'shortcut'},{text:'Comprei cola por 45',kind:'shortcut'},...assistantSuggestions(state,{now:new Date()}).filter(s=>s.kind!=='shortcut')]:assistantSuggestions(state, { now: new Date() })).map(sg => (
               // O usuário precisa saber o que o toque vai fazer antes de tocar:
               // atalho começa um registro (e termina num Confirmar), pergunta
               // só consulta e nunca mexe em nada.
@@ -400,14 +402,14 @@ export default function Chat() {
                 {sg.kind === 'shortcut' ? '+ ' : ''}{sg.text}
               </button>
             ))}
-          </div>
+          </ChipRow>
         )}
       </div>
 
       <div className="chat-input-bar">
         <textarea
           rows={1}
-          placeholder={recording ? 'Ouvindo...' : 'ganhei 250 hoje...'}
+          placeholder={recording ? 'Ouvindo...' : businessMode?'Fiz uma extensão de cílios…':driverMode?'Fiz 320 de corridas…':'O que entrou ou saiu?'}
           value={input}
           onChange={e => {
             setInput(e.target.value)
