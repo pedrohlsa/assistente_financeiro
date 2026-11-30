@@ -1,6 +1,8 @@
 // Modelos de dados centrais (seção 39 do CONTEXTO.md)
 
-export type ProfileId = 'driver' | 'autonomo' | 'clt' | 'business' | 'other'
+export type ProfileId = 'driver' | 'autonomo' | 'clt' | 'negocio' | 'other'
+
+export type SavedProfileId = ProfileId | 'business'
 
 /** Categorias só existem para entrada e saída. */
 export type CategoryType = 'income' | 'expense'
@@ -40,7 +42,7 @@ export interface Transaction {
   /** Origem/fonte informada pelo usuário: "Casa 1", "Cliente João" (14.6). */
   origin?: string
   /** Perfil ativo quando o lançamento foi criado — histórico nunca é reinterpretado (14.1). */
-  profileAtCreation?: ProfileId
+  profileAtCreation?: SavedProfileId
   /**
    * Lote do assistente que criou este lançamento. Opcional e retrocompatível:
    * serve para auditar o que entrou junto e para "desfazer o último" saber
@@ -241,7 +243,7 @@ export interface InstallmentPlan {
   /** Só em 'financed-cash-inflow': quanto o usuário recebeu líquido. */
   netReceived?: number
   note?: string
-  profileAtCreation?: ProfileId
+  profileAtCreation?: SavedProfileId
   /** Lote do assistente que criou o plano (opcional, retrocompatível). */
   assistantBatchId?: string
   createdAt: string
@@ -489,7 +491,7 @@ export interface AssistantJournalEntry {
   engine?: 'local' | 'remote' | 'hybrid'
   /** Carimbo completo (`YYYY-MM-DDTHH:mm`). */
   createdAt: string
-  profileAtCreation?: ProfileId
+  profileAtCreation?: SavedProfileId
   /**
    * Mensagem do chat que originou o lote — **só o ID**. O texto da conversa
    * nunca entra aqui: ele já vive em `chat` e duplicá-lo aumentaria a
@@ -509,6 +511,24 @@ export interface AssistantPreference {
   createdAt: string
   updatedAt: string
   source: 'user-explicit'
+}
+
+export interface BusinessClient {
+  id: string
+  name: string
+  phone?: string
+}
+
+export type BusinessAppointmentStatus = 'scheduled' | 'completed' | 'cancelled'
+
+export interface BusinessAppointment {
+  id: string
+  clientId: string
+  service: string
+  date: string
+  time?: string
+  notes?: string
+  status?: BusinessAppointmentStatus
 }
 
 export interface AppState {
@@ -541,4 +561,6 @@ export interface AppState {
   assistantJournal?: AssistantJournalEntry[]
   /** Vocabulário ensinado explicitamente; afeta apenas mensagens futuras. */
   assistantPreferences?: AssistantPreference[]
+  businessClients?: BusinessClient[]
+  businessAppointments?: BusinessAppointment[]
 }

@@ -74,6 +74,13 @@ const BASE_POR_PERFIL: Record<string, Suggestion[]> = {
     q('Como está minha meta mensal?', 'meta-mes'),
     s('recebi meu salário de 3000 e guardei 150', 'registro-entrada'),
   ],
+  negocio: [
+    q('Quanto lucrei no salão este mês?', 'lucro'),
+    q('Quanto gastei de produto?', 'produtos'),
+    q('Quanto saiu em gastos do salão?', 'despesas'),
+    s('Comprei cola', 'registro-material'),
+    s('Atendi clientes', 'registro-entrada'),
+  ],
   other: [
     q('Como está meu mês?', 'mes'),
     q('Quanto posso guardar este mês?', 'guardar'),

@@ -8079,3 +8079,45 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Os ícones passaram a ser desenhados em traço, com as cores do tema, no lugar dos emojis.
 - Em tela larga, a barra de baixo acompanha a coluna do app.
 - Conferido no navegador em 375 px e 1369 px, sem erro no console. A tela não depende do perfil de negócio da branch do GPT, e a `More.tsx` não foi alterada lá, então o merge não conflita.
+
+## Negócio próprio — 1. Tipos, perfil e dados legados
+
+- Perfil selecionável no cadastro e em Configurações. Backups e armazenamento com o perfil ativo legado `business` abrem como `negocio` sem alterar os registros já gravados. A troca de perfil preserva os lançamentos e seus metadados.
+- Na base da feat, os dois regressivos SAL de hidratação e mesclagem falharam como esperado.
+
+## Negócio próprio — 2. Categorias
+
+- Fusão por ID em cadastro, troca de perfil e restauração. Categorias legadas, personalizadas e arquivadas são preservadas; objetos inválidos são descartados na fronteira. Atendimentos é o padrão de receita do perfil.
+- O regressivo de categoria padrão mantém Corridas no motorista e exige Atendimentos no negócio. A bateria de categorias falhou antes do ajuste.
+
+## Negócio próprio — 3. Home, lançamento rápido, meta e exportação
+
+- Entrou, Produto e Gasto do salão usam o formulário curto, `MoneyInput` e `validateAction`. O resumo realizado usa centavos e as quatro categorias do negócio. A meta usa o alvo mensal existente e progresso pelo lucro, separado da reserva e do saldo.
+- As exportações de Configurações e Análises usam a porta comum de download e a proteção CSV para texto. O resumo exportado do negócio repete o cálculo da Home. O JSON completo inclui lançamentos, perfil, categorias, meta e journal.
+- Seis regressões SAL ficaram vermelhas antes da etapa, incluindo restauração/mesclagem e valores com centavos nos arquivos.
+
+## Negócio próprio — 4. Assistente de lançamentos
+
+- As cláusulas do salão distinguem atendimento, venda, compra de material e despesa do salão. Quantidades de clientes não viram dinheiro. Uma pessoa que declarou pagamento pode aparecer como origem quando o nome veio na frase.
+- Vinte relatos e um turno misto ficaram vermelhos na base. Os casos verificam confirmação explícita, centavos, origem, data, fala negada e pergunta sem movimentação.
+
+## Negócio próprio — 5. Consultas no assistente
+
+- A DSL consulta o lucro, as entradas, os gastos do salão, os materiais e a proporção de materiais sobre as entradas. Os recortes usam as mesmas categorias e a mesma precisão em centavos da Home; entradas futuras e o histórico pessoal ficam fora da conta.
+- Oito perguntas e a consulta sem receita falharam na base. Sem uma entrada confirmada, a participação do produto fica indisponível.
+
+## Negócio próprio — 6. Agenda e clientes
+
+- Cadastro com nome e telefone opcional. A agenda mensal permite agendar manutenção de cílios (serviço inicial editável), escolher cliente, data, horário e observação, remarcar, concluir e cancelar. As operações da agenda preservam as movimentações financeiras.
+- O backup JSON inclui cadastros e atendimentos. A leitura valida as entidades, e a mesclagem conserva os IDs e registros existentes. A troca de perfil mantém a agenda. A agenda e os atalhos de categorias do salão só aparecem no perfil Negócio próprio; os lançamentos antigos continuam no histórico.
+- A bateria adversarial cobre cadastro, bloqueio de duplicatas, data impossível, ano bissexto, virada de mês, remarcação, restauração e garantia de que agendar ou concluir mantém o saldo.
+- Chrome local em 320 px. Cadastro de duas clientes, duplicata recusada, manutenção remarcada para 29/02, cancelada, reaberta e concluída. A Home manteve o lucro e a meta. Foram baixados e inspecionados o JSON e três CSVs, além de gerar PDF em Análises.
+- O mesmo JSON restaurou os lançamentos, as categorias, as duas clientes e o atendimento em um contexto limpo. Duas mesclagens conservaram os totais e os IDs. Também foram conferidos arquivo inválido, cancelamento da substituição, carregamento passivo de `business` e recuperação por JSON com falha de armazenamento simulada.
+- Em uma segunda sessão de Chrome, mesclar duas vezes um arquivo com 30 clientes e 60 horários novos conservou as linhas locais quando os IDs coincidiam. O calendário separou dezembro de janeiro, ordenou horários e manteve o vínculo ao editar o nome de uma cliente.
+
+## Negócio próprio — Cartões na barra inferior
+
+- A aba Cartões abre a lista existente no perfil Negócio próprio. Os outros perfis seguem com o acesso em Mais.
+- Cartões da mesma instituição podem receber nomes diferentes, como “Riachuelo da Ana” e “Riachuelo da vó”. Nova compra e Assinatura, quando abertas dentro de um cartão, selecionam aquele cartão.
+- As compras continuam vinculadas pelo ID do cartão. O backup completo preserva cartões, compras, parcelas e assinaturas.
+- Chrome a 320 px com dois cartões fictícios do Riachuelo. Compra em 1x, compra em 3x com centavos e assinatura ficaram nos cartões selecionados. As compras apareceram nas faturas corretas. O JSON restaurou os vínculos em outro contexto. O perfil motorista manteve o acesso por Mais.

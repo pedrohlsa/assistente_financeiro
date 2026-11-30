@@ -4,7 +4,7 @@ import type { AppState } from '../../src/models/types'
 import { orchestrate } from '../../src/assistant/orchestrator'
 import { segment } from '../../src/assistant/clauses'
 import { findDate } from '../../src/assistant/dates'
-import { fuelCostBasis, analyzeRide, balanceOutlook, balanceOutlookText, budgetUsage, cashObligationsUntil, dailyGoal as dailyGoalCalc, categoryBreakdown, currentBalance, kmCost, monthlyProjections, occurrencesBetween, pendingRecurrings, periodStats, possibleRecurringTransactions, recurringLinkAction, transactionOccurrence, upcomingBills } from '../../src/services/calc'
+import { fuelCostBasis, analyzeRide, balanceOutlook, balanceOutlookText, budgetUsage, cashObligationsUntil, dailyGoal as dailyGoalCalc, categoryBreakdown, currentBalance, kmCost, monthlySavingGoal, monthlyProjections, occurrencesBetween, pendingRecurrings, periodStats, possibleRecurringTransactions, recurringLinkAction, transactionOccurrence, upcomingBills } from '../../src/services/calc'
 import { buildInstallments, cardInvoice, cardOutstanding, cardsOverview, commitmentTimeline, futureInstallmentPaymentDate, futureInvoicePaymentDate, invoiceOpenAmount, planProgress, splitInstallmentAmounts } from '../../src/services/cards'
 import { applyBatchPure } from '../../src/assistant/execute'
 import { buildCapabilities } from '../../src/assistant/capabilities'
@@ -21,7 +21,7 @@ import { buildState } from './harness'
 import { PALAVRAS_REAIS_PROTEGIDAS, repairStructuralTypos } from '../../src/assistant/semantic/normalize'
 import { guessCategory } from '../../src/data/categories'
 import { normalizeName } from '../../src/utils/text'
-import { shouldAsk99Fee } from '../../src/services/profile'
+import { defaultIncomeCategory, shouldAsk99Fee } from '../../src/services/profile'
 
 const TODAY = '2026-09-15'
 
@@ -15492,6 +15492,251 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       out.push(result('BN-gasolina-e-manutencao', { reply: r.response.reply }, `${fmtBRL(gasto('combustivel', '2026-10-01', '2026-10-31'))} e a manutenção do mês passado`,
         r.response.reply.includes(fmtBRL(gasto('combustivel', '2026-10-01', '2026-10-31'))) && /Manutenção/.test(r.response.reply) && /mês passado/.test(r.response.reply)))
     }
+  }
+
+  // SAL — compatibilidade do perfil do salão.
+  {
+    const historic = [
+      { id: 'sal-old', type: 'expense' as const, amount: 101.25, category: 'casa', date: '2026-09-15', profileAtCreation: 'business' as const },
+      { id: 'sal-older', type: 'income' as const, amount: 250, category: 'outros-in', date: '2026-09-15' },
+    ]
+    const backup = { settings: { profile: 'business' }, transactions: historic }
+    const restored = hydrateForTest(backup)
+    out.push(result('SAL-backup-business', restored.settings.profile, 'negocio',
+      String(restored.settings.profile) === 'negocio' && backup.settings.profile === 'business' &&
+      JSON.stringify(restored.transactions) === JSON.stringify(historic)))
+    const switched = reducer(restored, { type: 'settings', patch: { profile: 'driver' } })
+    const merged = reducer(switched, { type: 'mergeState', state: backup as unknown as AppState })
+    out.push(result('SAL-troca-de-perfil', { profile: merged.settings.profile, transactions: merged.transactions },
+      'Perfil ativo negócio, histórico intacto, sem duplicar', String(merged.settings.profile) === 'negocio' &&
+      switched.settings.profile === 'driver' && JSON.stringify(merged.transactions) === JSON.stringify(historic)))
+  }
+
+  // SAL — categorias próprias chegam pelo perfil, por ID.
+  {
+    const archived = { id: 'material-produtos', name: 'Material da Ana', type: 'expense', icon: '✦', archived: true }
+    const custom = { id: 'custom-ana', name: 'Curso', type: 'expense', icon: '📚', custom: true }
+    const categories = [null, archived, custom]
+    const wanted = ['atendimentos', 'venda-produtos', 'material-produtos', 'despesas-salao']
+    let restored: AppState | undefined
+    try { restored = hydrateForTest({ settings: { profile: 'negocio' }, categories }) } catch { /* fronteira anterior ao ajuste */ }
+    out.push(result('SAL-categorias-legadas', restored?.categories, 'Categorias novas por ID, com arquivadas e personalizadas intactas',
+      !!restored && wanted.every(id => restored.categories.filter(c => c.id === id).length === 1) &&
+      restored.categories.includes(archived as AppState['categories'][number]) &&
+      restored.categories.includes(custom as AppState['categories'][number])))
+    const driver = buildState({ profile: 'driver' })
+    const business = reducer(driver, { type: 'settings', patch: { profile: 'negocio' } })
+    const back = reducer(business, { type: 'settings', patch: { profile: 'driver' } })
+    const defaults = [defaultIncomeCategory(driver.settings), defaultIncomeCategory(business.settings), defaultIncomeCategory(back.settings)]
+    out.push(result('SAL-categorias-e-motorista', { defaults, business: business.categories },
+      'Corridas no motorista, Atendimentos no negócio, categorias de motorista intactas',
+      defaults.join(',') === 'corridas,atendimentos,corridas' &&
+      wanted.every(id => business.categories.some(c => c.id === id)) &&
+      driver.categories.every(c => back.categories.includes(c))))
+  }
+
+  // SAL — lançamento rápido, resultado realizado e arquivos.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'negocio', monthlyProfitTarget: 1500 })
+    const quickPath = '../../src/services/businessQuickEntry'
+    const calcPath = '../../src/services/calc'
+    const filesPath = '../../src/services/financialExports'
+    const quick = await import(quickPath).catch(() => undefined)
+    const calc = await import(calcPath)
+    const files = await import(filesPath).catch(() => undefined)
+    const complete = [
+      quick?.prepareBusinessQuickEntry(state, 'income', '1.250,75', today, '', today),
+      quick?.prepareBusinessQuickEntry(state, 'materials', '38,90', today, '=2+2, "cola"', today),
+      quick?.prepareBusinessQuickEntry(state, 'expenses', '210,05', today, 'Luz do salão', today),
+    ]
+    const valid = complete.every(x => x?.ok)
+    out.push(result('SAL-lancamento-rapido', complete, 'Três movimentos em centavos exatos e data preservada',
+      valid && complete[0].action.amount === 1250.75 && complete[0].action.category === 'atendimentos' &&
+      !complete[0].action.description && complete[1].action.amount === 38.9 && complete[1].action.category === 'material-produtos' &&
+      complete[2].action.amount === 210.05 && complete[2].action.category === 'despesas-salao' && complete.every(x => x.action.date === today)))
+    const invalid = ['', 'NaN', 'Infinity', '-12,50', 'zero'].every(value => quick?.prepareBusinessQuickEntry(state, 'income', value, today, '', today)?.ok === false)
+    out.push(result('SAL-rapido-invalido', invalid, 'Rejeitar valores, data futura e uso fora do perfil',
+      invalid && quick?.prepareBusinessQuickEntry(state, 'income', '12', addDays(today, 1), '', today)?.ok === false
+      && quick?.prepareBusinessQuickEntry(buildState({ profile: 'driver' }), 'income', '12', today, '', today)?.ok === false))
+    const ledger = valid ? applyBatchPure(state, complete.map((v, i) => ({ id: 'sal-' + i, action: v.action })),
+      { batchId: 'sal-round-trip', stamp: today + 'T10:00:01' }).state : state
+    ledger.transactions.push(
+      { id: 'sal-pessoal', type: 'income', amount: 9000, date: today, category: 'salario', profileAtCreation: 'clt' },
+      { id: 'sal-futuro', type: 'income', amount: 10000, date: addDays(today, 1), category: 'atendimentos' },
+      { id: 'sal-financiado', type: 'financed-cash-inflow', amount: 100, date: today, category: 'atendimentos' },
+      { id: 'sal-reserva', type: 'saving', amount: 4999, date: today, category: 'reserva' },
+    )
+    const summary = calc.businessPeriodStats?.(ledger, today.slice(0, 8) + '01', today, today)
+    out.push(result('SAL-resumo-confirmado', summary, '1250,75 − 38,90 − 210,05 = 1001,80',
+      summary?.income === 1250.75 && summary?.materials === 38.9 && summary?.expenses === 210.05 && summary?.profit === 1001.8))
+    const monthlyGoal = monthlySavingGoal(ledger, today)
+    out.push(result('SAL-meta-lucro', monthlyGoal, 'Meta de 1500 com 1001,80 realizados e 498,20 faltantes',
+      monthlyGoal.profitGoal?.target === 1500 && monthlyGoal.profitGoal.realized === 1001.8 &&
+      monthlyGoal.profitGoal.missing === 498.2 && !monthlyGoal.profitGoal.reached))
+
+    const csv = files?.transactionsCsv(ledger)
+    const analytics = files?.analyticsCsv(ledger, today, today)
+    const monthly = files?.monthlySummaryCsv(ledger, today)
+    out.push(result('SAL-export-CSV', { csv, analytics, monthly }, 'CSV com centavos, aspas, data e texto protegido em cada exportação',
+      !!csv?.includes('"38.90"') && csv.includes('"\'=2+2, ""cola"""') &&
+      !!analytics?.includes('"38,90"') && analytics.includes('"\'=2+2, ""cola"""') &&
+      !!monthly?.includes('"Lucro do salão no mês","1001.80"') && !/NaN|Infinity|Viagens/.test(monthly)))
+    const backup = files?.backupJson(ledger)
+    const restored = backup && reducer(state, { type: 'hydrate', state: JSON.parse(backup) })
+    const merged = backup && reducer(ledger, { type: 'mergeState', state: JSON.parse(backup) })
+    out.push(result('SAL-ida-e-volta-JSON', { restored: restored?.transactions, merged: merged?.transactions.length },
+      'JSON restaura movimentos, categorias, meta e lote; mesclar de novo não duplica',
+      !!restored && restored.settings.profile === 'negocio' && restored.settings.monthlyProfitTarget === 1500 &&
+      JSON.stringify(restored.transactions) === JSON.stringify(ledger.transactions) &&
+      JSON.stringify(restored.categories) === JSON.stringify(ledger.categories) &&
+      restored.assistantJournal?.some(x => x.batchId === 'sal-round-trip') && merged?.transactions.length === ledger.transactions.length))
+  }
+
+  // SAL — leitura do chat e confirmação com a categoria certa.
+  {
+    const today = '2026-09-15'
+    const cases: [string, 'income' | 'expense', string, number, string?, string?][] = [
+      ['fiz uma extensão de cílios 180', 'income', 'atendimentos', 180],
+      ['atendi 3 clientes, 450', 'income', 'atendimentos', 450],
+      ['manutenção de cílios 90', 'income', 'atendimentos', 90],
+      ['vendi um sérum 60', 'income', 'venda-produtos', 60],
+      ['comprei cola 45', 'expense', 'material-produtos', 45],
+      ['paguei 120 de fios', 'expense', 'material-produtos', 120],
+      ['comprei descartáveis 38,90', 'expense', 'material-produtos', 38.90],
+      ['paguei o aluguel do salão 900', 'expense', 'despesas-salao', 900],
+      ['luz do salão 210', 'expense', 'despesas-salao', 210],
+      ['taxa da maquininha 12,50', 'expense', 'despesas-salao', 12.50],
+      ['ontem atendi 5 clientes, R$ 1.250,75', 'income', 'atendimentos', 1250.75, undefined, '2026-09-14'],
+      ['vendi um kit pós-atendimento por 89,95', 'income', 'venda-produtos', 89.95],
+      ['comprei pinça por 42,70', 'expense', 'material-produtos', 42.70],
+      ['comprei removedor por 22,35', 'expense', 'material-produtos', 22.35],
+      ['paguei a internet do estúdio 115,50', 'expense', 'despesas-salao', 115.50],
+      ['a água do salão ficou 70,25', 'expense', 'despesas-salao', 70.25],
+      ['paguei 320,40 de manutenção do equipamento do estúdio', 'expense', 'despesas-salao', 320.40],
+      ['paguei 150,80 pela limpeza do salão', 'expense', 'despesas-salao', 150.80],
+      ['gastei 78,55 com divulgação da loja', 'expense', 'despesas-salao', 78.55],
+      ['a Ana pagou 180,50 pela manutenção de cílios', 'income', 'atendimentos', 180.50, 'Ana'],
+    ]
+    for (const [i, [message, kind, category, amount, origin, date]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio', adaptiveAssistant: false })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const candidate = response.actions[0]
+      const action = candidate?.action as AppState['transactions'][number] & { kind?: string }
+      const proposed = response.mode === 'propose_actions' && response.actions.length === 1 &&
+        action?.kind === kind && action.amount === amount && action.category === category &&
+        action.origin === origin && (!date || action.date === date) && state.transactions.length === 0
+      const applied = proposed && applyBatchPure(state, [{ id: candidate.id, action: candidate.action }], { stamp: today + 'T10:00:01' })
+      out.push(result('SAL-fala-' + i, { message, response, saved: applied && applied.state.transactions[0] },
+        { kind, category, amount, origin, date, confirmation: true },
+        !!applied && applied.applied && applied.state.transactions.length === 1 &&
+        applied.state.transactions[0].amount === amount && applied.state.transactions[0].origin === origin &&
+        applied.state.transactions[0].profileAtCreation === 'negocio'))
+    }
+
+    const state = buildState({ profile: 'negocio' })
+    const mixed = await orchestrate({ state, message: 'Atendi 3 clientes, 450 e comprei cola 38,90', today, remoteEnabled: false })
+    const cancelled = await orchestrate({ state, message: 'Ainda não paguei o aluguel do salão 900', today, remoteEnabled: false })
+    const hypothetical = await orchestrate({ state, message: 'Posso comprar cola por 45?', today, remoteEnabled: false })
+    const ordinary = await orchestrate({ state, message: 'A Ana pagou 180', today, remoteEnabled: false })
+    const fuel = await orchestrate({ state, message: 'Rodei 120 km', today, remoteEnabled: false })
+    const mixedKinds = mixed.response.actions.map(({ action }) => action.kind === 'income' || action.kind === 'expense' ? action.category : action.kind)
+    out.push(result('SAL-multiplos-e-fronteiras', { mixedKinds, cancelled: cancelled.response, hypothetical: hypothetical.response, ordinary: ordinary.response, fuel: fuel.response },
+      'Duas categorias do salão na mesma frase; nenhum registro em negação, pergunta ou frase de jornada; nome explícito como origem',
+      mixedKinds.join(',') === 'atendimentos,material-produtos' &&
+      [cancelled, hypothetical, fuel].every(r => !r.response.actions.length) &&
+      (ordinary.response.actions as AssistantCandidateAction[]).some(a => a.action.kind === 'income' && a.action.origin === 'Ana' && a.action.category === 'atendimentos') &&
+      state.transactions.length === 0))
+  }
+
+  // SAL — consultas do salão seguem o mesmo recorte da Home.
+  {
+    const today = '2026-09-15'
+    const entries = [
+      ['income', 'atendimentos', 1000, today],
+      ['income', 'venda-produtos', 250, today],
+      ['expense', 'material-produtos', 225, today],
+      ['expense', 'despesas-salao', 310.50, today],
+      ['income', 'salario', 8000, today],
+      ['expense', 'casa', 400, today],
+      ['income', 'atendimentos', 9000, '2026-09-16'],
+      ['income', 'atendimentos', 400, '2026-08-31'],
+    ] as const
+    const state = buildState({ profile: 'negocio', transactions: entries.map(([type, category, amount, date]) =>
+      ({ type, category, amount, date })) })
+    const questions = [
+      ['quanto lucrei no salão esse mês?', fmtBRL(714.5)],
+      ['quanto gastei de produto?', fmtBRL(225)],
+      ['quanto o produto representa do que entrou?', '18'],
+      ['quanto saiu em gastos do salão?', fmtBRL(310.5)],
+      ['quanto entrou no salão esse mês?', fmtBRL(1250)],
+      ['quanto lucrei no salão mês passado?', fmtBRL(400)],
+      ['quanto entrou de atendimentos?', fmtBRL(1000)],
+      ['quanto ganhei com venda de produtos?', fmtBRL(250)],
+    ] as const
+    for (const [i, [message, expected]] of questions.entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('SAL-consulta-' + i, { message, reply: r.response.reply, plan: r.focus?.lastQueryPlan }, expected,
+        r.response.mode === 'answer' && r.response.actions.length === 0 && r.response.reply.includes(expected) &&
+        !!r.focus?.lastQueryPlan && 'businessScope' in r.focus.lastQueryPlan))
+    }
+    const noIncome = buildState({ profile: 'negocio', transactions: [{ type: 'expense', category: 'material-produtos', amount: 19, date: today }] })
+    const r = await orchestrate({ state: noIncome, message: 'quanto o produto representa do que entrou?', today, remoteEnabled: false })
+    out.push(result('SAL-percentual-sem-entrada', r.response.reply, 'Participação indisponível sem receita confirmada',
+      r.response.mode === 'answer' && !r.response.actions.length && /sem entradas|sem receita/i.test(r.response.reply) && !/0[,\d]*%/.test(r.response.reply)))
+  }
+
+  // SAL — cadastro, manutenção de cílios, calendário e restauração.
+  {
+    const state = buildState({ profile: 'negocio', balance: 350 })
+    const client = { id: 'ana', name: 'Ana de Sá', phone: '(21) 99999-0000' }
+    const appointment = { id: 'manutencao', clientId: client.id, service: 'Manutenção de cílios',
+      date: '2027-02-28', time: '14:30', notes: 'Confirmou por mensagem', status: 'scheduled' as const }
+    const registered = reducer(state, { type: 'saveBusinessClient', client })
+    const booked = reducer(registered, { type: 'saveBusinessAppointment', appointment })
+    const invalid = reducer(booked, { type: 'saveBusinessAppointment',
+      appointment: { ...appointment, id: 'invalid', date: '2027-02-29', time: '25:00' } })
+    const orphan = reducer(booked, { type: 'saveBusinessAppointment',
+      appointment: { ...appointment, id: 'orphan', clientId: 'unknown' } })
+    const duplicate = reducer(booked, { type: 'saveBusinessAppointment', appointment: { ...appointment, id: 'dup' } })
+    const duplicateClient = reducer(booked, { type: 'saveBusinessClient', client: { ...client, id: 'dup', name: 'ana de sa', phone: '21 999990000' } })
+    out.push(result('SAL-agenda-cadastro', { clients: booked.businessClients, appointments: booked.businessAppointments },
+      'Cliente com telefone opcional; manutenção vinculada, sem movimentação', booked.businessClients?.[0]?.name === client.name &&
+      booked.businessAppointments?.[0]?.clientId === client.id && booked.businessAppointments[0].time === '14:30' &&
+      booked.transactions.length === 0 && booked.settings.balance === 350))
+    out.push(result('SAL-agenda-fronteira', { valid: booked.businessAppointments?.length, invalid: invalid.businessAppointments?.length },
+      'Somente a manutenção válida e um cadastro', booked.businessAppointments?.length === 1 &&
+      invalid === booked && orphan === booked && duplicate === booked && duplicateClient === booked))
+    const moved = reducer(booked, { type: 'saveBusinessAppointment', appointment: { ...appointment, date: '2028-02-29' } })
+    const completed = reducer(moved, { type: 'saveBusinessAppointment',
+      appointment: { ...appointment, date: '2028-02-29', status: 'completed' } })
+    const done = completed.businessAppointments?.[0]
+    out.push(result('SAL-agenda-remarcacao', { done, transactions: completed.transactions }, 'Dia bissexto válido, remarcação preserva ID e concluir não cria receita',
+      completed.businessAppointments?.length === 1 && done?.id === appointment.id && done.date === '2028-02-29' &&
+      done.status === 'completed' && completed.transactions.length === 0))
+    const restored = reducer(state, { type: 'hydrate', state: JSON.parse(JSON.stringify(completed)) })
+    const merged = reducer(booked, { type: 'mergeState', state: restored })
+    const reused = reducer(reducer(restored, { type: 'settings', patch: { profile: 'driver' } }), { type: 'settings', patch: { profile: 'negocio' } })
+    out.push(result('SAL-agenda-backup', { clients: restored.businessClients, appointments: restored.businessAppointments },
+      'Restauração preserva cliente, vínculo, notas e status; mesclar por ID; troca de perfil preserva a agenda',
+      restored.businessClients?.length === 1 && restored.businessClients[0].phone === client.phone &&
+      restored.businessAppointments?.[0]?.notes === appointment.notes && restored.businessAppointments[0].status === 'completed' &&
+      merged.businessClients?.length === 1 && merged.businessAppointments?.length === 1 &&
+      merged.businessAppointments[0].date === '2027-02-28' &&
+      reused.businessAppointments?.[0]?.date === '2028-02-29'))
+  }
+
+  // SAL — calendário local, incluindo a virada do ano e fevereiro bissexto.
+  {
+    const path = '../../src/services/businessCalendar'
+    const calendar = await import(path).catch(() => undefined)
+    const leap = calendar?.calendarMonth('2028-02-29')
+    const normal = calendar?.calendarMonth('2027-02-28')
+    const jan = calendar?.adjacentCalendarMonth('2027-12-31', 1)
+    out.push(result('SAL-agenda-dias-e-viradas', { leap: leap?.length, normal: normal?.length, jan },
+      '29 dias em 2028, 28 em 2027, terça-feira para 29/02 e janeiro após dezembro',
+      leap?.filter(d => d.inMonth).length === 29 && normal?.filter(d => d.inMonth).length === 28 &&
+      leap.findIndex(d => d.date === '2028-02-29') % 7 === 2 && jan === '2028-01-01'))
   }
 
   return out

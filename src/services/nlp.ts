@@ -7,6 +7,7 @@ import { fmtBRL, fmtHours, fmtNum, fromISO, parseMoney, todayISO } from '../util
 import { normalizeName, sentenceCase } from '../utils/text'
 import { normalizeNumberWords } from '../assistant/numbers'
 import { workDuration } from '../assistant/semantic/clock'
+import { BUSINESS_CATEGORIES } from './profile'
 
 // Captura valores com QUALQUER combinação de separadores ("100.000,00",
 // "10,000,00", "1.234,56", "5000"). A interpretação é sempre delegada ao
@@ -26,6 +27,58 @@ const ZERO_BALANCE = new RegExp(String.raw`^${BALANCE_LEAD}(?:(?:meu|o)\s+)?sald
 const NEGATIVE_BALANCE = new RegExp(String.raw`^${BALANCE_LEAD}(?:(?:minha\s+conta|meu\s+saldo)\s+(?:(?:est[áa]|t[áa]|ficou|[ée])\s+)?negativ[oa]\s+em\s+${BALANCE_VALUE}|(?:estou|t[oô])\s+${BALANCE_VALUE}\s+negativ[oa]\s+(?:na\s+conta|no\s+banco))(?:\s+${MOEDA})?[.!]*$`, 'i')
 const ALTERNATE_BALANCE = new RegExp(String.raw`^\s+ou\s+${BALANCE_VALUE}(?:\s+${MOEDA})?\s*[.!]*$`, 'i')
 const PAYMENT_BALANCE_CONTEXT = new RegExp(String.raw`^(?<paid>(?:(?:eu|hoje|hj|ontem|anteontem|j[áa])\s+)*(?:paguei|gastei|comprei|abasteci|quite[ií])\s+[^;!?\n]*?\d[^;!?\n]*?)\s+(?:usando\s+|com\s+|d[eo]\s+)(?:(?:o|meu|o\s+meu)\s+)?saldo\s*(?:(?:de|que\s+era)\s+)?${BALANCE_VALUE}(?![\d.,]\d)(?:\s+${MOEDA})?(?=\s*(?:[,.;!?]|$|e\s+(?:meu\s+saldo|(?:gastei|paguei|abasteci|recebi|ganhei|fiquei|quanto|qual)\b)))`, 'i')
+
+const BUSINESS_SERVICE = /^(?:fiz\s+(?:um(?:a)?\s+)?)?(?:extensao|alongamento|aplicacao|manutencao|remocao)\s+d[eo]\s+cilios\b/
+const BUSINESS_MATERIAL = /\b(?:colas?|fios?|pincas?|removedor(?:es)?|descartave(?:l|is)|microbrush(?:es)?|adesivos?|pads?)\b/
+const BUSINESS_OVERHEAD = /\b(?:aluguel|luz|energia|agua|internet|manutencao|equipamentos?|limpeza|divulgacao)\b/
+const BUSINESS_SPACE = /\b(?:salao|estudio|loja|espaco comercial)\b/
+const MACHINE_FEE = /\b(?:taxa|aluguel|mensalidade)\s+d[ae]\s+maquininha\b/
+const BUSINESS_BUY = /^(?:paguei|comprei|gastei|quitei)\b/
+const BUSINESS_UNCERTAIN = /\b(?:nao|nunca|nem|se|vou|vai|iria|custa|custaria|orcamento|cotacao|prometeu|marcou|agendou|parcel[ae]\w*|fatura|credito|cartao|cada)\b/
+const BUSINESS_AMOUNT = new RegExp(String.raw`(?<![\p{L}\d.,-])(?:R\$\s*)?${NUM}(?:\s+${MOEDA}\b)?(?![\d.,]\d)`, 'giu')
+const BUSINESS_PAYER = /^\s*(?:(?:hoje|ontem|anteontem|ja)\s+)*(?:(?:a|o)\s+)?(?:(?:cliente)\s+)?([\p{L}\p{M}][\p{L}\p{M}'’ -]*?)\s+(?:me\s+)?pagou\s+(.+)$/iu
+
+export function parseBusinessEntry(input: string, readPayer: (name: string) => string | undefined): ParsedAction | undefined {
+  const text = input.trim().replace(/^(?:e|eu)\s+/i, '')
+  const normalized = normalizeName(text)
+  if (text.includes('?') || BUSINESS_UNCERTAIN.test(normalized)) return undefined
+  const payer = text.match(BUSINESS_PAYER)
+  const amountText = payer?.[2] ?? text
+  const values = [...amountText.matchAll(BUSINESS_AMOUNT)].filter(m => {
+    const after = normalizeName(amountText.slice((m.index ?? 0) + m[0].length))
+    // "Atendi 3 clientes, 450": o primeiro número é a quantidade atendida.
+    return !/^clientes?\b/.test(after)
+  })
+  if (values.length !== 1) return undefined
+  const [match] = values
+  const amount = parseMoney(match[1])
+  if (!(amount > 0)) return undefined
+  const before = amountText.slice(0, match.index).trim()
+  const after = amountText.slice((match.index ?? 0) + match[0].length).trim()
+  const origin = payer && readPayer(payer[1])
+  if (origin && !before && (!after || /^(?:pela|pelo|por)\s+(?:(?:uma?|a|o)\s+)?(?:manuten|extens|alonga|atendimento)/.test(normalizeName(after))
+    || /^(?:hoje|ontem|anteontem)\b/i.test(after))) {
+    return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount, origin }
+  }
+  const subject = `${before} ${after}`.trim().replace(/[,.!]+$/, '')
+    .replace(/^(?:paguei|comprei|gastei|quitei|vendi|fiz|atendi)\s*/i, '')
+    .replace(/^(?:de|com|pela|pelo|por)\s+/i, '')
+    .replace(/\s+(?:de|com|pela|pelo|por|ficou(?: em)?)$/i, '')
+  const description = cleanDescription(subject)
+  if (/^vendi\b/.test(normalized)) return { kind: 'income', category: BUSINESS_CATEGORIES.sale, amount, description }
+  if (/^atendi\b/.test(normalized) || BUSINESS_SERVICE.test(normalized)) {
+    return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount,
+      description: /^atendi\b/.test(normalized) ? 'Atendimento' : description }
+  }
+  if (BUSINESS_BUY.test(normalized) && BUSINESS_MATERIAL.test(normalized)) {
+    return { kind: 'expense', category: BUSINESS_CATEGORIES.materials, amount, description }
+  }
+  const bareSubject = !after || /^[.!]+$/.test(after)
+  if ((BUSINESS_BUY.test(normalized) || bareSubject) &&
+    (MACHINE_FEE.test(normalized) || (BUSINESS_OVERHEAD.test(normalized) && BUSINESS_SPACE.test(normalized)))) {
+    return { kind: 'expense', category: BUSINESS_CATEGORIES.expenses, amount, description }
+  }
+}
 
 export function withoutPaymentBalanceContext(text: string): string {
   if (!/\bsaldo\b/i.test(text)) return text

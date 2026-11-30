@@ -17,3 +17,11 @@
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “paguei o seguro que vence dia 15, 230” | Registra o pagamento com a data de 15/11 e a descrição “Seguro que vence”. | O “dia 15” é o vencimento, não o dia do pagamento; a data é lida antes do parser. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
+
+
+## Negócio próprio
+
+- Troca de perfil e backup legado. O reconhecimento de `business` ocorre em memória ao abrir os dados. Uma gravação solicitada pelo uso do app pode salvar o perfil ativo como `negocio`; os valores armazenados em `profileAtCreation` permanecem como vieram.
+- Recorte do salão. O resumo usa as quatro categorias novas e seus tipos originais. Históricos pessoais, categorias antigas e parcelas sem classificação de salão seguem em movimentações, relatórios e backup. Os gastos do salão usam uma categoria única, com o detalhe na descrição.
+- Lançamento rápido de entrada. “Entrou” usa Atendimentos por padrão. Vendas podem ser lançadas pelo chat ou pelo formulário completo com a categoria Venda de produtos.
+- Agenda. Horário e telefone são opcionais, e a manutenção pode ser remarcada, concluída ou cancelada. Sem duração declarada, horários iguais de clientes diferentes são permitidos. Nenhuma operação da agenda gera receita. O JSON completo é a forma de restaurar clientes, vínculos e horários.

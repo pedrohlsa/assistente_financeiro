@@ -5,7 +5,7 @@
 // É o mesmo código que a tela usa — não uma reimplementação para o teste.
 
 import type { AppState, AssistantJournalEntry, ParsedAction, ProfileId } from '../../src/models/types'
-import { DEFAULT_CATEGORIES } from '../../src/data/categories'
+import { mergeDefaultCategories } from '../../src/data/categories'
 import { orchestrate } from '../../src/assistant/orchestrator'
 import type { AssistantCandidateAction, AssistantResponse } from '../../src/assistant/contracts'
 import type { AssistantDraft } from '../../src/assistant/drafts'
@@ -41,18 +41,20 @@ export interface CaseState {
 }
 
 export function buildState(cs: CaseState = {}): AppState {
+  const settings: AppState['settings'] = {
+    name: 'Teste', currency: 'BRL', theme: 'light',
+    profile: cs.profile || 'other', priority: '', onboarded: true, demo: false,
+    monthlyProfitTarget: cs.monthlyProfitTarget ?? 0, safetyMarginPct: 10,
+    workDays: [1, 2, 3, 4, 5, 6], homeCards: ['km'],
+    fuelPricePerLiter: 0, kmPerLiter: 0, minPerKm: 0, comfortPerKm: 0,
+    fixedMonthlyCosts: 0, notifications: true,
+    balance: cs.balance ?? 0, ask99Fee: true, platform99Fee: 1,
+    remoteAi: cs.remoteAi ?? false,
+    adaptiveAssistant: cs.adaptiveAssistant,
+  }
+  const categories = mergeDefaultCategories([], settings)
   return {
-    settings: {
-      name: 'Teste', currency: 'BRL', theme: 'light',
-      profile: cs.profile || 'other', priority: '', onboarded: true, demo: false,
-      monthlyProfitTarget: cs.monthlyProfitTarget ?? 0, safetyMarginPct: 10,
-      workDays: [1, 2, 3, 4, 5, 6], homeCards: ['km'],
-      fuelPricePerLiter: 0, kmPerLiter: 0, minPerKm: 0, comfortPerKm: 0,
-      fixedMonthlyCosts: 0, notifications: true,
-      balance: cs.balance ?? 0, ask99Fee: true, platform99Fee: 1,
-      remoteAi: cs.remoteAi ?? false,
-      adaptiveAssistant: cs.adaptiveAssistant,
-    },
+    settings,
     transactions: (cs.transactions || []).map((t: any, i) => ({
       // Id explícito é preservado: o journal do "desfaz o último" aponta para
       // ele, e sobrescrever aqui fazia a reversão não achar o lançamento.
@@ -63,8 +65,8 @@ export function buildState(cs: CaseState = {}): AppState {
       description: t.description, date: t.date || TODAY, time: t.time || '10:00',
     })) as any,
     categories: cs.archivedCategories?.length
-      ? DEFAULT_CATEGORIES.map(c => (cs.archivedCategories!.includes(c.id) ? { ...c, archived: true } : c))
-      : DEFAULT_CATEGORIES,
+      ? categories.map(c => (cs.archivedCategories!.includes(c.id) ? { ...c, archived: true } : c))
+      : categories,
     workSessions: (cs.workSessions || []).map((w, i) => ({
       id: w.id || `ws${i}`, date: w.date, km: w.km ?? 0, hours: w.hours ?? 0, trips: w.trips ?? 0,
     })) as any,

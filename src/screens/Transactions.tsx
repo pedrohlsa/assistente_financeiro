@@ -1,10 +1,10 @@
 // Histórico com timeline, filtros e busca global (seções 13 e 30)
 import React, { useMemo, useState } from 'react'
 import { useStore } from '../store/store'
-import { isDriver } from '../services/profile'
+import { isDriver, PROFILE_LABEL } from '../services/profile'
 import { transactionOccurrence } from '../services/calc'
 import { financingForTransaction } from '../services/cards'
-import { catById } from '../data/categories'
+import { catById, isEntryCategoryVisible } from '../data/categories'
 import { addDays, fmtBRL, fmtDateLong, fromISO, isCalendarDate, todayISO } from '../utils/format'
 import { sentenceCase } from '../utils/text'
 import { ConfirmDialog, EmptyState, Money, Sheet, useToast } from '../components/ui'
@@ -36,10 +36,6 @@ const SOURCE_LABEL: Record<string, string> = {
 const TYPE_LABEL: Record<string, string> = {
   income: 'Receita', expense: 'Despesa', saving: 'Guardado na reserva',
   'financed-cash-inflow': 'Entrada financiada (não é receita)',
-}
-
-const PROFILE_LABEL: Record<string, string> = {
-  driver: 'Motorista de aplicativo', autonomo: 'Autônomo', clt: 'CLT', business: 'Outro', other: 'Outro',
 }
 
 export default function Transactions() {
@@ -97,10 +93,11 @@ export default function Transactions() {
   // se houver movimentação dela no período — dado nunca fica escondido.
   const { primaryCats, extraCats } = useMemo(() => {
     const used = new Set(inPeriod.map(t => t.category))
-    const primary = state.categories.filter(c =>
+    const visible = state.categories.filter(c => used.has(c.id) || isEntryCategoryVisible(c, state.settings))
+    const primary = visible.filter(c =>
       driverMode || !DRIVER_CATEGORIES.includes(c.id) || used.has(c.id) || category === c.id)
-    return { primaryCats: primary, extraCats: state.categories.filter(c => !primary.includes(c)) }
-  }, [state.categories, inPeriod, driverMode, category])
+    return { primaryCats: primary, extraCats: visible.filter(c => !primary.includes(c)) }
+  }, [state.categories, state.settings, inPeriod, driverMode, category])
 
   const groups = useMemo(() => {
     const map = new Map<string, typeof filtered>()

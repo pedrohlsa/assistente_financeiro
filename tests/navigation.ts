@@ -30,6 +30,14 @@ export function runNavigationTests(): number {
     assert.equal(activeTab('/metas'), '/metas')
   })
 
+  check('Cartões tem aba própria apenas em Negócio próprio', () => {
+    assert.equal(activeTab('/cartoes', true), '/cartoes')
+    assert.equal(activeTab('/CARTOES/', true), '/cartoes')
+    assert.equal(activeTab('/cartoes'), '/mais')
+    assert.equal(activeTab('/cartoes/fatura', true), '/')
+    assert.equal(activeTab('/agenda', true), '/')
+  })
+
   // --- 3. Rota desconhecida cai na aba que a rota coringa RENDERIZA -------
   // `<Route path="*" element={<Home />} />`: a tela é a Início, então a aba
   // marcada tem que ser Início. Antes não havia indicador nenhum.

@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { StoreProvider, useStore } from './store/store'
-import { isDriver } from './services/profile'
+import { isBusiness, isDriver } from './services/profile'
 import { syncNotifications } from './services/notifications'
 import { ToastProvider } from './components/ui'
 import { BottomNav, Fab } from './components/nav'
@@ -17,6 +17,7 @@ import Planning from './screens/Planning'
 import Cards from './screens/Cards'
 import SettingsScreen from './screens/Settings'
 import Onboarding from './screens/Onboarding'
+import BusinessAgenda from './screens/BusinessAgenda'
 
 /**
  * Aviso de que o aparelho parou de guardar.
@@ -61,6 +62,7 @@ function Shell() {
           <Route path="/" element={<Home />} />
           <Route path="/movimentacoes" element={<Transactions />} />
           <Route path="/assistente" element={<Chat />} />
+          <Route path="/agenda" element={isBusiness(state.settings) ? <BusinessAgenda /> : <Navigate to="/" replace />} />
           <Route path="/metas" element={<Goals />} />
           <Route path="/mais" element={<More />} />
           <Route path="/analises" element={<Analytics />} />

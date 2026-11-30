@@ -3,7 +3,7 @@ import { AppState, Insight, IntervalUnit, ParsedAction, RecurrenceOccurrence, Re
 import { addDays, dateForDayOfMonth, daysInMonth, dueLabel, fmtBRL, fmtNum, fromISO, isCalendarDate, MESES_PT_BR, monthKey, monthShortLabel, stampOf, todayISO, toISO } from '../utils/format'
 import { normalizeName, sentenceCase, weekdayName } from '../utils/text'
 import { installmentsThisMonth, monthlyCommitments, installmentsInMonth, chargesInMonth, cardInvoice, directInstallmentPaidAmount, installmentRemaining, invoiceOpenAmount, hasAmbiguousLegacyCardBalance, validPaymentDate } from './cards'
-import { RIDE_INCOME_CATEGORIES } from './profile'
+import { businessMovementBucket, isBusiness, RIDE_INCOME_CATEGORIES } from './profile'
 
 export interface PeriodStats {
   income: number
@@ -59,6 +59,30 @@ export function periodStats(s: AppState, from: string, to: string, today = today
     perTrip: tripsWithIncome > 0 ? incomeWithTrips / tripsWithIncome : 0,
     profitPerHour: hours > 0 ? profit / hours : 0,
   }
+}
+
+export function businessPeriodStats(s: AppState, from: string, to: string, today = todayISO()) {
+  const until = to < today ? to : today
+  let incomeCents = 0, materialsCents = 0, expensesCents = 0
+  for (const tx of s.transactions) {
+    if (!inRange(tx.date, from, until) || !Number.isFinite(tx.amount) || tx.amount <= 0) continue
+    const cents = Math.round(tx.amount * 100)
+    const bucket = businessMovementBucket(tx)
+    if (bucket === 'service' || bucket === 'sale') incomeCents += cents
+    if (bucket === 'materials') materialsCents += cents
+    if (bucket === 'expenses') expensesCents += cents
+  }
+  return {
+    income: incomeCents / 100,
+    materials: materialsCents / 100,
+    expenses: expensesCents / 100,
+    profit: (incomeCents - materialsCents - expensesCents) / 100,
+    materialPct: incomeCents > 0 ? materialsCents / incomeCents * 100 : undefined,
+  }
+}
+
+export function businessMonthStats(s: AppState, today = todayISO()) {
+  return businessPeriodStats(s, today.slice(0, 8) + '01', today, today)
 }
 
 /**
@@ -263,6 +287,7 @@ export interface MonthlySavingGoal {
   installmentsDue: number
   /** Quanto sobraria para guardar já descontando as parcelas do mês (projeção). */
   projectedAvailable: number
+  profitGoal?: { target: number; realized: number; missing: number; pct: number; reached: boolean }
 }
 
 /**
@@ -280,7 +305,16 @@ export function monthlySavingGoal(s: AppState, today = todayISO()): MonthlySavin
   const net = m.income - m.expense
   const saved = savedThisMonth(s, today)
   const installmentsDue = installmentsThisMonth(s)
+  const realized = isBusiness(s.settings) ? businessMonthStats(s, today).profit : undefined
+  const profitGoal = realized === undefined ? undefined : {
+    target,
+    realized,
+    missing: Math.max(Math.round((target - realized) * 100) / 100, 0),
+    pct: target > 0 ? Math.max(Math.round(realized / target * 100), 0) : 0,
+    reached: target > 0 && realized >= target,
+  }
   return {
+    ...(profitGoal && { profitGoal }),
     target, income: m.income, expense: m.expense, net,
     missing: Math.max(target - saved, 0),
     pct: target > 0 ? Math.max(Math.round((saved / target) * 100), 0) : 0,

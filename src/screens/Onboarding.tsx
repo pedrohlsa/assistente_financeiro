@@ -3,11 +3,13 @@ import React, { useState } from 'react'
 import { useStore } from '../store/store'
 import { parseMoney, todayISO, uid } from '../utils/format'
 import { MoneyInput } from '../components/ui'
+import { isDriver, PROFILE_LABEL } from '../services/profile'
 
 const PROFILES = [
   { id: 'driver', label: '🚗 Motorista de aplicativo', hint: 'Corridas, km, combustível e meta diária.' },
   { id: 'autonomo', label: '🧰 Autônomo / renda própria', hint: 'Aluguéis, serviços, vendas ou outras rendas próprias.' },
   { id: 'clt', label: '💼 CLT / salário fixo', hint: 'Salário, contas do mês e quanto dá para guardar.' },
+  { id: 'negocio', label: '✦ ' + PROFILE_LABEL.negocio, hint: 'Salão, estúdio, loja ou prestação de serviços.' },
   { id: 'other', label: '✨ Outro tipo de renda', hint: 'Controle financeiro pessoal, do seu jeito.' },
 ] as const
 
@@ -33,15 +35,15 @@ export default function Onboarding() {
 
   const finish = () => {
     if (goalState === 'partial') return
-    const isDriver = profile === 'driver'
+    const driverMode = isDriver({ profile })
     dispatch({
       type: 'settings',
       patch: {
         name: name.trim(), profile, priority, onboarded: true,
-        homeCards: isDriver ? ['km', 'trips', 'netkm', 'perhour'] : [],
+        homeCards: driverMode ? ['km', 'trips', 'netkm', 'perhour'] : [],
         workDays: profile === 'clt' ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6],
         // Motorista pensa por dia; os outros perfis, por mês (item 36).
-        goalCadence: isDriver ? 'daily' : 'monthly',
+        goalCadence: driverMode ? 'daily' : 'monthly',
       },
     })
     if (goalState === 'complete') {

@@ -430,9 +430,9 @@ export const CASES: AssistantCase[] = [
     expectNoActions: true },
   { id: 'prf-04', group: 'perfil', ...auto, messages: ['recebi 1800 de aluguel'],
     forbidReply: [/\b99\b/, /taxa/i] },
-  { id: 'prf-05', group: 'perfil', profile: 'business',
+  { id: 'prf-05', group: 'perfil', profile: 'negocio',
     messages: ['recebi 500'], expectActions: [{ kind: 'income', amount: 500 }] },
-  { id: 'prf-06', group: 'perfil', profile: 'business',
+  { id: 'prf-06', group: 'perfil', profile: 'negocio',
     messages: ['rodei 120 km'], expectNoActions: true },
 
   // ======================= 18. METAS =======================

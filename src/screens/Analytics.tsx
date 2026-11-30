@@ -8,13 +8,18 @@ import {
 } from '../services/calc'
 import { addDays, fmtBRL, fmtNum, todayISO, fromISO } from '../utils/format'
 import { catById } from '../data/categories'
-import { Money } from '../components/ui'
+import { analyticsCsv } from '../services/financialExports'
+import { saveTextFile } from '../services/exportFile'
+import { isBusiness } from '../services/profile'
+import { Money, useToast } from '../components/ui'
 
 type Tab = 'day' | 'week' | 'month' | 'year'
 
 export default function Analytics() {
   const { state } = useStore()
   const navigate = useNavigate()
+  const toast = useToast()
+  const businessMode = isBusiness(state.settings)
   const [tab, setTab] = useState<Tab>('week')
   const t = todayISO()
 
@@ -44,17 +49,9 @@ export default function Analytics() {
   const catTotal = cats.reduce((a, c) => a + c.total, 0)
   const compLabel = tab === 'day' ? 'ontem' : tab === 'week' ? 'semana passada' : tab === 'month' ? 'mês passado' : 'ano passado'
 
-  const exportCSV = () => {
-    const rows = [['data', 'hora', 'tipo', 'categoria', 'descricao', 'valor', 'pagamento']]
-    state.transactions
-      .filter(x => x.date >= range[0] && x.date <= range[1])
-      .forEach(x => rows.push([x.date, x.time || '', x.type === 'income' ? 'receita' : x.type === 'saving' ? 'guardado' : x.type === 'financed-cash-inflow' ? 'entrada financiada' : 'despesa', catById(state.categories, x.category).name, x.description || '', x.amount.toFixed(2).replace('.', ','), x.paymentMethod || '']))
-    const csv = '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n')
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = `assistfin-${tab}-${t}.csv`
-    a.click()
+  const exportCSV = async () => {
+    const outcome = await saveTextFile(`assistfin-${tab}-${t}.csv`, 'text/csv;charset=utf-8', analyticsCsv(state, range[0], range[1]))
+    if (!outcome.ok) toast({ text: `Não consegui salvar o arquivo. ${outcome.error || ''}`.trim() })
   }
 
   return (
@@ -80,15 +77,17 @@ export default function Analytics() {
             <div className="mini-card"><div className="mini-value amount-pos">{fmtBRL(ts.income)}</div><div className="mini-label">Faturou</div></div>
             <div className="mini-card"><div className="mini-value amount-neg">{fmtBRL(ts.expense)}</div><div className="mini-label">Gastou</div></div>
             <div className="mini-card"><div className="mini-value">{fmtBRL(ts.profit)}</div><div className="mini-label">Lucrou</div></div>
+            {!businessMode && <>
             <div className="mini-card"><div className="mini-value">{fmtNum(ts.km, 0)} km · {ts.trips} viagens</div><div className="mini-label">Rodou</div></div>
             {ts.km > 0 && <div className="mini-card"><div className="mini-value">{fmtBRL(ts.netPerKm)}</div><div className="mini-label">Líquido/km</div></div>}
             {ts.hours > 0 && <div className="mini-card"><div className="mini-value">{fmtBRL(ts.profitPerHour)}</div><div className="mini-label">Líquido/hora</div></div>}
+            </>}
           </div>
-          <p className="small" style={{ marginTop: 12 }}>
+          {!businessMode && <p className="small" style={{ marginTop: 12 }}>
             Meta: {fmtBRL(goal.total)} — {ts.profit >= goal.total
               ? <>você superou sua meta em <b>{fmtBRL(ts.profit - goal.total)}</b>. Bom trabalho! 💪</>
               : <>faltam <b>{fmtBRL(goal.total - ts.profit)}</b>.</>}
-          </p>
+          </p>}
         </div>
       )}
 
@@ -153,11 +152,13 @@ export default function Analytics() {
       {/* INDICADORES */}
       <div className="grid-2">
         <div className="mini-card"><div className="mini-value">{fmtBRL(cur.days > 0 ? cur.profit / cur.days : 0)}</div><div className="mini-label">Média diária (lucro)</div></div>
+        {!businessMode && <>
         <div className="mini-card"><div className="mini-value">{cur.tripsWithIncome > 0 ? fmtBRL(cur.perTrip) : '—'}</div><div className="mini-label">Ticket médio/viagem</div></div>
         <div className="mini-card"><div className="mini-value">{fmtBRL(cur.costPerKm)}</div><div className="mini-label">Custo por km</div></div>
         <div className="mini-card"><div className="mini-value">{fmtBRL(cur.netPerKm)}</div><div className="mini-label">Lucro por km</div></div>
         <div className="mini-card"><div className="mini-value">{fmtBRL(cur.profitPerHour)}</div><div className="mini-label">Lucro por hora</div></div>
         <div className="mini-card"><div className="mini-value">{fmtNum(cur.km, 0)} km</div><div className="mini-label">KM no período</div></div>
+        </>}
         {best && <div className="mini-card"><div className="mini-value amount-pos">{fmtBRL(best.profit)}</div><div className="mini-label">Melhor dia ({fromISO(best.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })})</div></div>}
         {worst && <div className="mini-card"><div className="mini-value amount-neg">{fmtBRL(worst.profit)}</div><div className="mini-label">Pior dia ({fromISO(worst.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })})</div></div>}
       </div>

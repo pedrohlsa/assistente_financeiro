@@ -219,6 +219,7 @@ export function leadSimNao(t: string, plan: AssistantQueryPlan, total: number, c
 export function composeAnswer(r: AssistantQueryResult): string {
   const p = r.plan
   const periodo = p.period.label
+  if (r.shareWithoutBase) return `Sem receita confirmada ${periodo}, não dá para calcular a participação de produto.`
 
   const compras = r.cardPurchases
   const nomeCartao = p.filter.cardNames?.join(', ')

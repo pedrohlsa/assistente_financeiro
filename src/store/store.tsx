@@ -7,13 +7,14 @@ import {
   AppState, Transaction, WorkSession, FuelRecord, MaintenanceItem, FinancialGoal,
   Deficit, RecurringExpense, RecurrenceOccurrence, Budget, ChatMessage, ProposedAction, Settings, Vehicle, ParsedAction, Category,
   CreditCard, InstallmentPlan, Installment, CardPayment, RecurringCardCharge,
-  AssistantJournalEntry, AssistantPreference,
+  AssistantJournalEntry, AssistantPreference, BusinessClient, BusinessAppointment,
 } from '../models/types'
 import { DEFAULT_CATEGORIES, mergeDefaultCategories } from '../data/categories'
+import { businessClientError, businessAppointmentError, validBusinessClient, validBusinessAppointment } from '../services/businessCalendar'
 import { buildDemoData } from '../data/demo'
 import { addDays, monthKey, nowPaymentTime, nowStamp, nowTime, todayISO, uid } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
-import { defaultIncomeCategory } from '../services/profile'
+import { defaultIncomeCategory, isBusiness, isLegacyBusinessProfile, normalizeProfile } from '../services/profile'
 import { nextCashEventTime, recurringOccurrenceState, transactionOccurrence } from '../services/calc'
 import type { TransactionOccurrence } from '../services/calc'
 import { canPayInstallment, cardInvoice, checkPlanRemoval, currentInvoice, directInstallmentPaidAmount, financingForTransaction,
@@ -77,14 +78,18 @@ function normalizeState(raw: any): AppState {
   // filtro solto.
   const arr = <T,>(v: any, fallback: T[] = []): T[] =>
     (Array.isArray(v) ? v.filter(x => x !== null && x !== undefined) : fallback)
+  const settings = { ...defaultSettings, ...raw?.settings, profile: normalizeProfile(raw?.settings?.profile ?? defaultSettings.profile) }
   return {
     ...initialState,
     ...raw,
-    settings: { ...defaultSettings, ...(raw?.settings || {}) },
+    settings,
     transactions: savedObjects(raw?.transactions),
     // Fusão, não substituição: quem já usava o app recebe as categorias padrão
     // novas sem perder as personalizadas nem o estado "arquivada".
-    categories: mergeDefaultCategories(raw?.categories),
+    categories: mergeDefaultCategories(savedObjects<Category>(raw?.categories), settings),
+    businessClients: Array.isArray(raw?.businessClients) ? savedObjects<BusinessClient>(raw.businessClients).filter(validBusinessClient) : undefined,
+    businessAppointments: Array.isArray(raw?.businessAppointments)
+      ? savedObjects<BusinessAppointment>(raw.businessAppointments).filter(validBusinessAppointment) : undefined,
     workSessions: savedObjects(raw?.workSessions),
     fuelRecords: savedObjects(raw?.fuelRecords),
     maintenance: savedObjects(raw?.maintenance),
@@ -134,6 +139,8 @@ type ConfirmRecurring = {
 type Action =
   | { type: 'hydrate'; state: AppState }
   | { type: 'settings'; patch: Partial<Settings> }
+  | { type: 'saveBusinessClient'; client: BusinessClient }
+  | { type: 'saveBusinessAppointment'; appointment: BusinessAppointment }
   | { type: 'addTx'; tx: Transaction }
   | { type: 'removeTx'; id: string }
   | { type: 'restoreTx'; tx: Transaction; occurrence?: TransactionOccurrence }
@@ -203,6 +210,12 @@ function withInstallmentProgress(s: AppState, installments: Installment[], plan:
     ? { ...p, status } : p) }
 }
 
+function saveById<T extends { id: string }>(current: T[], item: T): T[] {
+  return current.some(entry => entry.id === item.id)
+    ? current.map(entry => entry.id === item.id ? item : entry)
+    : [...current, item]
+}
+
 export function reducer(s: AppState, a: Action): AppState {
   switch (a.type) {
     // Backup antigo (sem cartões/parcelas) precisa ser normalizado, senão o app quebra.
@@ -212,14 +225,20 @@ export function reducer(s: AppState, a: Action): AppState {
       const balanceAsOf = stamp?.includes('T')
         ? `${stamp.slice(0, 11)}${nextCashEventTime(s, stamp.slice(0, 10), stamp.slice(11))}`
         : stamp
-      return { ...s, settings: { ...s.settings, ...a.patch,
-        ...(stamp ? { balanceAsOf } : {}) } }
+      const settings = { ...s.settings, ...a.patch, ...(stamp ? { balanceAsOf } : {}) }
+      const categories = a.patch.profile && isBusiness(settings) ? mergeDefaultCategories(s.categories, settings) : s.categories
+      return { ...s, settings, categories }
     }
     case 'assistantPreferenceUpsert': {
       if (!isSafePreference(a.preference)) return s
       return { ...s, assistantPreferences: mergePreferenceLists(s.assistantPreferences || [], [a.preference]) }
     }
     case 'assistantPreferenceRemove': return { ...s, assistantPreferences: (s.assistantPreferences || []).filter(p => p.id !== a.id) }
+    case 'saveBusinessClient':
+      return businessClientError(s, a.client) ? s : { ...s, businessClients: saveById(s.businessClients || [], a.client) }
+    case 'saveBusinessAppointment':
+      return businessAppointmentError(s, a.appointment) ? s
+        : { ...s, businessAppointments: saveById(s.businessAppointments || [], a.appointment) }
     case 'addTx': {
       if (!validPaymentDate(a.tx.date)) return s
       return { ...s, transactions: [{ ...a.tx,
@@ -326,11 +345,19 @@ export function reducer(s: AppState, a: Action): AppState {
         const added = savedObjects<T>(inc).filter(x => typeof x.id === 'string' && x.id.trim() && !seen.has(x.id))
         return added.length ? [...cur, ...added] : cur
       }
+      const settings = { ...s.settings, ...a.state.settings, profile: normalizeProfile(a.state.settings?.profile ?? s.settings.profile) }
+      const categories = byId(s.categories, a.state.categories)
       return {
         ...s,
-        settings: { ...s.settings, ...(a.state.settings || {}) },
+        settings,
         transactions: byId(s.transactions, a.state.transactions),
-        categories: byId(s.categories, a.state.categories),
+        ...(a.state.businessClients && {
+          businessClients: byId(s.businessClients || [], savedObjects<BusinessClient>(a.state.businessClients).filter(validBusinessClient)),
+        }),
+        ...(a.state.businessAppointments && {
+          businessAppointments: byId(s.businessAppointments || [], savedObjects<BusinessAppointment>(a.state.businessAppointments).filter(validBusinessAppointment)),
+        }),
+        categories: isBusiness(settings) ? mergeDefaultCategories(categories, settings) : categories,
         workSessions: byId(s.workSessions, a.state.workSessions),
         fuelRecords: byId(s.fuelRecords, a.state.fuelRecords),
         maintenance: byId(s.maintenance, a.state.maintenance),
@@ -611,13 +638,17 @@ export function resetAllData(dispatch: React.Dispatch<Action>) {
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, initialState, (init) => {
+  const [loaded] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY)
-      if (raw) return hydrateForTest(JSON.parse(raw))
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        return { state: hydrateForTest(parsed), legacyProfile: isLegacyBusinessProfile(parsed?.settings?.profile) }
+      }
     } catch { /* estado corrompido → começa limpo */ }
-    return init
+    return { state: initialState, legacyProfile: false }
   })
+  const [state, dispatch] = useReducer(reducer, loaded.state)
 
   /**
    * Falha ao GRAVAR. O `getItem` sempre teve `try`; o `setItem` não tinha, e
@@ -645,7 +676,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // O snapshot já está atualizado antes de o browser poder recarregar. O
   // debounce permanece durante o uso, mas sair/ocultar a página descarrega a
   // gravação imediatamente; reset cancela a fila antes de remover a chave.
-  useLayoutEffect(() => { save.queue(state) }, [state, save])
+  useLayoutEffect(() => {
+    if (!loaded.legacyProfile || state !== loaded.state) save.queue(state)
+  }, [state, save, loaded])
   useLayoutEffect(() => {
     activeSave = save
     const onHidden = () => { if (document.visibilityState === 'hidden') save.flush() }

@@ -1,4 +1,5 @@
-import { Category } from '../models/types'
+import { Category, Settings } from '../models/types'
+import { BUSINESS_CATEGORIES, isBusiness, isDrivingExpense, RIDE_INCOME_CATEGORIES } from '../services/profile'
 
 export const DEFAULT_CATEGORIES: Category[] = [
   // Receitas
@@ -27,6 +28,13 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'reserva', name: 'Reserva', type: 'expense', icon: '🏦', archived: true },
 ]
 
+const BUSINESS_DEFAULT_CATEGORIES: Category[] = [
+  { id: BUSINESS_CATEGORIES.service, name: 'Atendimentos', type: 'income', icon: '✦' },
+  { id: BUSINESS_CATEGORIES.sale, name: 'Venda de produtos', type: 'income', icon: '🏷️' },
+  { id: BUSINESS_CATEGORIES.materials, name: 'Material e produtos', type: 'expense', icon: '📦' },
+  { id: BUSINESS_CATEGORIES.expenses, name: 'Despesas do salão', type: 'expense', icon: '🧾' },
+]
+
 export const catById = (cats: Category[], id: string): Category =>
   cats.find(c => c.id === id) || { id, name: id, type: 'expense', icon: '📦' }
 
@@ -43,6 +51,11 @@ export const catById = (cats: Category[], id: string): Category =>
 export const usableCategories = (cats: Category[]): Category[] =>
   cats.filter(c => !c.archived || c.id === 'reserva')
 
+export function isEntryCategoryVisible(category: Category, settings: Settings): boolean {
+  if (isBusiness(settings)) return !isDrivingExpense(category.id) && !RIDE_INCOME_CATEGORIES.includes(category.id)
+  return !Object.values(BUSINESS_CATEGORIES).some(id => id === category.id)
+}
+
 /**
  * Funde as categorias padrão nas categorias já salvas do usuário.
  * - preserva TODAS as categorias atuais, inclusive personalizadas e arquivadas;
@@ -50,10 +63,11 @@ export const usableCategories = (cats: Category[]): Category[] =>
  * - nunca duplica, nunca renomeia o que o usuário já tem, nunca apaga histórico.
  * Sem isso, quem já usava o app nunca receberia uma categoria padrão nova.
  */
-export function mergeDefaultCategories(current?: Category[] | null): Category[] {
-  if (!current?.length) return DEFAULT_CATEGORIES
+export function mergeDefaultCategories(current?: Category[] | null, settings?: Settings): Category[] {
+  const defaults = settings && isBusiness(settings) ? [...DEFAULT_CATEGORIES, ...BUSINESS_DEFAULT_CATEGORIES] : DEFAULT_CATEGORIES
+  if (!current?.length) return defaults
   const known = new Set(current.map(c => c.id))
-  const missing = DEFAULT_CATEGORIES.filter(c => !known.has(c.id))
+  const missing = defaults.filter(c => !known.has(c.id))
   return missing.length ? [...current, ...missing] : current
 }
 
