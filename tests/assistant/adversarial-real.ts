@@ -16113,6 +16113,29 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       response.mode === 'clarify' && response.reply.includes(fmtBRL(7))))
   }
 
+  // QH — o total dito não é trocado silenciosamente pela soma das parcelas.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 10 },
+    ] })
+    for (const [i, [message, stated, sum]] of ([
+      ['gastei 120 no Mercado Central em 3x de 39,99 no cartão do Léo', 120, 119.97],
+      ['torrei 150 no cartão do Léo em 3 vezes de 40', 150, 120],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QH-cartao-total-e-parcelas-divergentes-' + i, { message, response }, { stated, sum },
+        response.mode === 'clarify' && response.clarification.field === 'reported-total' && !response.actions.length
+        && response.reply.includes(fmtBRL(stated)) && response.reply.includes(fmtBRL(sum))))
+    }
+    const { response } = await orchestrate({ state, today,
+      message: 'gastei 120 no Mercado Central em 3x de 40 no cartão do Léo', remoteEnabled: false })
+    const a = response.actions[0]?.action
+    out.push(result('QH-cartao-total-e-parcelas-iguais', response, 'propõe 120 em três no cartão certo',
+      response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'card-purchase'
+      && a.total === 120 && a.installments === 3 && a.cardName === 'Cartão do Léo'))
+  }
+
   return out
 }
 

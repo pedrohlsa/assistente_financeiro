@@ -3901,7 +3901,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     const split = separateMarketCashFromCredit(input.message, caps.cardNames)
     const shortCard = normalizeTelegraphicCardSpend(split, caps.cardNames, today)
     const purchase = normalizeShortInstallments(normalizeTelegraphicGroceryCard(shortCard, caps.cardNames), caps.cardNames)
-    if (purchase !== input.message) input = { ...input, message: purchase }
+    const installmentSpend = normalizeInstallmentSpend(purchase, caps.cardNames)
+    if (installmentSpend !== input.message) input = { ...input, message: installmentSpend }
   }
   if (!input.draft && (!input.pendingClarification || input.pendingClarification.field === 'reported-total')) {
     const payout = readPlatformPayout(input.message)
@@ -3952,8 +3953,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     if (reconciled && 'text' in reconciled && reconciled.text) input = { ...input, message: reconciled.text }
   }
   if (caps.profile === 'autonomo') {
-    const purchase = normalizeInstallmentSpend(normalizeGrocerySpend(input.message), caps.cardNames)
-    if (purchase !== input.message) input = { ...input, message: purchase }
+    const grocery = normalizeGrocerySpend(input.message)
+    if (grocery !== input.message) input = { ...input, message: normalizeInstallmentSpend(grocery, caps.cardNames) }
   }
   const command = input.message
   const separateDue = caps.profile === 'autonomo' ? await purchasesWithOwnFirstDue(input, today) : undefined
