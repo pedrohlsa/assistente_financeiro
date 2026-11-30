@@ -15401,6 +15401,28 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BK — "fechei com N", "almocei N" e o relato longo ditado com decimais.
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, conf]] of ([
+      // Os R$ 410,80 sumiam.
+      ['fechei com 410,80, 11 horas de volante, 214 km', (a: any[]) => a.some(x => x.kind === 'income' && x.amount === 410.8) && a.some(x => x.kind === 'work' && x.km === 214 && x.hours === 11)],
+      ['fechei o dia com 300', (a: any[]) => a.length === 1 && a[0].kind === 'income' && a[0].amount === 300],
+      // Caía na ajuda.
+      ['fechei com 8h de volante', (a: any[]) => a.length === 1 && a[0].kind === 'work' && a[0].hours === 8],
+      // "Almocei 22,90" ficava sem ação.
+      ['almocei 22,90', (a: any[]) => a.length === 1 && a[0].amount === 22.9 && a[0].category === 'alimentacao'],
+      ['jantei 35', (a: any[]) => a.length === 1 && a[0].amount === 35 && a[0].category === 'alimentacao'],
+      ['então hoje eu rodei 9 horas, fiz 18 corridas, deu 342,50 na uber e 87,30 na 99, abasteci 120 e almocei 22,90',
+        (a: any[]) => a.length === 5 && a.some(x => x.amount === 342.5) && a.some(x => x.amount === 87.3) && a.some(x => x.kind === 'fuel' && x.amount === 120) && a.some(x => x.amount === 22.9) && a.some(x => x.kind === 'work' && x.trips === 18)],
+    ] as const).entries()) {
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('BK-' + i, { message, response: r.response }, 'leitura do relato',
+        r.response.mode === 'propose_actions' && conf((r.response.actions as any[]).map(x => x.action))))
+    }
+  }
+
   return out
 }
 

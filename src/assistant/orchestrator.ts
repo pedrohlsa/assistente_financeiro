@@ -3403,7 +3403,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     // fechamento do dia é o faturamento. "Fechei 8h de volante" é jornada e fica.
     if (!input.pendingClarification) {
       const fechou = input.message
-        .replace(/^(\s*(?:(?:hoje|hj|ontem|anteontem)\s+)?)fechei\s+(?=(?:r\$\s*)?\d+(?:[.,]\d+)?(?!\s*(?:h|hrs?|horas?|km|corridas?|viagens?)\b))/i, '$1fiz ')
+        .replace(/^(\s*(?:(?:hoje|hj|ontem|anteontem)\s+)?)fechei\s+com\s+(?=\d+(?:[.,]\d+)?\s*(?:h|hrs?|horas?)\b)/i, '$1fechei ')
+        .replace(/^(\s*(?:(?:hoje|hj|ontem|anteontem)\s+)?)fechei\s+(?:com\s+)?(?=(?:r\$\s*)?\d+(?:[.,]\d+)?(?![\d.,]*\s*(?:h|hrs?|horas?|km|corridas?|viagens?)\b))/i, '$1fiz ')
         .replace(/^(\s*(?:(?:hoje|hj|ontem|anteontem)\s+)?)(?:fiz|bati)\s+a\s+meta\s*[,:;-]?\s*(?:com\s+)?(?=(?:r\$\s*)?\d)/i, '$1fiz ')
       if (fechou !== input.message) input = { ...input, message: fechou }
       // "Semana passada (inteira) DEU 2.400": o período é jornada, como em "fiz".

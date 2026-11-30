@@ -157,6 +157,9 @@ export function normalizeDriverShorthand(message: string): string {
     .replace(/(?<![\p{L}\p{M}])fiz\s+(\d+(?:[.,]\d+)?)\s*(km|quil[oô]metros?)(?![\p{L}\p{M}])/giu, 'rodei $1 $2')
     // "Óleo 2T 35": o "2" do óleo de moto virava valor, e a frase caía na ajuda.
     .replace(/(?<![\p{L}\p{M}\d])([óo]leo)\s+2\s*t(?![\p{L}\p{M}\d])/giu, '$1 dois tempos')
+    // "ALMOCEI 22,90", "jantei 30", "lanchei 12": o verbo diz o gasto e o item.
+    .replace(/(?<![\p{L}\p{M}])(almocei|jantei|lanchei)\s+(?:por\s+)?((?:r\$\s*)?\d+(?:[.,]\d+)?)(?![\d.,]*\s*(?:h|horas?|min)\b)/giu,
+      (_m, verbo: string, valor: string) => `gastei ${valor} de ${({ almocei: 'almoço', jantei: 'janta', lanchei: 'lanche' } as Record<string, string>)[verbo.toLowerCase()]}`)
     // "Calibrei os pneus 5": o verbo não era de gasto, e os R$ 5 ficavam soltos.
     .replace(/\bcalibrei\s+(?:os\s+)?pneus?\s*,?\s*(?:por\s+)?((?:r\$\s*)?\d+(?:[.,]\d+)?)/gi, 'gastei $1 de calibragem')
     // "12 corridas na uber E 3 NA 99, 260": o segundo número é corrida também,

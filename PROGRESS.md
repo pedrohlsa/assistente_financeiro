@@ -8044,3 +8044,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - "Pago 550 de aluguel do carro toda segunda", "o aluguel do carro é 550 por semana" e "pago 80 de seguro por semana" dizem que a conta se repete, não registram nada e apontam o Planejamento (regra 33c). Antes, as frases perguntavam se foi ganho ou gasto, ou se foi recebido ou pago. "Toda segunda", "por semana" e "a cada semana" entraram na recorrência. Ficam fora "na semana" ("fiz 900 na semana"), que é período, e "semanal" sozinho ("o repasse semanal da uber caiu 1.200"), que é registro.
 - "O seguro do carro vence dia 15, 230", "a luz vence dia 10 e é 180" e "o ipva de 1.200 vence dia 20" dizem que a conta ainda não foi paga, apontam o Planejamento e mostram a frase para registrar quando pagar. Antes, eram lidas como pergunta ("Nada cadastrado vence até 15/12"). "Quanto vence dia 15?" continua sendo pergunta.
+
+### "Fechei com N", "almocei N" e o relato longo ditado (`BK`)
+
+- "Fechei com 410,80, 11 horas de volante, 214 km" registra a receita e a jornada. Antes, os R$ 410,80 sumiam. "Fechei com 8h de volante" registra as horas; antes, caía na ajuda. "Fechei o dia com…" continua com o leitor próprio que já existia.
+- "Almocei 22,90", "jantei 35" e "lanchei 12" registram o gasto em Alimentação. Antes, ficavam sem ação. Isso fecha o relato longo "rodei 9 horas, fiz 18 corridas, deu 342,50 na uber e 87,30 na 99, abasteci 120 e almocei 22,90", que agora sai com as cinco ações.
