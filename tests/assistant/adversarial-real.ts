@@ -15962,6 +15962,36 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       reads(nextMonth, /01\/12.*estimad.*R\$\s*132,00/i)))
   }
 
+  // BX — um repasse pendente não entra como receita junto com um depósito parcial.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, platform, date]] of ([
+      ['faltou cair 150 da Uber, caiu só 40,50 hoje', 40.5, 'Uber', today],
+      ['a 99 me deve 150, caiu só 40,50 ontem', 40.5, '99', '2026-11-24'],
+      ['da Uber caiu 40,50 em 20/11 e ficou faltando 150', 40.5, 'Uber', '2026-11-20'],
+      ['caiu só 40,50 da Uber, faltou cair 150', 40.5, 'Uber', undefined],
+      ['caiu 40,50 e faltou cair 150 da Uber', 40.5, 'Uber', undefined],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      const [a] = actions
+      out.push(result('BX-repasse-pendente-' + i, { message, response: r.response },
+        'Propõe somente o valor recebido, com a origem e a data do depósito, e informa o pendente',
+        r.response.mode === 'propose_actions' && actions.length === 1 && a.kind === 'income'
+        && a.amount === amount && a.description === platform && a.date === date
+        && /(?:deve|pendente).*R\$\s*150,00/i.test(r.response.reply)))
+    }
+    const future = await orchestrate({ state, message: 'faltou cair 150 da Uber, caiu 40,50 amanhã', today, remoteEnabled: false })
+    const futureActions = future.response.mode === 'clarify' ? future.response.clarification.pendingActions : undefined
+    out.push(result('BX-repasse-data-futura', future.response, 'Pede a data real sem propor nenhum valor para confirmar',
+      future.response.mode === 'clarify' && !future.response.actions.length && futureActions?.length === 1
+      && futureActions[0].kind === 'income' && futureActions[0].amount === 40.5 && futureActions[0].description === 'Uber'))
+    const unpaid = await orchestrate({ state, message: 'faltou cair 150 da Uber, ainda não caiu nada', today, remoteEnabled: false })
+    out.push(result('BX-repasse-nada-caiu', unpaid.response, 'Informa o pendente e não propõe receita',
+      unpaid.response.mode === 'answer' && !unpaid.response.actions.length && /Uber.*deve.*150,00/i.test(unpaid.response.reply)))
+  }
+
   return out
 }
 

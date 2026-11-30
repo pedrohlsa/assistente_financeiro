@@ -19,6 +19,9 @@
 
 | “quanto rodei no feriado?” / “quanto ganhei ontem no feriado?” | Procurou “feriado” no texto da jornada ou dos lançamentos. | A consulta de feriado já pede a data para ganhos e gastos. Falta estender a leitura à jornada e ao dia quando ele aparece antes de “feriado”. |
 
+| “Era pra cair 150 da Uber mas caiu só 40,50 hoje” | Propôs R$ 150 para a Uber e R$ 40,50 sem origem. | Separar o total que a pessoa esperava do depósito recebido. |
+| “Fiz 4 corridas de 28,50 cada na Uber e 2 da 99 de 19,75 cada” | Propôs R$ 28,50 na Uber, R$ 2 na 99, R$ 114 sem plataforma e só quatro viagens. | Conferir a multiplicação por corrida e manter a origem de cada grupo, inclusive no ditado por extenso. |
+
 
 ## Negócio próprio
 

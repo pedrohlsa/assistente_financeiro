@@ -8156,3 +8156,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Quanto preciso fazer amanhã?”, “qual minha meta de amanhã?” e “amanhã preciso fazer quanto?” mostram uma estimativa de lucro para a data pedida. Antes, podiam responder que a meta de hoje já tinha sido batida ou ler o total mensal recebido.
 - A estimativa usa o cálculo da tela inicial com os cadastros atuais e a data pedida. Em uma virada de mês, usa os compromissos do mês que começa. Em folga ou sem meta configurada, explica a situação sem mostrar um valor.
+
+### Valor pendente junto com repasse recebido (`BX`)
+
+- “Faltou cair 150 da Uber, caiu só 40,50 hoje” e “a 99 me deve 150, caiu só 40,50 ontem” propõem apenas o depósito e conservam plataforma, valor e data. Antes, o valor que faltava podia virar receita.
+- A ordem das duas partes pode ser invertida. Se nada caiu, o assistente informa o pendente sem criar proposta. Uma data futura exige confirmação do dia real e conserva somente o depósito informado para essa confirmação.

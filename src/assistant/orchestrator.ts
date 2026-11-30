@@ -2441,7 +2441,8 @@ function readPayoutReceiptAnswer(message: string, today: string) {
   const receiptText = normalizeName(normalizeNumberWords(message).text).replace(/[.!?]+$/, '')
   const dates = findAllDates(receiptText, today)
   const receiptDay = dates[0]
-  const undated = dates.reduceRight((text, date) => text.slice(0, date.start) + ' ' + text.slice(date.end), receiptText)
+  const undated = dates.reduceRight((text, date) =>
+    text.slice(0, date.start).replace(/\b(?:em|no|na)\s+$/, '') + ' ' + text.slice(date.end), receiptText)
     .trim().replace(/^[, ]+|[, ]+$/g, '').replace(/\s+/g, ' ')
   const trailingApp = undated.match(/(?:^|\s+)(?:d[ao]|n[ao]|pel[ao])\s+(uber|99|in\s*drive[r]?)$/)
   const leadingApp = undated.match(/^(?:d[ao]|n[ao]|pel[ao])\s+(uber|99|in\s*drive[r]?)\s+/) || undated.match(RECEIPT_APP_SUBJECT)
@@ -2602,7 +2603,7 @@ function rideDebtNote(debt: { platform: string; amount: number }) {
 function readHeldCashNote(raw: string, receiptPlatform: string, today: string) {
   const text = normalizeName(raw)
   const related = text.replace(/^((?:hoje|hj|ontem|anteontem)\s+)?(?:ele|ela)\s+/, `$1${receiptPlatform.toLowerCase()} `)
-  const debt = readRideDebt(related)
+  const debt = readRideDebt(related, receiptPlatform)
   if (debt && !debt.tail) return rideDebtNote(debt)
   const wallet = readHeldWalletBalance(normalizeNumberWords(text).text, today)
   if (wallet) return `Você informou ${fmtBRL(wallet.amount)} de saldo na carteira${wallet.platform ? ` da ${wallet.platform}` : ''}.`
@@ -2629,15 +2630,23 @@ async function prepareReceiptWithHeldCash(input: OrchestratorInput, caps: Assist
     // A ordem das orações não decide qual dinheiro entrou. Só inverta quando
     // a primeira parte descreve um repasse pendente completo.
     let reading = readPayoutReceiptAnswer(head, today)
-    if (!(reading.value > 0) || !reading.platform) {
-      const debt = !question && readRideDebt(head)
+    let debt = !question && !reading.platform ? readRideDebt(tail) : undefined
+    if (!(reading.value > 0) && !reading.noPayment) {
+      debt = !question ? readRideDebt(head) : undefined
       if (!debt || debt.tail) continue
       reading = readPayoutReceiptAnswer(tail, today)
       const receiptText = tail
       tail = head
       head = receiptText
     }
-    const { value, platform, dates, receiptDay } = reading
+    const relatedDebt = debt && !debt.tail ? debt : undefined
+    if (reading.noPayment && relatedDebt) {
+      return { draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local',
+          actions: [], unresolved: [], reply: rideDebtNote(relatedDebt) } }
+    }
+    const platform = reading.platform || relatedDebt?.platform
+    const { value, dates, receiptDay } = reading
     if (!(value > 0) || !platform || dates.length > 1) continue
     let note = readHeldCashNote(tail, platform, today)
     if (!note && !question) {

@@ -305,9 +305,9 @@ const RIDE_DEBT_REVERSED = new RegExp(String.raw`^(?:ainda\s+)?me\s+devem\s+${MO
 const RIDE_DEBT_EXPECTED = new RegExp(
   String.raw`^(?:eu\s+)?(?:tenho|tem)\s+${MONEY('amount')}\s+(?:para|pra|a)\s+(?:receber|cair|entrar)${DEBT_SOURCE}`,
 )
-const RIDE_DEBT_PENDING = new RegExp(
-  String.raw`^(?:(?:ainda\s+)?(?:ta|esta|ficou)\s+pendente|(?:ainda\s+)?(?:falta|faltou)\s+(?:cair|entrar))\s+${MONEY('amount')}${DEBT_SOURCE}`,
-)
+const PENDING_AMOUNT = String.raw`(?:ainda\s+)?(?:(?:ta|esta|ficou)\s+(?:pendente|faltando)|(?:falta|faltam|faltou)\s+(?:cair|entrar))\s+${MONEY('amount')}`
+const RIDE_DEBT_PENDING = new RegExp(String.raw`^${PENDING_AMOUNT}${DEBT_SOURCE}`)
+const RIDE_DEBT_PENDING_WITHOUT_APP = new RegExp(String.raw`^${PENDING_AMOUNT}[.!]*$`)
 const RIDE_DEBT_STATUS = new RegExp(
   String.raw`^(?:${PAYOUT_DAY}\s+)?(?:(?:ainda\s+)?tem\s+)?${UNPAID_AFTER_VALUE}(?:\s+${PAYOUT_SCHEDULE})?${DEBT_TAIL}`,
 )
@@ -335,8 +335,8 @@ const RIDE_DEBT_WILL_PAY = new RegExp(
 )
 const DEBT_TAIL_ORIGINAL = new RegExp(DEBT_TAIL, 'i')
 
-export function readRideDebt(message: string): { platform: string; amount: number; tail?: string } | undefined {
-  if (!/\b(?:devendo|devem?|pagou|repassou|depositou|pagar|depositar|repassar|receber|cair|caiu|ca[ií]ram|caem|entrar|entrou|entraram|entram|pendentes?|esperando|aguardando|espero|pres[oa]s?|bloquead[oa]s?|amanh[ãa]|daqui|semana|atrasou|liberou|segurando)(?![\p{L}\p{M}\d])/iu.test(message)) return undefined
+export function readRideDebt(message: string, receiptPlatform?: string): { platform: string; amount: number; tail?: string } | undefined {
+  if (!/\b(?:devendo|devem?|pagou|repassou|depositou|pagar|depositar|repassar|receber|cair|caiu|ca[ií]ram|caem|entrar|entrou|entraram|entram|faltando|pendentes?|esperando|aguardando|espero|pres[oa]s?|bloquead[oa]s?|amanh[ãa]|daqui|semana|atrasou|liberou|segurando)(?![\p{L}\p{M}\d])/iu.test(message)) return undefined
   const raw = normalizeName(message)
   const text = normalizeNumberWords(raw).text
   const app99 = raw.match(DEBT_99_PREFIX)
@@ -345,9 +345,10 @@ export function readRideDebt(message: string): { platform: string; amount: numbe
   const parts = (text.match(RIDE_DEBT) || text.match(RIDE_DEBT_DELAY) || text.match(RIDE_DEBT_WITHHELD) || text.match(RIDE_DEBT_REVERSED)
     || text.match(RIDE_DEBT_EXPECTED) || text.match(RIDE_DEBT_PENDING)
     || text.match(RIDE_DEBT_STATUS) || text.match(RIDE_DEBT_AMOUNT_THEN_STATUS) || text.match(RIDE_DEBT_TELEGRAPHIC) || text.match(RIDE_DEBT_BALANCE)
-    || text.match(RIDE_DEBT_WAITING) || text.match(RIDE_DEBT_WILL_PAY) || text.match(RIDE_DEBT_SCHEDULED_VALUE) || appFirst.match(RIDE_DEBT_APP_FIRST))?.groups
-  const platform = parts?.platform || parts?.unpaidApp || parts?.pendingApp
-  if (!platform) return undefined
+    || text.match(RIDE_DEBT_WAITING) || text.match(RIDE_DEBT_WILL_PAY) || text.match(RIDE_DEBT_SCHEDULED_VALUE)
+    || appFirst.match(RIDE_DEBT_APP_FIRST) || (receiptPlatform ? text.match(RIDE_DEBT_PENDING_WITHOUT_APP) : null))?.groups
+  const platform = parts?.platform || parts?.unpaidApp || parts?.pendingApp || receiptPlatform
+  if (!parts || !platform) return undefined
   const amount = parseMoney(parts.amount || parts.unpaid || parts.delayed || parts.pendingAmount)
   const tail = parts.tail && (message.match(DEBT_TAIL_ORIGINAL)?.groups.tail || parts.tail)
   return amount > 0 ? { platform: ridePayoutPlatformName(platform), amount, tail } : undefined
