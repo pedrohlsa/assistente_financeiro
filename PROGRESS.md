@@ -8141,3 +8141,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Fiz 300 no feriado”, “abasteci 98,76 no último feriado”, “gastei 12,80 de estacionamento no feriado” e “rodei 188 km no feriado” pedem a data. Antes, o lançamento acabava proposto para hoje.
 - A data informada no turno seguinte recupera a proposta original com o valor certo. Quando o dia já veio na frase, como em “no feriado ontem”, ele é usado direto.
+
+### Conferência de valor recebido ou gasto no dia (`BT`)
+
+- “Fiz 210 hoje?”, “fiz mais de 200 na Uber hoje?” e “gastei 150 de gasolina hoje?” comparam o valor dito com o total realizado no histórico para o dia e o assunto. Antes, podiam propor a receita ou o gasto perguntado.
+- A leitura usa a DSL de consulta para aplicar o filtro e responder “Sim” ou “Não”. Quando o recorte está vazio, informa que ainda não há lançamentos para conferir. “Recebi 99 reais hoje?” compara dinheiro, sem filtrar pela plataforma.

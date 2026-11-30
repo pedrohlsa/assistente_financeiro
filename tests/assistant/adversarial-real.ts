@@ -15856,6 +15856,32 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       incomeOn(next, '2026-11-20') && incomeOn(explicit, '2026-11-24')))
   }
 
+  // BT — conferência de um valor financeiro em um dia, com ou sem categoria/plataforma.
+  {
+    const today = '2026-11-25'
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 210.25, date: today },
+      { type: 'income', category: 'corridas', description: '99', amount: 45, date: today },
+      { type: 'expense', category: 'combustivel', amount: 150.37, date: today },
+      { type: 'expense', category: 'estacionamento', amount: 9.93, date: yesterday },
+    ] })
+    const cases = [
+      ['fiz 210 hoje?', /^Não\..*R\$\s*255,25/i],
+      ['ganhei 255,25 hoje?', /^Sim\..*R\$\s*255,25/i],
+      ['fiz mais de 200 na Uber hoje?', /^Sim\..*Uber.*R\$\s*210,25/i],
+      ['gastei 150 de gasolina hoje?', /^Não\..*Gasolina.*R\$\s*150,37/i],
+      ['paguei 9,93 de estacionamento ontem?', /^Sim\..*Estacionamento.*R\$\s*9,93/i],
+      ['ontem gastei 25 no almoço?', /^(?:Não tenho|Não encontrei|Ainda não).*ontem/i],
+      ['recebi 99 reais hoje?', /^Não\..*R\$\s*255,25/i],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('BT-conferencia-dinheiro-' + i, { message, response: r.response }, String(expected),
+        r.response.mode === 'answer' && r.response.actions.length === 0 && expected.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 

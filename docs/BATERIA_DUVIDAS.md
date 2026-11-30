@@ -18,7 +18,7 @@
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
 
 | “quanto preciso fazer amanhã?” | Respondeu que a meta de hoje já foi batida. | A resposta precisa explicitar o critério usado para calcular a meta de amanhã. |
-| “gastei 150 de gasolina hoje?” | Propôs o abastecimento de R$ 150,00. | Pergunta de conferência deve consultar o histórico entre os lançamentos do dia. |
+| “quanto ganhei no feriado?” | Procurou por “feriado” na descrição dos lançamentos deste mês. | Falta pedir a data do feriado e recuperar a pergunta pelo histórico após a resposta. |
 
 
 ## Negócio próprio

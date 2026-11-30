@@ -27,7 +27,7 @@ import { PEDE_APAGAR, analyzeMessage, appAntesDoValor, contestsProposal, datesMe
 import { categoryDilemma, outOfPatternWarning, withLearnedCategory, withLearnedSpelling } from './learning'
 import { explainRequest } from './explain'
 import { answerConversation, gastoEntreDois, isFocusFresh, looksLikeFollowUp } from './conversation'
-import { answerDailyWorkCheck, compareRideApps, driverInsight, PEDE_FOLGA_NO_DIA, PEDE_MINIMO_POR_KM, rideAppFollowUp } from './driverInsights'
+import { answerDailyWorkCheck, compareRideApps, driverInsight, matchesStatedValue, PEDE_FOLGA_NO_DIA, PEDE_MINIMO_POR_KM, rideAppFollowUp } from './driverInsights'
 import { buildRemoteConversation } from './conversation/remoteContext'
 import type { RemoteConversationContext, RemoteTurnRelation } from './conversation/remoteContext'
 import { buildTurnPlan, hasBlock } from './semantic/turn'
@@ -1249,6 +1249,38 @@ function respostaLocal(
   // confirmar. A pergunta segue em aberto e vai para quem sabe respondê-la.
   if (r.handled !== false && !r.actions?.length && !/entendi isso/i.test(r.text)) return { text: r.text, focus: consulta?.focus }
   return consulta ? { text: consulta.reply, focus: consulta.focus } : null
+}
+
+const DAILY_MONEY_CHECK = /^(?:sera\s+(?:que|q)\s+)?(?:(?<before>hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?<verb>fiz|ganhei|faturei|recebi|gastei|paguei)\s+(?:(?<comparison>mais de|menos de|pelo menos|no maximo)\s+)?(?:r\$\s*)?(?<value>\d+(?:[.,]\d+)*)(?:\s+reais?)?(?:\s+(?<scope>(?:de|do|da|em|no|na|com|pela|pelo)\s+[\p{L}\d' -]{1,60}?))?(?:\s+(?<after>hoje|hj|ontem|anteontem))?\s*\?+$/u
+
+function answerDailyMoneyCheck(state: AppState, message: string, today: string): string | undefined {
+  if (!isDriver(state.settings)) return undefined
+  const reading = normalizeName(normalizeNumberWords(message).text).match(DAILY_MONEY_CHECK)?.groups
+  if (!reading || (!reading.before && !reading.after)) return undefined
+  if (reading.before && reading.after && reading.before.replace(/^hj$/, 'hoje') !== reading.after.replace(/^hj$/, 'hoje')) {
+    return 'Você citou dois dias. Qual deles quer conferir?'
+  }
+
+  const when = (reading.after || reading.before).replace(/^hj$/, 'hoje')
+  const expense = reading.verb === 'gastei' || reading.verb === 'paguei'
+  const type = expense ? 'expense' : 'income'
+  const query = `quanto ${expense ? 'gastei' : 'ganhei'} ${reading.scope || ''} ${when}?`
+  const expected = parseMoney(reading.value)
+  const guessed = planQuery(state, query, { today })
+  const plan = guessed?.plan
+  const fallback = 'Qual entrada ou despesa você quer conferir? Diga o assunto e a data.'
+  if (!Number.isFinite(expected) || !plan || guessed.incompleto || guessed.clarification ||
+    plan.source !== 'transactions' || plan.period.grain !== 'day' || plan.group !== 'none' ||
+    plan.metric !== 'sum' || plan.filter.txType?.length !== 1 || plan.filter.txType[0] !== type) return fallback
+  const { categories, text, platform, origin } = plan.filter
+  if (reading.scope && !(categories?.length || text || platform || origin)) return fallback
+  const validated = validateQueryPlan(plan, state, today)
+  if (isQueryFailure(validated)) return fallback
+
+  const result = runQuery(state, validated.plan, today)
+  const answer = composeAnswer(result)
+  if (result.empty) return answer
+  return `${matchesStatedValue(result.total, expected, reading.comparison) ? 'Sim' : 'Não'}. ${answer}`
 }
 
 function withPendingAnswer(
@@ -3585,9 +3617,10 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       if (allApps) input = { ...input, message: `quanto entrou ${allApps[1]} somando todos os apps?` }
     }
   }
-  const dailyWorkCheck = !input.pendingClarification && answerDailyWorkCheck(input.state, input.message, today)
-  if (dailyWorkCheck) return { draft: input.draft || null, keepPending: true, focus: input.focus,
-    response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: dailyWorkCheck } }
+  const dailyCheck = !input.pendingClarification && (answerDailyWorkCheck(input.state, input.message, today)
+    || answerDailyMoneyCheck(input.state, input.message, today))
+  if (dailyCheck) return { draft: input.draft || null, keepPending: true, focus: input.focus,
+    response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: dailyCheck } }
   // "Rodei 30 mil km ESSE ANO?", "gastei 500 esse mês?": conferência de um
   // total, não lançamento de um dia (regra 33a). Virava 30.000 km de trabalho
   // hoje, com "Esse mês" de descrição. Vira a consulta do período.

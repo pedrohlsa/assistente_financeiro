@@ -33,6 +33,16 @@ import { FALTAM_VIAGENS_POR_APP } from './driverAdvice'
 
 const DAILY_WORK_CHECK = /^(?:sera\s+(?:que|q)\s+)?(?:(?<before>hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?<verb>rodei|trabalhei|fiz|completei)\s+(?:(?<comparison>mais de|menos de|pelo menos|no maximo)\s+)?(?<value>\d+(?:[.,]\d+)*)(?:\s*(?<unit>km|quilometros?|horas?|hrs?|h|corridas?|viagens?|entregas?))?(?:\s+(?<after>hoje|hj|ontem|anteontem))?\s*\?+$/
 
+export function matchesStatedValue(actual: number, expected: number, comparison?: string): boolean {
+  switch (comparison) {
+    case 'mais de': return actual > expected
+    case 'menos de': return actual < expected
+    case 'pelo menos': return actual >= expected
+    case 'no maximo': return actual <= expected
+    default: return actual === expected
+  }
+}
+
 export function answerDailyWorkCheck(state: AppState, message: string, today: string): string | undefined {
   if (!isDriver(state.settings)) return undefined
   const reading = normalizeName(normalizeNumberWords(message).text).match(DAILY_WORK_CHECK)?.groups
@@ -53,10 +63,7 @@ export function answerDailyWorkCheck(state: AppState, message: string, today: st
     const missing = metric === 'km' ? 'quilometragem registrada' : metric === 'hours' ? 'horas registradas' : 'viagens registradas'
     return `Não tenho ${missing} ${when} para conferir.`
   }
-  const matched = comparison === 'mais de' ? actual > expected
-    : comparison === 'menos de' ? actual < expected
-      : comparison === 'pelo menos' ? actual >= expected
-        : comparison === 'no maximo' ? actual <= expected : actual === expected
+  const matched = matchesStatedValue(actual, expected, comparison)
   const label = metric === 'km' ? 'km' : metric === 'hours' ? (actual === 1 ? 'hora' : 'horas') : (actual === 1 ? 'viagem' : 'viagens')
   return `${matched ? 'Sim' : 'Não'}. O histórico mostra ${fmtNum(actual, 3)} ${label} ${when}.`
 }
