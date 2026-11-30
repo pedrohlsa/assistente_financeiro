@@ -16136,6 +16136,25 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && a.total === 120 && a.installments === 3 && a.cardName === 'Cartão do Léo'))
   }
 
+  // QI — a lista da feira calcula o preço de cada produto pesado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    for (const [i, [message, totalA, totalB, dayA, dayB]] of ([
+      ['comprei 2 kg de arroz a 8,50 o quilo e 750 g de queijo a 40 o quilo', 17, 30, today, today],
+      ['comprei 2 kg de arroz por 28 e comprei 1 kg de carne a 39,90 o quilo', 28, 39.90, today, today],
+      ['ontem comprei 2 kg de arroz a 7 o quilo e 500 g de carne a 40 o quilo hoje', 14, 20, '2026-11-24', today],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action, b = response.actions[1]?.action
+      out.push(result('QI-mercado-preco-de-dois-pesos-' + i, { message, response }, { totalA, totalB, dayA, dayB },
+        response.mode === 'propose_actions' && response.actions.length === 2 && !response.unresolved.length
+        && a?.kind === 'expense' && b?.kind === 'expense' && a.amount === totalA && b.amount === totalB
+        && a.category === 'alimentacao' && b.category === 'alimentacao'
+        && (a.date || today) === dayA && (b.date || today) === dayB))
+    }
+  }
+
   return out
 }
 

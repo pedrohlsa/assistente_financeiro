@@ -113,6 +113,33 @@ function normalizeSpokenWeight(text: string): string {
     })
 }
 
+function normalizeWeightedItem(text: string): string | undefined {
+  const weight = normalizeSpokenWeight(text).match(WEIGHTED)
+  if (!weight) return undefined
+  const [, day, quantity, unit, item, tail] = weight
+  const price = tail.match(WEIGHT_PRICE)
+  if (!price) return `${day}comprei ${item}${tail}`
+  const [, preposition, value, billingUnit, rest] = price
+  const paid = parseMoney(value.replace(/^r\$\s*|\s+reais$/gi, ''))
+  const connector = normalizeName(preposition)
+  if (connector === 'e paguei' && rest.trim() && !spokenMarketName(rest)
+    && !new RegExp(String.raw`^\s*${SPOKEN_DAY}[.!]*\s*$`, 'iu').test(rest)) return `${day}comprei ${item}${tail}`
+  if (!billingUnit && connector !== 'por' && connector !== 'e paguei') return `${day}comprei ${item}${rest}`
+  const total = billingUnit ? weightedPrice(quantity, unit, paid, billingUnit) : paid
+  return Number.isFinite(total) && total > 0 ? `${day}gastei ${String(total).replace('.', ',')} de ${item}${rest}` : `${day}comprei ${item}${rest}`
+}
+
+const NEXT_WEIGHTED_ITEM = /\s+e\s+(?=(?:comprei\s+)?\d+(?:[.,]\d+)*\s*(?:kg|quilos?|gramas?|g)\s+d[eo]\s)/iu
+
+function normalizeWeightedBasket(text: string): string | undefined {
+  const pieces = text.split(NEXT_WEIGHTED_ITEM)
+  if (pieces.length > 1) {
+    const items = pieces.map((piece, i) => normalizeWeightedItem(i && !/^comprei\s/i.test(piece) ? 'comprei ' + piece : piece))
+    if (items.every(Boolean)) return items.join(' e ')
+  }
+  return normalizeWeightedItem(text)
+}
+
 export function normalizeGrocerySpend(text: string): string {
   if (text.includes('?')) return text
   const said = normalizeNumberWords(text).text
@@ -120,20 +147,8 @@ export function normalizeGrocerySpend(text: string): string {
   if (pair) return pair
   const containers = said.match(UNPRICED_CONTAINERS)
   if (containers) return `${containers[1]}comprei ${containers[2]}`
-  const weight = normalizeSpokenWeight(text).match(WEIGHTED)
-  if (weight) {
-    const [, day, quantity, unit, item, tail] = weight
-    const price = tail.match(WEIGHT_PRICE)
-    if (!price) return `${day}comprei ${item}${tail}`
-    const [, preposition, value, billingUnit, rest] = price
-    const paid = parseMoney(value.replace(/^r\$\s*|\s+reais$/gi, ''))
-    const connector = normalizeName(preposition)
-    if (connector === 'e paguei' && rest.trim() && !spokenMarketName(rest)
-      && !new RegExp(String.raw`^\s*${SPOKEN_DAY}[.!]*\s*$`, 'iu').test(rest)) return `${day}comprei ${item}${tail}`
-    if (!billingUnit && connector !== 'por' && connector !== 'e paguei') return `${day}comprei ${item}${rest}`
-    const total = billingUnit ? weightedPrice(quantity, unit, paid, billingUnit) : paid
-    return Number.isFinite(total) && total > 0 ? `${day}gastei ${String(total).replace('.', ',')} de ${item}${rest}` : `${day}comprei ${item}${rest}`
-  }
+  const weight = normalizeWeightedBasket(text)
+  if (weight) return weight
   const named = said.match(SHOPPING_PLACE)
   if (named && spokenMarketName(named[2])) return `${named[1]}gastei ${named[3]} ${named[2]}${named[4]}`
   const shopping = said.match(SHOPPING)
