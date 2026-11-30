@@ -278,8 +278,8 @@ export function readRefundableRentDeposit(text: string): { rent?: string; amount
 
 // Relato sobre o inquilino, sem confirmação de entrada.
 const TENANT_DELAY = /^(.+?)\s+enrolou(?:\s*[,;]\s*|\s+|$)(?:(?:e|mas)\s+)?(.*)$/u
-const TENANT_PROMISE = /^(.+?)\s+((?:falou|disse|avisou)\s+que\s+.+|ficou\s+de\s+pagar.*)$/u
-const PAYMENT_PROMISE = /^(?:(?:falou|disse|avisou)\s+que|ficou\s+de)\s+(?:so\s+)?(?:(?:vai|ia)\s+pagar|paga|pagar)(?:\s+o\s+aluguel)?(?:\s+(.+))?$/u
+const TENANT_PROMISE = /^(.+?)\s+((?:falou|disse|avisou)\s+que\s+.+|ficou\s+de\s+pagar.*|prometeu\s+(?:pagar|depositar|transferir).*)$/u
+const PAYMENT_PROMISE = /^(?:(?:falou|disse|avisou)\s+que|ficou\s+de|prometeu)\s+(?:so\s+)?(?:(?:vai|ia)\s+pagar|paga|pagar|depositar|transferir)(?:\s+o\s+aluguel)?(?:\s+(.+))?$/u
 const RESCHEDULED_PAYMENT = /^(?:falou|disse|avisou)\s+que\s+nao\s+(?:vai\s+mais|vai|ia)\s+pagar\s+[^;?!]+?(?:,\s*|\s+)(?:mas\s+(?:sim\s+)?|e\s+sim\s+)(?:vai\s+pagar\s+)?(.+)$/u
 const WEEKDAY = /^(?:(?:na|no)\s+)?(?:domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:-feira)?$/u
 
@@ -340,9 +340,36 @@ export function normalizeReceiptAfterDelay(state: AppState, text: string, today:
   return paid && parseMoney(paid) > 0 ? `recebi ${paid} de aluguel do ${origin} ${date.text}` : undefined
 }
 
+const EXPECTED_RENT = new RegExp(String.raw`^(?:o\s+)?aluguel\s+d[ao]\s+(${RENT_NAME})\s+(?:deve|vai)\s+(?:cair|entrar)\s+(.+)$`, 'u')
+const WAITING_FOR_RENT = new RegExp(String.raw`^(?:(?:to|estou)\s+)?aguardando\s+(?:os?\s+)?${MONEY}\s+d[eo]\s+aluguel\s+d[ao]\s+(.+)$`, 'u')
+
+function pendingRentNote(label: string | undefined, when: string | undefined, today: string, expected = false): string {
+  const quoted = when?.match(PROMISED_AMOUNT)
+  const promisedAmount = quoted ? parseMoney(quoted[1]) : 0
+  const date = when ? promisedDate(quoted?.[2] || when, today) : undefined
+  const value = promisedAmount > 0 ? ` de ${fmtBRL(promisedAmount)}` : ''
+  const owner = label ? ` do aluguel ligado a ${label}` : ' do aluguel'
+  if (date) {
+    const kind = expected ? 'previsão' : 'promessa'
+    return `Você informou uma ${kind} de pagamento${value}${owner} para ${brDate(date)}. Continua pendente até o dinheiro entrar.`
+  }
+  if (when) return `O pagamento${owner} continua pendente. Qual é a data que combinaram? Nenhum valor entrou no saldo.`
+  return `O pagamento${owner} continua pendente pelo seu relato. Quando cair, diga o valor e em que dia entrou.`
+}
+
 export function answerTenantPromise(state: AppState, text: string, today: string): string | undefined {
   if (text.includes('?')) return undefined
   const said = normalizeName(normalizeNumberWords(text).text).replace(/[.!]+$/, '')
+  const expected = said.match(EXPECTED_RENT)
+  if (expected) return pendingRentNote(sentenceCase(expected[1]), expected[2], today, true)
+  const waiting = said.match(WAITING_FOR_RENT)
+  if (waiting) {
+    const rest = waiting[2]
+    const due = findDate(rest, today)
+    if (due && due.start > 0 && due.end === rest.length) {
+      return pendingRentNote(sentenceCase(rest.slice(0, due.start)), waiting[1] + ' ' + due.text, today, true)
+    }
+  }
   const delay = said.match(TENANT_DELAY)
   const report = delay || said.match(TENANT_PROMISE)
   if (!report) return undefined
@@ -351,15 +378,7 @@ export function answerTenantPromise(state: AppState, text: string, today: string
   const { origin: label } = tenant
   const promise = report[2]?.match(PAYMENT_PROMISE) || report[2]?.match(RESCHEDULED_PAYMENT)
   if (!promise && (!delay || report[2])) return undefined
-  const when = promise?.[1]
-  const quoted = when?.match(PROMISED_AMOUNT)
-  const promisedAmount = quoted ? parseMoney(quoted[1]) : 0
-  const date = when ? promisedDate(quoted?.[2] || when, today) : undefined
-  const value = promisedAmount > 0 ? ` de ${fmtBRL(promisedAmount)}` : ''
-  const owner = label ? ` do aluguel ligado a ${label}` : ' do aluguel'
-  if (date) return `Você informou uma promessa de pagamento${value}${owner} para ${brDate(date)}. Continua pendente até o dinheiro entrar.`
-  if (when) return `O pagamento${owner} continua pendente. Qual é a data que combinaram? Nenhum valor entrou no saldo.`
-  return `O pagamento${owner} continua pendente pelo seu relato. Quando cair, diga o valor e em que dia entrou.`
+  return pendingRentNote(label, promise?.[1], today)
 }
 
 export function incompleteRentArrival(text: string, today: string): IncompleteIntent | undefined {

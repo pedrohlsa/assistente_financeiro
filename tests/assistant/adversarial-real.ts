@@ -16070,6 +16070,25 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && a.amount === 40 && a.date === '2026-11-24' && a.category === 'alimentacao' && normalizeName(a.description) === 'mercado central'))
   }
 
+  // QF — promessa e previsão narradas são pendências, mesmo com valor e data.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring.push({ id: 'qf-bruno-promessa', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
+      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+    for (const [i, [message, due]] of ([
+      ['o Bruno prometeu pagar 930 sexta', '27/11/2026'],
+      ['o inquilino prometeu depositar 930 no dia 10', '10/12/2026'],
+      ['o aluguel do Bruno deve cair 930 sexta', '27/11/2026'],
+      ['aguardando os 930 do aluguel do Bruno sexta', '27/11/2026'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QF-aluguel-promessa-e-previsao-falada-' + i, { message, response }, due,
+        response.mode === 'answer' && !response.actions.length && /pendente/.test(response.reply)
+        && response.reply.includes(due) && response.reply.includes(fmtBRL(930))))
+    }
+  }
+
   return out
 }
 
