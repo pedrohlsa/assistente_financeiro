@@ -1,13 +1,17 @@
 // Histórico com timeline, filtros e busca global (seções 13 e 30)
 import React, { useMemo, useState } from 'react'
 import { useStore } from '../store/store'
-import { isDriver, PROFILE_LABEL } from '../services/profile'
+import { BUSINESS_CATEGORIES, isBusiness, isDriver, PROFILE_LABEL } from '../services/profile'
 import { transactionOccurrence } from '../services/calc'
 import { financingForTransaction } from '../services/cards'
 import { catById, isEntryCategoryVisible } from '../data/categories'
 import { addDays, fmtBRL, fmtDateLong, fromISO, isCalendarDate, todayISO } from '../utils/format'
 import { sentenceCase } from '../utils/text'
 import { ConfirmDialog, EmptyState, Money, Sheet, useToast } from '../components/ui'
+import { Chip, ChipRow, ListRow } from '../components/design'
+import { CategoryIcon } from '../components/CategoryIcon'
+import { DateField } from '../components/DateField'
+import { Search } from 'lucide-react'
 import { Transaction } from '../models/types'
 import { useNavigate } from 'react-router-dom'
 
@@ -26,7 +30,7 @@ const PERIODS = [
  * saem dos filtros principais dos outros perfis, aparecendo em "Mais categorias"
  * ou automaticamente quando existe movimentação delas no período.
  */
-const DRIVER_CATEGORIES = ['corridas', 'combustivel', 'manutencao', 'estacionamento', 'pedagio']
+const DRIVER_CATEGORIES = ['corridas', 'combustivel', 'manutencao', 'estacionamento', 'pedagio', 'aluguel-veiculo']
 
 const SOURCE_LABEL: Record<string, string> = {
   manual: 'Formulário', ai: 'Assistente', voice: 'Voz', quick: 'Registro rápido',
@@ -48,7 +52,6 @@ export default function Transactions() {
   const [query, setQuery] = useState('')
   const [from, setFrom] = useState(addDays(todayISO(), -7))
   const [to, setTo] = useState(todayISO())
-  const [showAllCats, setShowAllCats] = useState(false)
   const [detail, setDetail] = useState<Transaction | null>(null)
 
   const range = useMemo((): [string, string] => {
@@ -63,7 +66,7 @@ export default function Transactions() {
         const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
         return [iso(f), iso(l)]
       }
-      default: return [from, to]
+      default: return isCalendarDate(from)&&isCalendarDate(to)&&from<=to ? [from,to] : ['9999','0000']
     }
   }, [period, from, to])
 
@@ -88,17 +91,12 @@ export default function Transactions() {
       .sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')))
   }, [inPeriod, category, query, state.categories])
 
-  // Filtros principais x "Mais categorias" (item 22). Uma categoria de motorista
-  // entra nos principais se o perfil for motorista, se estiver selecionada, ou
-  // se houver movimentação dela no período — dado nunca fica escondido.
-  const { primaryCats, extraCats } = useMemo(() => {
-    const used = new Set(inPeriod.map(t => t.category))
-    const visible = state.categories.filter(c => used.has(c.id) || isEntryCategoryVisible(c, state.settings))
-    const primary = visible.filter(c =>
-      driverMode || !DRIVER_CATEGORIES.includes(c.id) || used.has(c.id) || category === c.id)
-    return { primaryCats: primary, extraCats: visible.filter(c => !primary.includes(c)) }
-  }, [state.categories, state.settings, inPeriod, driverMode, category])
-
+  const visibleCats = state.categories.filter(c => {
+    if (c.archived) return false
+    if (c.custom) return true
+    if (isBusiness(state.settings)) return Object.values(BUSINESS_CATEGORIES).some(id => id === c.id)
+    return isEntryCategoryVisible(c,state.settings) && (driverMode || !DRIVER_CATEGORIES.includes(c.id))
+  })
   const groups = useMemo(() => {
     const map = new Map<string, typeof filtered>()
     filtered.forEach(t => {
@@ -113,35 +111,13 @@ export default function Transactions() {
   const totalIn = realized.filter(t => t.type === 'income').reduce((a, t) => a + t.amount, 0)
   const totalOut = realized.filter(t => t.type === 'expense').reduce((a, t) => a + t.amount, 0)
 
-  const visibleCats = showAllCats ? [...primaryCats, ...extraCats] : primaryCats
-
   return (
     <div className="fade-slide">
-      <h1 style={{ marginBottom: 14 }}>Movimentações</h1>
-
-      <input className="input" placeholder={driverMode ? 'Buscar: "gasolina", "junho", "mais de R$ 100"...' : 'Buscar: "aluguel", "junho", "mais de R$ 100"...'} value={query} onChange={e => setQuery(e.target.value)} style={{ marginBottom: 10 }} />
-
-      <div className="chips" style={{ marginBottom: 8 }}>
-        {PERIODS.map(p => <button key={p.id} className={`chip ${period === p.id ? 'active' : ''}`} onClick={() => setPeriod(p.id)}>{p.label}</button>)}
-      </div>
-      {period === 'custom' && (
-        <div className="form-grid" style={{ marginBottom: 10 }}>
-          <div className="field"><label>De</label><input type="date" className="input" value={from} onChange={e => setFrom(e.target.value)} /></div>
-          <div className="field"><label>Até</label><input type="date" className="input" value={to} onChange={e => setTo(e.target.value)} /></div>
-        </div>
-      )}
-      <div className="chips" style={{ marginBottom: 14 }}>
-        <button className={`chip ${!category ? 'active' : ''}`} onClick={() => setCategory('')}>Todas</button>
-        {visibleCats.map(c => (
-          <button key={c.id + c.type} className={`chip ${category === c.id ? 'active' : ''}`} onClick={() => setCategory(c.id)}>{c.icon} {c.name}</button>
-        ))}
-        {extraCats.length > 0 && (
-          <button className="chip" onClick={() => setShowAllCats(v => !v)}>
-            {showAllCats ? 'Menos categorias' : `Mais categorias (${extraCats.length})`}
-          </button>
-        )}
-      </div>
-
+      <h1 style={{ marginBottom: 16 }}>Movimentações</h1>
+      <label className="search-field"><Search size={18}/><input type="search" aria-label="Buscar movimentações" placeholder="Buscar descrição, categoria ou valor" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+      <ChipRow label="Período">{PERIODS.map(p=><Chip key={p.id} selected={period===p.id} onClick={()=>setPeriod(p.id)}>{p.label}</Chip>)}</ChipRow>
+      {period==='custom' && <div className="form-grid"><DateField label="De" value={from} max={to || undefined} onChange={setFrom}/><DateField label="Até" value={to} min={from || undefined} onChange={setTo}/></div>}
+      <ChipRow label="Categoria"><Chip selected={!category} onClick={()=>setCategory('')}>Todas</Chip>{visibleCats.map(c=><Chip key={c.id} selected={category===c.id} onClick={()=>setCategory(c.id)}><CategoryIcon id={c.id} name={c.name}/>{c.name}</Chip>)}</ChipRow>
       <div className="card" style={{ padding: '13px 16px', marginBottom: 14 }}>
         <div className="grid-3">
           <div><div className="tiny">Receitas</div><div className="amount-pos" style={{ fontWeight: 700 }}>{fmtBRL(totalIn)}</div></div>
@@ -158,31 +134,14 @@ export default function Transactions() {
 
       {groups.map(([date, txs]) => (
         <div key={date} style={{ marginBottom: 16 }}>
-          <h3 className="muted" style={{ margin: '14px 0 6px', textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.06em' }}>{fmtDateLong(date)}</h3>
+          <div className="spread day-total"><h3>{fmtDateLong(date)}</h3><small>{date>today?'Previsto':'Resultado do dia'} · {fmtBRL(txs.reduce((sum,t)=>sum+(t.type==='income'?t.amount:t.type==='expense'?-t.amount:0),0))}</small></div>
           <div className="card" style={{ padding: '4px 16px' }}>
             {txs.map(t => {
               const cat = catById(state.categories, t.category)
               return (
-                /* Card enxuto: descrição, categoria, horário e valor. Os detalhes
-                   completos e a remoção ficam na folha de detalhes, ao toque. */
-                <button key={t.id} className="row list-item tappable"
-                  onClick={() => setDetail(t)}
-                  style={{ width: '100%', background: 'none', border: 'none', font: 'inherit', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
-                  <div className="tx-icon">{cat.icon}</div>
-                  <div className="grow">
-                    <div style={{ fontWeight: 650, fontSize: '0.92rem' }}>{sentenceCase(t.description) || cat.name}</div>
-                    <div className="tiny">
-                      {t.type === 'financed-cash-inflow' ? 'Entrada financiada (não é receita)' : cat.name}
-                      {t.date > today ? ' · Data futura' : ''}
-                      {t.time ? ` · ${t.time.slice(0, 5)}` : ''}
-                    </div>
-                  </div>
-                  {/* 'financed-cash-inflow' entra no caixa mas NÃO é receita:
-                      aparece sem sinal e sem cor de ganho. */}
-                  {t.type === 'financed-cash-inflow'
-                    ? <span className="mono-num" style={{ fontWeight: 650 }}>{fmtBRL(t.amount)}</span>
-                    : <Money v={t.type === 'income' ? t.amount : -t.amount} signed />}
-                </button>
+                <ListRow key={t.id} icon={<CategoryIcon id={cat.id} name={cat.name}/>} title={sentenceCase(t.description)||cat.name} onClick={()=>setDetail(t)}
+                  subtitle={[t.type==='financed-cash-inflow'?'Entrada financiada (não é receita)':cat.name,t.date>today?'Data futura':'',t.time?.slice(0,5)].filter(Boolean).join(' · ')}
+                  value={t.type==='financed-cash-inflow'?fmtBRL(t.amount):<Money v={t.type==='income'?t.amount:-t.amount} signed/>}/>
               )
             })}
           </div>
@@ -221,7 +180,7 @@ function TransactionDetail({ tx, onClose, onRemove }: {
   const rows: [string, string | undefined][] = [
     ['Valor', fmtBRL(tx.amount)],
     ['Tipo', TYPE_LABEL[tx.type] || tx.type],
-    ['Categoria', `${cat.icon} ${cat.name}`],
+    ['Categoria', cat.name],
     ['Data', isCalendarDate(tx.date)
       ? fromISO(tx.date).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
       : 'Data a conferir'],
