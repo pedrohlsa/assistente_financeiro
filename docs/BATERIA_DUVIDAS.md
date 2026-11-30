@@ -16,10 +16,8 @@
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “paguei o seguro que vence dia 15, 230” | Registra o pagamento com a data de 15/11 e a descrição “Seguro que vence”. | O “dia 15” é o vencimento, não o dia do pagamento; a data é lida antes do parser. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
-
 | “quanto rodei no feriado?” / “quanto ganhei ontem no feriado?” | Procurou “feriado” no texto da jornada ou dos lançamentos. | A consulta de feriado já pede a data para ganhos e gastos. Falta estender a leitura à jornada e ao dia quando ele aparece antes de “feriado”. |
 
-| “Era pra cair 150 da Uber mas caiu só 40,50 hoje” | Propôs R$ 150 para a Uber e R$ 40,50 sem origem. | Separar o total que a pessoa esperava do depósito recebido. |
 | “Fiz 4 corridas de 28,50 cada na Uber e 2 da 99 de 19,75 cada” | Propôs R$ 28,50 na Uber, R$ 2 na 99, R$ 114 sem plataforma e só quatro viagens. | Conferir a multiplicação por corrida e manter a origem de cada grupo, inclusive no ditado por extenso. |
 
 

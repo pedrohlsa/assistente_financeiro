@@ -327,6 +327,22 @@ const RIDE_DEBT_APP_FIRST = new RegExp(
 const RIDE_DEBT_BALANCE = new RegExp(
   String.raw`^(?:ganhei|fiz|faturei)\s+(?:d[ao]|n[ao]|pel[ao])\s+(?<platform>${PAYOUT_APP})\s+(?:um\s+)?(?:saldo|repasse)\s+de\s+${MONEY('amount')}\s+(?:que\s+)?${UNPAID_STATUS}(?:\s+${PAYOUT_SCHEDULE})?${DEBT_TAIL}`,
 )
+const EXPECTING_PAYOUT = String.raw`(?:(?:era|tava|estava)\s+(?:pra|para)\s+(?:cair|entrar|receber)|(?:eu\s+)?esperava\s+receber)`
+const EXPECTATION_DAY = String.raw`(?:\s+${PAYOUT_SCHEDULE})?`
+const EXPECTED_RIDE_PAYOUTS = [
+  new RegExp(String.raw`^${EXPECTING_PAYOUT}\s+${MONEY('amount')}\s+(?:d[ao]|n[ao]|pel[ao])\s+${PLATFORM}${EXPECTATION_DAY}[.!]*$`),
+  new RegExp(String.raw`^(?:d[ao]|n[ao]|pel[ao])\s+${PLATFORM}\s+${EXPECTING_PAYOUT}\s+${MONEY('amount')}${EXPECTATION_DAY}[.!]*$`),
+]
+
+export function readExpectedRidePayout(message: string): { platform: string; amount: number } | undefined {
+  if (!/\b(?:era|tava|estava|esperava)\b/i.test(message) || message.includes('?')) return undefined
+  const text = normalizeName(normalizeNumberWords(message).text)
+  const parts = EXPECTED_RIDE_PAYOUTS.map(re => text.match(re)).find(Boolean)?.groups
+  if (!parts) return undefined
+  const amount = parseMoney(parts.amount)
+  return amount > 0 ? { platform: ridePayoutPlatformName(parts.platform), amount } : undefined
+}
+
 const RIDE_DEBT_WAITING = new RegExp(
   String.raw`^(?:${PAYOUT_SCHEDULE}\s+)?(?:eu\s+)?(?:ainda\s+)?(?:(?:espero|(?:(?:to|estou|fico)\s+)?(?:esperando|aguardando))\s+(?:(?:cair|entrar|receber)\s+)?|(?:vai|vao)\s+(?:cair|entrar|receber)\s+)${MONEY('amount')}${DEBT_SOURCE}`,
 )

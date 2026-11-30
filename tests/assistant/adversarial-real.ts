@@ -15992,6 +15992,43 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       unpaid.response.mode === 'answer' && !unpaid.response.actions.length && /Uber.*deve.*150,00/i.test(unpaid.response.reply)))
   }
 
+  // BY — o valor esperado de um repasse difere do depósito realizado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, platform, date, difference]] of ([
+      ['era pra cair 150 da Uber mas caiu só 40,50 hoje', 40.5, 'Uber', today, /R\$\s*109,50 a menos/],
+      ['da Uber era pra cair 150 mas caiu só 40,50', 40.5, 'Uber', undefined, /R\$\s*109,50 a menos/],
+      ['tava pra cair 150 da 99, caiu só 40,50 ontem', 40.5, '99', '2026-11-24', /R\$\s*109,50 a menos/],
+      ['esperava receber 150 da Uber ontem mas caíram 40,50 hoje', 40.5, 'Uber', today, /R\$\s*109,50 a menos/],
+      ['era pra cair 150 da Uber mas caiu 160 hoje', 160, 'Uber', today, /R\$\s*10,00 a mais/],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      const [a] = actions
+      out.push(result('BY-repasse-previsto-' + i, { message, response: r.response },
+        'Propõe só o depósito realizado e calcula a diferença para o valor esperado',
+        r.response.mode === 'propose_actions' && actions.length === 1 && a.kind === 'income'
+        && a.amount === amount && a.description === platform && a.date === date && difference.test(r.response.reply)))
+    }
+    const check = await orchestrate({ state, message: 'era pra cair 150 da Uber mas caiu 40,50 hoje, quanto caiu de fato?', today, remoteEnabled: false })
+    out.push(result('BY-conferir-deposito', check.response, 'Responde os R$ 40,50 do relato sem criar proposta',
+      check.response.mode === 'answer' && !check.response.actions.length && /^Pelo seu relato, caíram R\$\s*40,50/i.test(check.response.reply)))
+    const future = await orchestrate({ state, message: 'era pra cair 150 da Uber, caiu só 40,50 amanhã', today, remoteEnabled: false })
+    const pending = future.response.mode === 'clarify' ? future.response.clarification.pendingActions : undefined
+    out.push(result('BY-previsto-data-futura', future.response, 'Pede a data do depósito com o valor que caiu',
+      future.response.mode === 'clarify' && !future.response.actions.length
+      && pending?.length === 1 && pending[0].kind === 'income' && pending[0].amount === 40.5))
+    for (const [i, message] of [
+      'era pra cair 150 da Uber',
+      'era pra cair 150 da Uber, ainda não caiu nada',
+    ].entries()) {
+      const unpaid = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('BY-previsao-sem-deposito-' + i, unpaid.response, 'Reconhece o valor esperado sem propor receita',
+        unpaid.response.mode === 'answer' && !unpaid.response.actions.length && /esperava.*R\$\s*150,00.*Uber/i.test(unpaid.response.reply)))
+    }
+  }
+
   return out
 }
 

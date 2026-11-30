@@ -8161,3 +8161,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Faltou cair 150 da Uber, caiu só 40,50 hoje” e “a 99 me deve 150, caiu só 40,50 ontem” propõem apenas o depósito e conservam plataforma, valor e data. Antes, o valor que faltava podia virar receita.
 - A ordem das duas partes pode ser invertida. Se nada caiu, o assistente informa o pendente sem criar proposta. Uma data futura exige confirmação do dia real e conserva somente o depósito informado para essa confirmação.
+
+### Repasse esperado versus recebido (`BY`)
+
+- “Era pra cair 150 da Uber mas caiu só 40,50 hoje” prepara apenas o depósito de R$ 40,50, na data do recebimento. Antes, a previsão e o depósito podiam virar duas receitas.
+- A diferença aparece em centavos quando o depósito informado é da mesma plataforma. Um valor apenas esperado fica fora da proposta. Se a data do depósito ainda não chegou, o assistente pede a data real.
+- “Quanto caiu de fato?” no fim do relato responde com o depósito informado e a diferença, sem montar uma proposta nessa conferência.

@@ -40,7 +40,7 @@ import { clampMessage, describeRepairs, normalizeDriverShorthand, repairStructur
 import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/clock'
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
-import { hasRideSettlementVerb, partialRidePayoutChoice, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
+import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
@@ -2609,6 +2609,23 @@ function readHeldCashNote(raw: string, receiptPlatform: string, today: string) {
   if (wallet) return `Você informou ${fmtBRL(wallet.amount)} de saldo na carteira${wallet.platform ? ` da ${wallet.platform}` : ''}.`
 }
 
+function proposeRideReceipt(
+  input: OrchestratorInput, caps: AssistantCapabilities, today: string,
+  reading: ReturnType<typeof readPayoutReceiptAnswer>, platform: string, note: string,
+): OrchestratorOutput {
+  const { value, receiptDay } = reading
+  const receipt: ParsedAction = { kind: 'income', amount: value, category: 'corridas', description: platform,
+    ...(receiptDay?.kind === 'date' ? { date: receiptDay.date } : {}) }
+  const result = reading.dates.length > 1 || (receiptDay && receiptDay.kind !== 'date')
+    ? keepPendingClarification(input, { field: 'date', question: payoutReceiptDateQuestion(value), pendingActions: [{ ...receipt, date: undefined }] })
+    : proposeDatedActions(input, [receipt], caps, today)
+  return { ...result, response: { ...result.response, reply: `${note}\n\n${result.response.reply}` } }
+}
+
+function expectationNote(expectation: NonNullable<ReturnType<typeof readExpectedRidePayout>>): string {
+  return `Você esperava receber ${fmtBRL(expectation.amount)} da ${expectation.platform}.`
+}
+
 async function prepareReceiptWithHeldCash(input: OrchestratorInput, caps: AssistantCapabilities, today: string): Promise<OrchestratorOutput | undefined> {
   if (!/\b(?:carteira|deve|devendo|pagou|pagar|repassou|depositou|cair|caiu|ca[ií]ram|caem|entrar|entrou|entraram|entram|pendente|amanh[ãa]|daqui|semana|atrasou|liberou|segurando)(?![\p{L}\p{M}\d])/iu.test(input.message)) return undefined
   const question = input.message.match(/(?:[,;]\s*|\s+(?:e\s+)?)(?:quanto\s+(?:caiu|entrou|recebi)(?:\s+(?:na\s+(?:minha\s+)?conta|de\s+fato|mesmo))?)\s*[?.!]*$/i)
@@ -2626,6 +2643,30 @@ async function prepareReceiptWithHeldCash(input: OrchestratorInput, caps: Assist
         }
       }
       continue
+    }
+    const expectation = readExpectedRidePayout(head)
+    if (expectation) {
+      const reading = readPayoutReceiptAnswer(tail, today)
+      const note = expectationNote(expectation)
+      const answer = (reply: string): OrchestratorOutput => ({ draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply } })
+      if (reading.noPayment && (!reading.platform || reading.platform === expectation.platform)) {
+        return answer(`${note} Pelo seu relato, o pagamento ainda não caiu.`)
+      }
+      if (reading.value > 0) {
+        const platform = reading.platform || expectation.platform
+        const diff = Math.round(reading.value * 100) - Math.round(expectation.amount * 100)
+        const needsDate = reading.dates.length > 1 || reading.dates.some(date => date.kind !== 'date')
+        const comparison = platform !== expectation.platform || needsDate ? ''
+          : diff === 0 ? ' O depósito informado bate com esse valor.'
+            : ` O depósito informado foi ${fmtBRL(Math.abs(diff) / 100)} ${diff < 0 ? 'a menos' : 'a mais'}.`
+        if (question) return answer(needsDate ? payoutReceiptDateQuestion(reading.value)
+          : `Pelo seu relato, caíram ${fmtBRL(reading.value)} da ${platform}.\n\n${note}${comparison}`)
+        return proposeRideReceipt(input, caps, today, reading, platform, note + comparison)
+      }
+      if (question) return answer(`${note} Qual foi o valor efetivamente depositado?`)
+      const rest = await orchestrate({ ...input, message: tail })
+      return { ...rest, response: { ...rest.response, reply: `${note}\n\n${rest.response.reply}` } }
     }
     // A ordem das orações não decide qual dinheiro entrou. Só inverta quando
     // a primeira parte descreve um repasse pendente completo.
@@ -2646,7 +2687,7 @@ async function prepareReceiptWithHeldCash(input: OrchestratorInput, caps: Assist
           actions: [], unresolved: [], reply: rideDebtNote(relatedDebt) } }
     }
     const platform = reading.platform || relatedDebt?.platform
-    const { value, dates, receiptDay } = reading
+    const { value, dates } = reading
     if (!(value > 0) || !platform || dates.length > 1) continue
     let note = readHeldCashNote(tail, platform, today)
     if (!note && !question) {
@@ -2665,12 +2706,7 @@ async function prepareReceiptWithHeldCash(input: OrchestratorInput, caps: Assist
         response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
           reply: `Pelo seu relato, caiu ${fmtBRL(value)} da ${platform}.\n\n${note}` } }
     }
-    const receipt: ParsedAction = { kind: 'income', amount: value, category: 'corridas', description: platform,
-      ...(receiptDay?.kind === 'date' ? { date: receiptDay.date } : {}) }
-    const result = receiptDay && receiptDay.kind !== 'date'
-      ? keepPendingClarification(input, { field: 'date', question: payoutReceiptDateQuestion(value), pendingActions: [receipt] })
-      : proposeDatedActions(input, [receipt], caps, today)
-    return { ...result, response: { ...result.response, reply: `${note}\n\n${result.response.reply}` } }
+    return proposeRideReceipt(input, caps, today, reading, platform, note)
   }
 }
 
@@ -3757,6 +3793,10 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     if (partialPayout) return partialPayout
     const datedReceipt = prepareRideReceiptAcrossDates(input, caps, today)
     if (datedReceipt) return datedReceipt
+    const expectation = readExpectedRidePayout(input.message)
+    if (expectation) return { draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
+        reply: `${expectationNote(expectation)} Se o valor cair, diga quanto entrou e a data.` } }
     const wallet = readRideWallet(input.message)
     const heldCash = wallet || readRideDebt(input.message) || readRideDebtAfterActivity(input.message)
     if (heldCash) {
