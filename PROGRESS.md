@@ -8033,3 +8033,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - "Se eu fizer 312,45 por dia, quanto faço no mês?" e "se eu tirar 250 por dia quanto fico na semana?" fazem a projeção com o valor da frase. No motorista, a conta usa os dias de trabalho configurados. Antes, as frases perguntavam se os R$ 312,45 foram ganho ou gasto.
 - "Minha meta é 250,50 por dia" diz que meta não é lançamento, mostra a meta diária atual e diz onde mudar. "Minha meta é juntar 5000 pra uma moto" cria a meta Moto. Antes, a primeira perguntava ganho ou gasto, e a segunda mostrava a composição da meta diária.
 - "Aceito 14,50 por 7 km?" e "vale a pena 14,50 por 7 km?" analisam a corrida. Antes: "não tenho certeza do que registrar".
+
+### Vírgula com espaço e "R$" depois do valor (`BI`)
+
+- "Gastei 12, 80 no almoço" pergunta "Foi R$ 12,80 ou dois gastos, de R$ 12,00 e R$ 80,00?", com as duas propostas prontas. Antes, registrava dois gastos sem perguntar. A reescrita para "12 e 80" só acontece logo depois de verbo de gasto. "Hoje deu 320, 80 de gasolina", "fiz 300, 120 na 99" e "uber 45, 99 30" continuam como estavam.
+- "Gastei 12,80R$ no almoço" registra o almoço com a descrição. Antes, o símbolo colado depois do valor apagava a descrição.
+- Processo: o GPT trabalha em worktrees deste mesmo repositório, e o `git stash` é compartilhado entre elas. Nesta rodada, um stash meu sumiu da lista e foi recuperado do commit solto. A prova de "falha antes" passou a usar um patch salvo fora do repositório, sem `git stash`. O stash do GPT ficou intocado.

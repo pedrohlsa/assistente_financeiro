@@ -3473,8 +3473,22 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     const porDia = answerPerDayTarget(input.state, input.message, today)
     if (porDia) return { draft: input.draft || null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: porDia } }
+    // "Gastei 12, 80 no almoço": o espaço depois da vírgula pode ser erro de
+    // digitação de 12,80 ou uma lista. Virava dois gastos sem perguntar. Como
+    // "12 e 80", cai na pergunta que já existe ("Foi R$ 12,80 ou dois gastos?").
+    // Só logo depois de verbo de gasto: "deu 320, 80 de gasolina" é o resultado
+    // do dia e um gasto. Fora também: "uber 45, 99 30" e número logo depois.
+    // "12,80R$ no almoço": o símbolo depois do valor colava na palavra e a
+    // descrição se perdia.
+    const simboloDepois = input.message.replace(/(\d)\s*r\$(?!\s*\d)/gi, '$1 reais')
+    if (simboloDepois !== input.message) input = { ...input, message: simboloDepois }
+    const virgula = input.message.match(/(?<=\b(?:gastei|paguei|comprei|custou|saiu|torrei)\s+(?:r\$\s*)?)(\d{1,4}),\s(\d{2})(?![\d.,])(?!\s*(?:km|h\b|horas?|min|litros?|l\b|%|\d))/i)
+    if (virgula && virgula[2] !== '99' && !/\?/.test(input.message) && (input.message.match(/\d+(?:[.,]\d+)?/g) || []).length === 2) {
+      input = { ...input, message: input.message.replace(virgula[0], `${virgula[1]} e ${virgula[2]}`) }
+    }
     const duvida = await valorEmDuvida(input, today)
     if (duvida) return duvida
+
     const gorjeta = await gorjetaDentroOuFora(input)
     if (gorjeta) return gorjeta
     const pau = await paoOuMil(input)

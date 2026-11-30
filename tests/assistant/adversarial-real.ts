@@ -15346,6 +15346,33 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BI — vírgula com espaço e "R$" depois do valor.
+  {
+    const today = '2026-11-25'
+    {
+      // Virava dois gastos, de R$ 12 e de R$ 80, sem perguntar.
+      const s = motoristaRico(today)
+      const r1 = await orchestrate({ state: s, message: 'gastei 12, 80 no almoço', today, remoteEnabled: false })
+      const c = r1.response.mode === 'clarify' ? r1.response.clarification : undefined
+      const r2 = c ? await orchestrate({ state: s, message: 'R$ 12,80', today, remoteEnabled: false, pendingClarification: c }) : undefined
+      const a = (r2?.response.actions as any[] | undefined)?.map(x => x.action) || []
+      out.push(result('BI-virgula-com-espaco', { r1: r1.response, r2: r2?.response }, 'pergunta; a escolha dá um gasto de 12,80',
+        r1.response.actions.length === 0 && /R\$\s12,80/.test(r1.response.reply) && a.length === 1 && a[0].amount === 12.8))
+    }
+    for (const [i, [message, n]] of ([['fiz 300, 120 na 99', 2], ['uber 45, 99 30', 2], ['fiz 280, 99 120', 2]] as const).entries()) {
+      // Lista de verdade continua lista: plataforma ou mais de dois números.
+      const r = await orchestrate({ state: motoristaRico(today), message, today, remoteEnabled: false })
+      out.push(result('BI-lista-continua-' + i, { message, response: r.response }, `${n} receitas`, r.response.mode === 'propose_actions' && r.response.actions.length === n))
+    }
+    {
+      // O símbolo depois do valor colava na palavra e a descrição se perdia.
+      const r = await orchestrate({ state: motoristaRico(today), message: 'gastei 12,80R$ no almoço', today, remoteEnabled: false })
+      const a = (r.response.actions as any[])[0]?.action
+      out.push(result('BI-simbolo-depois', { response: r.response }, 'Almoço 12,80', a?.amount === 12.8 && a.description === 'Almoço'))
+    }
+  }
+
   return out
 }
 
