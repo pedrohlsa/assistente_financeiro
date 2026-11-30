@@ -8067,3 +8067,15 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
   - A segunda pergunta empresta o verbo da primeira, e o período dito no fim vale para as duas.
   - Quando uma das partes não tem dado, a resposta diz de qual assunto fala ("Com comida: não tenho nenhum lançamento este mês").
   - Só vale sem números na frase, para não colidir com os registros.
+
+### Tela "Mais" redesenhada (30/11)
+
+- O dono achou a tela "Mais" com cara de app genérico: uma lista de nomes com emoji e descrição fixa. A nova tela mostra dado vivo do próprio usuário:
+  - um cabeçalho com nome e perfil;
+  - o mês até agora (entrou, saiu e sobra ou déficit do mês, regra 21), com atalho para Análises;
+  - blocos "Organizar" com o que importa agora: contas que vencem em 7 dias (e as em atraso), a fatura aberta e a próxima troca do veículo no motorista;
+  - o analisador flutuante mais enxuto;
+  - "App" com configurações, backup e privacidade.
+- Os ícones passaram a ser desenhados em traço, com as cores do tema, no lugar dos emojis.
+- Em tela larga, a barra de baixo acompanha a coluna do app.
+- Conferido no navegador em 375 px e 1369 px, sem erro no console. A tela não depende do perfil de negócio da branch do GPT, e a `More.tsx` não foi alterada lá, então o merge não conflita.
