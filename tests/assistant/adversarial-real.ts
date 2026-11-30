@@ -15921,6 +15921,47 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && newEntry.response.actions[0].action.kind === 'expense' && newEntry.response.actions[0].action.amount === 32.59))
   }
 
+  // BV — a meta de um dia futuro usa o calendário e os dados desse mês.
+  {
+    const today = '2026-11-27'
+    const state = buildState({ profile: 'driver', monthlyProfitTarget: 2598, goals: [
+      { name: 'Revisão', target: 100, saved: 20 },
+    ], transactions: [
+      { type: 'income', category: 'corridas', amount: 999, date: today },
+    ] })
+    state.goals[0].deadline = '2026-11-29'
+    const answer = (message: string, day = today, user = state) =>
+      orchestrate({ state: user, message, today: day, remoteEnabled: false })
+    const reads = (r: Awaited<ReturnType<typeof orchestrate>>, expected: RegExp) =>
+      r.response.mode === 'answer' && !r.response.actions.length && expected.test(r.response.reply)
+    for (const [i, message] of [
+      'quanto preciso fazer amanhã?',
+      'e amanhã quanto falta pra meta?',
+      'qnto preciso faturar amanhã pra bater a meta',
+      'qual é minha meta de amanhã?',
+      'amanhã preciso fazer quanto?',
+    ].entries()) {
+      const r = await answer(message)
+      out.push(result('BV-meta-amanha-' + i, { message, response: r.response },
+        'Estima R$ 198,00 de lucro para 28/11, sem usar o ganho de hoje',
+        reads(r, /amanhã.*28\/11(?:\/2026)?.*estimad.*R\$\s*198,00.*lucro/i)))
+    }
+    const off = await answer('quanto preciso fazer depois de amanhã?')
+    out.push(result('BV-meta-folga', off.response, 'Domingo está fora da escala e não recebe valor',
+      reads(off, /depois de amanhã.*29\/11.*fora dos seus dias de trabalho/i) && !/R\$/.test(off.response.reply)))
+    const empty = await answer('qual a meta de amanhã?', today, buildState({ profile: 'driver' }))
+    out.push(result('BV-sem-meta', empty.response, 'Sem meta cadastrada, responde sem valor inventado',
+      reads(empty, /ainda n[aã]o.*meta.*amanhã/i) && !/R\$/.test(empty.response.reply)))
+    const crossing = buildState({ profile: 'driver', monthlyProfitTarget: 2598 })
+    crossing.installments = [
+      { id: 'bv-nov', planId: 'bv', number: 1, total: 2, amount: 259.8, dueDate: '2026-11-30', status: 'pending' },
+      { id: 'bv-dez', planId: 'bv', number: 2, total: 2, amount: 519.6, dueDate: '2026-12-31', status: 'pending' },
+    ]
+    const nextMonth = await answer('quanto tenho que tirar amanhã pra fechar a meta?', '2026-11-30', crossing)
+    out.push(result('BV-virada-do-mes', nextMonth.response, 'Usa a parcela de dezembro para estimar R$ 132,00',
+      reads(nextMonth, /01\/12.*estimad.*R\$\s*132,00/i)))
+  }
+
   return out
 }
 

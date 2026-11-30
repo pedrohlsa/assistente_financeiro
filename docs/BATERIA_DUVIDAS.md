@@ -17,7 +17,7 @@
 | “paguei o seguro que vence dia 15, 230” | Registra o pagamento com a data de 15/11 e a descrição “Seguro que vence”. | O “dia 15” é o vencimento, não o dia do pagamento; a data é lida antes do parser. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
 
-| “quanto preciso fazer amanhã?” | Respondeu que a meta de hoje já foi batida. | A resposta precisa explicitar o critério usado para calcular a meta de amanhã. |
+| “quanto rodei no feriado?” / “quanto ganhei ontem no feriado?” | Procurou “feriado” no texto da jornada ou dos lançamentos. | A consulta de feriado já pede a data para ganhos e gastos. Falta estender a leitura à jornada e ao dia quando ele aparece antes de “feriado”. |
 
 
 ## Negócio próprio

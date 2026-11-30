@@ -13,7 +13,7 @@ import { isRevertFailure, lastReversibleBatch, revertBatchPure } from './journal
 import { editActionFor, findEditCandidates, parseEditRequest, parseSpokenCorrection } from './editSaved'
 import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
-import { answerBillDueStatement, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
+import { answerBillDueStatement, answerFutureDailyGoal, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
 import { answerSimpleArithmetic } from './arithmetic'
 import { answerFuelForDistance } from './fuelTrip'
 import { editBlockReason, findGoalByExactName } from './execute'
@@ -3617,7 +3617,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       if (allApps) input = { ...input, message: `quanto entrou ${allApps[1]} somando todos os apps?` }
     }
   }
-  const dailyCheck = !input.pendingClarification && (answerDailyWorkCheck(input.state, input.message, today)
+  const dailyCheck = !input.pendingClarification && (answerFutureDailyGoal(input.state, input.message, today)
+    || answerDailyWorkCheck(input.state, input.message, today)
     || answerDailyMoneyCheck(input.state, input.message, today))
   if (dailyCheck) return { draft: input.draft || null, keepPending: true, focus: input.focus,
     response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: dailyCheck } }

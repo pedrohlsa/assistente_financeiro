@@ -8151,3 +8151,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Quanto ganhei no feriado?”, “quanto fiz na Uber nesse feriado?” e “quanto gastei de combustível no último feriado?” pedem a data. Antes, o feriado virava texto de busca ou a resposta usava o total do mês.
 - A data informada depois recupera a consulta com o mesmo filtro de plataforma ou categoria. Uma data futura mantém a pergunta em aberto, e um novo lançamento segue normalmente. O dia dito na própria consulta também é usado.
+
+### Meta de amanhã no perfil motorista (`BV`)
+
+- “Quanto preciso fazer amanhã?”, “qual minha meta de amanhã?” e “amanhã preciso fazer quanto?” mostram uma estimativa de lucro para a data pedida. Antes, podiam responder que a meta de hoje já tinha sido batida ou ler o total mensal recebido.
+- A estimativa usa o cálculo da tela inicial com os cadastros atuais e a data pedida. Em uma virada de mês, usa os compromissos do mês que começa. Em folga ou sem meta configurada, explica a situação sem mostrar um valor.
