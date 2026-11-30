@@ -1601,12 +1601,13 @@ const SIGNED_RIDE_APP = new RegExp(String.raw`\b${RIDE_APP_NAME}\s+(?:r\$\s*)?[�
 const MONEY_NEXT_RIDE_FACT = new RegExp(String.raw`\s+e\s+(?=(?:(?:a|o)\s+)?${RIDE_APP_NAME}\s+(?:me\s+)?(?:pagou|depositou|repassou)\b|(?:r\$\s*)?\d[\d.,]*\s+de\s+(?:gasolina|etanol|diesel|gnv|combust[íi]vel)\b)`, 'i')
 const MONEY_RIDE_PAYMENT = new RegExp(String.raw`^(?:(?:a|o)\s+)?(${RIDE_APP_NAME})\s+(?:me\s+)?(?:pagou|depositou|repassou)\s+((?:r\$\s*)?\d[\d.,]*(?:\s+reais?)?)$`, 'i')
 
-function inspectMoneyNotation(text: string, driver: boolean, expectsAmount = false) {
+function inspectMoneyNotation(text: string, driver: boolean, expectsAmount = false, weights = false) {
   const notes: string[] = []
   const tokens: string[] = []
   for (const token of text.matchAll(MONEY_NOTATION)) {
     const after = text.slice(token.index + token[0].length)
-    if (MEASURE_AFTER_VALUE.test(after) && !/e/i.test(token[0])) continue
+    const isWeight = weights && /^\s*(?:kg|g|quilos?|gramas?)\b/i.test(after)
+    if ((MEASURE_AFTER_VALUE.test(after) || isWeight) && !/e/i.test(token[0])) continue
     if (!expectsAmount && !MONEY_NOTATION_CONTEXT.test(text.slice(0, token.index).slice(-80)) && !MONEY_NOTATION_TAIL.test(after)) continue
     tokens.push(token[0])
     notes.push(`Qual foi o valor de “${token[0]}” em reais e centavos?`)
@@ -1629,7 +1630,8 @@ async function readAfterMoneyClarification(input: OrchestratorInput, message: st
 async function prepareUnsafeMoney(input: OrchestratorInput, today: string): Promise<OrchestratorOutput | undefined> {
   const driver = isDriver(input.state.settings)
   const awaiting = input.pendingClarification?.field === 'money-notation' ? input.pendingClarification : undefined
-  const { notes } = inspectMoneyNotation(input.message, driver, !!awaiting)
+  const weights = input.state.settings.profile === 'autonomo'
+  const { notes } = inspectMoneyNotation(input.message, driver, !!awaiting, weights)
   if (!notes.length) {
     if (!awaiting) return undefined
     const amount = exactMoneyAnswer(input.message, true)
@@ -1652,7 +1654,7 @@ async function prepareUnsafeMoney(input: OrchestratorInput, today: string): Prom
     const ownDay = sharedDate?.kind === 'date' && dates.length === 1 ? findDate(part, today) : undefined
     const temporalText = inheritedDate && !ownDay ? `em ${inheritedDate} ` : ''
     if (ownDay?.kind === 'date') inheritedDate = ownDay.date
-    const inspection = inspectMoneyNotation(text, driver, !!awaiting)
+    const inspection = inspectMoneyNotation(text, driver, !!awaiting, weights)
     if (inspection.notes.length) {
       if (notes.length === 1 && inspection.tokens.length === 1) moneyNotation = { statement: temporalText + text, token: inspection.tokens[0] }
       continue

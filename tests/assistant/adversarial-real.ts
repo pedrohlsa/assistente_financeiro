@@ -15948,6 +15948,29 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QA — peso permite três casas decimais e só o total arredonda em centavos.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    for (const [i, [message, amount]] of ([
+      ['comprei 2090 gramas de queijo a 58,50 reais o quilo no Atacadão', 122.27],
+      ['comprei 2.090 gramas de queijo a 58,50 reais o quilo no Atacadão', 122.27],
+      ['comprei 2,090 kg de queijo a 58,50 o quilo no Atacadão', 122.27],
+      ['comprei 1,250 kg de carne a 19,99 o quilo no Mercado Central', 24.99],
+      ['comprei 250,5 g de queijo a 24,99 reais o quilo no mercado', 6.26],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QA-peso-milesimo-e-arredondamento-' + i, { message, response }, amount,
+        response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'expense'
+        && a.category === 'alimentacao' && a.amount === amount))
+    }
+    const price = await orchestrate({ state, today, message: 'comprei 2,090 kg de queijo a 8,500 reais o quilo', remoteEnabled: false })
+    out.push(result('QA-peso-preco-ambiguo-ainda-pede-moeda', price.response, 'pergunta pelos R$ 8,500, sem confundir o peso 2,090 kg com dinheiro',
+      price.response.mode === 'clarify' && price.response.clarification.field === 'money-notation' && !price.response.actions.length
+      && price.response.reply.includes('8,500') && !price.response.reply.includes('2,090')))
+  }
+
   return out
 }
 

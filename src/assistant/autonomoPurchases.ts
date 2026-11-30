@@ -47,10 +47,24 @@ const SPOKEN_DAY = String.raw`(?:hoje|hj|ontem|anteontem)`
 const AMOUNT = String.raw`(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais)?`
 const SHOPPING = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)fiz\s+(?:(?:o|a|as)\s+)?(mercado|feira|compras?)\s+(?:(?:de|por)\s+)?(${AMOUNT})(?=\s|[.!]|$)(.*)$`, 'iu')
 const SHOPPING_PLACE = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)fiz\s+(?:as?\s+)?compras?\s+(.+?)\s+(?:deu|ficou|foi)\s+(${AMOUNT})(?=\s|[.!]|$)(.*)$`, 'iu')
-const WEIGHTED = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)comprei\s+(\d+(?:[.,]\d+)?)\s*(kg|quilo[s]?|g|grama[s]?)\s+d[eo]\s+([\p{L}][\p{L}\p{M}'’ -]*?)(?=\s+(?:a|por|no|na|${SPOKEN_DAY})\s|\s+${SPOKEN_DAY}$|[.!]|$)(.*)$`, 'iu')
+const WEIGHTED = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)comprei\s+(\d+(?:[.,]\d+)*)\s*(kg|quilo[s]?|g|grama[s]?)\s+d[eo]\s+([\p{L}][\p{L}\p{M}'’ -]*?)(?=\s+(?:a|por|no|na|${SPOKEN_DAY})\s|\s+${SPOKEN_DAY}$|[.!]|$)(.*)$`, 'iu')
 const WEIGHT_PRICE = new RegExp(String.raw`^\s+(a|por)\s+(${AMOUNT})(?:\s+(?:(?:o|por(?:\s+o)?|cada)\s+(kg|quilo[s]?|g|grama[s]?)))?(?=\s|[.!]|$)(.*)$`, 'iu')
 const UNPRICED_CONTAINERS = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)comprei\s+\d{1,4}\s+(?:caixas?|pacotes?|garrafas?|latas?|sacos?|bandejas?|unidades?)\s+d[eo]\s+([\p{L}][\p{L}\p{M}'’ -]*)[.!]*$`, 'iu')
 const gramUnit = (unit: string) => /^(?:g|gramas?)$/i.test(unit)
+
+/** Peso usa a vírgula como separador decimal, inclusive nos milésimos de kg. */
+function weightedPrice(quantity: string, unit: string, price: number, billingUnit: string): number {
+  const centsPerUnit = Math.round(price * 100)
+  if (!Number.isSafeInteger(centsPerUnit) || centsPerUnit <= 0) return NaN
+  const comma = quantity.lastIndexOf(',')
+  const dot = quantity.lastIndexOf('.')
+  const decimal = comma >= 0 ? comma : dot >= 0 && quantity.length - dot - 1 !== 3 ? dot : -1
+  const places = decimal < 0 ? 0 : quantity.length - decimal - 1
+  const weight = BigInt(quantity.replace(/[.,]/g, ''))
+  const numerator = weight * BigInt(centsPerUnit) * (gramUnit(unit) ? 1n : 1000n)
+  const scale = (10n ** BigInt(places)) * (gramUnit(billingUnit) ? 1n : 1000n)
+  return Number((numerator * 2n + scale) / (scale * 2n)) / 100
+}
 
 const MARKET_FIRST_TOTAL = new RegExp(String.raw`^(n[oa]\s+.+?)\s+(?:foi|foram|deu|ficou)\s+(${AMOUNT})\s+(${SPOKEN_DAY})$`, 'iu')
 const MARKET_FIRST_VERB = new RegExp(String.raw`^(?:${SPOKEN_DAY}\s+)?(?:gastei|paguei|comprei)\s+${AMOUNT}\s+`, 'iu')
@@ -98,9 +112,8 @@ export function normalizeGrocerySpend(text: string): string {
     const [, preposition, value, billingUnit, rest] = price
     const paid = parseMoney(value.replace(/^r\$\s*|\s+reais$/gi, ''))
     if (!billingUnit && preposition.toLowerCase() === 'a') return `${day}comprei ${item}${rest}`
-    const kilos = parseMoney(quantity) / (gramUnit(unit) ? 1000 : 1)
-    const total = billingUnit ? Math.round((gramUnit(billingUnit) ? kilos * 1000 : kilos) * paid * 100) / 100 : paid
-    return total > 0 ? `${day}gastei ${String(total).replace('.', ',')} de ${item}${rest}` : `${day}comprei ${item}${rest}`
+    const total = billingUnit ? weightedPrice(quantity, unit, paid, billingUnit) : paid
+    return Number.isFinite(total) && total > 0 ? `${day}gastei ${String(total).replace('.', ',')} de ${item}${rest}` : `${day}comprei ${item}${rest}`
   }
   const named = said.match(SHOPPING_PLACE)
   if (named && spokenMarketName(named[2])) return `${named[1]}gastei ${named[3]} ${named[2]}${named[4]}`
