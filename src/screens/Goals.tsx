@@ -7,6 +7,7 @@ import {
 } from '../services/profile'
 import { addDays, fmtBRL, fromISO, parseMoney, todayISO } from '../utils/format'
 import { EmptyState, MoneyInput, Progress, Sheet, useToast } from '../components/ui'
+import { BusinessProfitGoal } from '../components/BusinessHome'
 import { GoalForm } from '../components/forms'
 import { FinancialGoal } from '../models/types'
 
@@ -164,8 +165,10 @@ export default function Goals() {
         </div>
       )}
 
+      {msg.profitGoal && <BusinessProfitGoal goal={msg.profitGoal} />}
+
       {/* META MENSAL PARA GUARDAR — perfis não motoristas */}
-      {!driverMode && (
+      {!driverMode && !msg.profitGoal && (
         <div className={`card ${msg.reached ? 'celebrate' : ''}`}>
           <h3 className="muted">Meta mensal para guardar</h3>
           <div className="big-number" style={{ margin: '4px 0 10px' }}>{fmtBRL(msg.target)}</div>

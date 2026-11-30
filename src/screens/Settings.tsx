@@ -3,12 +3,10 @@ import React, { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { resetAllData, useStore } from '../store/store'
 import { monthKey, parseMoney, todayISO, uid } from '../utils/format'
-import { catById } from '../data/categories'
-import { monthStats, monthlySavingGoal } from '../services/calc'
-import { ConfirmDialog, useToast } from '../components/ui'
-import { GOAL_CADENCE_LABEL, GoalCadence, goalCadenceOf, isDriver, normalizeProfile, PROFILE_LABEL, PROFILE_OPTIONS } from '../services/profile'
+import { ConfirmDialog, MoneyInput, useToast } from '../components/ui'
+import { GOAL_CADENCE_LABEL, GoalCadence, goalCadenceOf, isBusiness, isDriver, monthlyTargetLabel, normalizeProfile, PROFILE_LABEL, PROFILE_OPTIONS } from '../services/profile'
 import { canShareFile, saveTextFile, shareTextFile } from '../services/exportFile'
-import { csvCell } from '../utils/text'
+import { backupJson, monthlySummaryCsv, transactionsCsv } from '../services/financialExports'
 
 const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 
@@ -18,6 +16,7 @@ export default function SettingsScreen() {
   const navigate = useNavigate()
   const s = state.settings
   const driverMode = isDriver(s)
+  const businessMode = isBusiness(s)
   const fileRef = useRef<HTMLInputElement>(null)
   const [newCat, setNewCat] = useState('')
   const [newCatType, setNewCatType] = useState<'income' | 'expense'>('expense')
@@ -48,44 +47,14 @@ export default function SettingsScreen() {
   }
 
   const exportBackup = () =>
-    download(
-      JSON.stringify(state, null, 2),
-      `assistfin-backup-${todayISO()}.json`,
-      'application/json',
-      'Backup',
-    )
+    download(backupJson(state), `assistfin-backup-${todayISO()}.json`, 'application/json', 'Backup')
 
-  /** CSV de todas as movimentações (14.10). */
-  const exportCsv = () => {
-    const rows = [
-      ['data', 'tipo', 'valor', 'categoria', 'descricao', 'origem', 'pagamento', 'origem_registro'].join(','),
-      ...state.transactions
-        .slice()
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .map(t => [t.date, t.type, t.amount.toFixed(2), catById(state.categories, t.category).name,
-          t.description, t.origin, t.paymentMethod, t.source].map(csvCell).join(',')),
-    ].join('\n')
-    download('﻿' + rows, `assistfin-movimentacoes-${todayISO()}.csv`, 'text/csv;charset=utf-8', 'CSV')
-  }
+  const exportCsv = () =>
+    download(transactionsCsv(state), `assistfin-movimentacoes-${todayISO()}.csv`, 'text/csv;charset=utf-8', 'CSV')
 
-  /** Resumo do mês em CSV (14.10). */
   const exportMonthlySummary = () => {
-    const m = monthStats(state)
-    const sg = monthlySavingGoal(state)
-    const lines = [
-      ['indicador', 'valor'].join(','),
-      ...[
-        ['Mês', monthKey(todayISO())],
-        ['Entradas', m.income.toFixed(2)],
-        ['Despesas', m.expense.toFixed(2)],
-        ['Resultado líquido', (m.income - m.expense).toFixed(2)],
-        ['Guardado de verdade', sg.saved.toFixed(2)],
-        ['Ainda disponível', sg.stillAvailable.toFixed(2)],
-        ['Meta mensal', sg.target.toFixed(2)],
-      ].map(r => r.map(csvCell).join(',')),
-      ...(driverMode ? [['KM', String(m.km)], ['Viagens', String(m.trips)]].map(r => r.map(csvCell).join(',')) : []),
-    ].join('\n')
-    download('﻿' + lines, `assistfin-resumo-${monthKey(todayISO())}.csv`, 'text/csv;charset=utf-8', 'Resumo mensal')
+    const today = todayISO()
+    download(monthlySummaryCsv(state, today), `assistfin-resumo-${monthKey(today)}.csv`, 'text/csv;charset=utf-8', 'Resumo mensal')
   }
 
   /** Importa validando e perguntando antes de substituir (14.10). */
@@ -102,6 +71,7 @@ export default function SettingsScreen() {
       }
       setPendingImport(parsed)
     }
+    reader.onerror = () => toast({ text: 'Não consegui ler o backup. Seus dados foram mantidos.' })
     reader.readAsText(file)
   }
 
@@ -155,6 +125,9 @@ export default function SettingsScreen() {
             </div>
           </div>
         </div>
+      ) : businessMode ? (
+        <BusinessTargetField key={s.monthlyProfitTarget} label={monthlyTargetLabel(s)} value={s.monthlyProfitTarget} onSave={monthlyProfitTarget =>
+          dispatch({ type: 'settings', patch: { monthlyProfitTarget } })} />
       ) : (
         <div className="card stack">
           <h3>Planejamento mensal</h3>
@@ -238,13 +211,13 @@ export default function SettingsScreen() {
       </div>
 
       {/* RITMO EXIBIDO NAS METAS (itens 36 e 37) — preferência visual dos
-          objetivos de compra. Não muda a meta diária do motorista nem a
-          frequência das contas recorrentes. */}
+          objetivos de compra. Não muda a frequência das contas recorrentes.
+        */}
       <div className="card stack">
         <h3>Ritmo exibido no app</h3>
         <p className="tiny">
-          A opção escolhida aqui será refletida na tela inicial e nas metas. Ela muda
-          o período exibido, não transforma previsões em movimentações realizadas.
+          {businessMode ? "Essa opção muda o ritmo dos objetivos de compra. A meta de lucro continua mensal." :
+            "A opção escolhida aqui será refletida na tela inicial e nas metas. Ela muda o período exibido, não transforma previsões em movimentações realizadas."}
         </p>
         <div className="chips">
           {(['daily', 'weekly', 'monthly'] as GoalCadence[]).map(c => (
@@ -392,7 +365,7 @@ export default function SettingsScreen() {
         open={confirmClearActivity}
         onClose={() => setConfirmClearActivity(false)}
         title="Limpar lançamentos e trabalho?"
-        text="Isso apaga movimentações, abastecimentos, manutenções, km, viagens, horas e conversa. Seu perfil, veículo, contas, orçamentos, metas e cartões continuam cadastrados."
+        text={businessMode ? "Isso apaga os lançamentos, a conversa e os registros de atividade de todos os perfis. Perfil, contas, orçamentos, metas e cartões são mantidos." : "Isso apaga movimentações, abastecimentos, manutenções, km, viagens, horas e conversa. Seu perfil, veículo, contas, orçamentos, metas e cartões continuam cadastrados."}
         actions={[{
           label: 'Limpar registros',
           tone: 'danger',
@@ -414,6 +387,19 @@ export default function SettingsScreen() {
           onClick: () => { setConfirmReset(false); resetAllData(dispatch) },
         }]}
       />
+    </div>
+  )
+}
+
+function BusinessTargetField({ label, value, onSave }: { label: string; value: number; onSave: (value: number) => void }) {
+  const [input, setInput] = useState(() => String(value))
+  return (
+    <div className="card field">
+      <label htmlFor="business-profit-target">{label} (R$)</label>
+      <MoneyInput id="business-profit-target" value={input} onChange={setInput} onBlur={event => {
+        const amount = parseMoney(event.target.value)
+        if (Number.isFinite(amount) && amount >= 0 && amount !== value) onSave(amount)
+      }} />
     </div>
   )
 }

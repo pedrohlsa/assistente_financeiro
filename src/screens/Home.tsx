@@ -9,7 +9,8 @@ import { MoneyInput, Progress, EmptyState, Sheet } from '../components/ui'
 import { SavingForm } from '../components/forms'
 import PendingRecurrings from '../components/PendingRecurrings'
 import { uid } from '../utils/format'
-import { goalCadenceOf } from '../services/profile'
+import { BusinessHome } from '../components/BusinessHome'
+import { goalCadenceOf, isDriver as isDriverProfile } from '../services/profile'
 
 const ALL_CARDS: { id: string; label: string; value: (s: any, ts: any, kc: any) => string }[] = [
   { id: 'km', label: 'KM rodados', value: (_s, ts) => fmtNum(ts.km, 0) + ' km' },
@@ -34,7 +35,7 @@ export default function Home() {
   const [showForecastMath, setShowForecastMath] = useState(false)
   const [savingOpen, setSavingOpen] = useState(false)
 
-  const isDriver = state.settings.profile === 'driver'
+  const isDriver = isDriverProfile(state.settings)
   const ts = useMemo(() => todayStats(state), [state])
   const goal = useMemo(() => dailyGoal(state), [state])
   const insights = useMemo(() => generateInsights(state), [state])
@@ -117,7 +118,12 @@ export default function Home() {
   const saveBalance = () => {
     // Informar o saldo reancora a partir de agora — o que veio antes já está
     // embutido no número digitado.
-    dispatch({ type: 'settings', patch: { balance: parseMoney(balanceInput) || 0, balanceAsOf: nowStamp() } })
+    const amount = parseMoney(balanceInput)
+    if (msg.profitGoal && !Number.isFinite(amount)) {
+      setEditingBalance(false)
+      return
+    }
+    dispatch({ type: 'settings', patch: { balance: amount || 0, balanceAsOf: nowStamp() } })
     setEditingBalance(false)
   }
 
@@ -127,7 +133,7 @@ export default function Home() {
         <h1>{greeting()}{state.settings.name ? `, ${state.settings.name}` : ''}</h1>
         {state.settings.demo && <span className="badge warn">demo</span>}
       </div>
-      <p className="muted small" style={{ marginBottom: 16 }}>{headline}</p>
+      {!msg.profitGoal && <p className="muted small" style={{ marginBottom: 16 }}>{headline}</p>}
 
       {/* MODO BANCO — saldo em conta */}
       <div className="card" style={{ padding: '13px 16px' }}>
@@ -165,7 +171,9 @@ export default function Home() {
       {/* CONFIRMAÇÃO DE RECORRENTES — nada é lançado sozinho (14.2) */}
       <PendingRecurrings />
 
-      {!hasData && (
+      {msg.profitGoal && <BusinessHome goal={msg.profitGoal} />}
+
+      {!hasData && !msg.profitGoal && (
         <div className="card">
           <EmptyState emoji="🍃" text="Seu financeiro está quietinho por aqui." cta="Adicionar primeira movimentação" onCta={() => navigate('/assistente')} />
           {/* Dados de demonstração são ferramenta de desenvolvimento — nunca
@@ -176,7 +184,7 @@ export default function Home() {
         </div>
       )}
 
-      {hasData && !isDriver && (
+      {hasData && !isDriver && !msg.profitGoal && (
         <>
           {/* META MENSAL PARA GUARDAR (perfis não-motorista) */}
           <div className={`card ${msg.reached ? 'celebrate' : ''}`}>

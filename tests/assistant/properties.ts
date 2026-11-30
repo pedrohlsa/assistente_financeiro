@@ -1900,10 +1900,13 @@ export async function runProperties(): Promise<PropertyReport> {
     // Aspas internas continuam dobradas, como o formato exige.
     if (csvCell('diz "oi"') !== '"diz ""oi"""') return `escape de aspas quebrou: ${csvCell('diz "oi"')}`
 
-    // E a tela de Configurações precisa REALMENTE usar o helper.
-    const tela = readFileSync(new URL('../../src/screens/Settings.tsx', import.meta.url), 'utf8')
-    if (/const esc = \(v: any\) =>/.test(tela)) return 'Settings.tsx ainda tem o escape antigo, sem proteção de fórmula'
-    if (!tela.includes('csvCell')) return 'Settings.tsx não usa csvCell'
+    const settings = readFileSync(new URL('../../src/screens/Settings.tsx', import.meta.url), 'utf8')
+    const analytics = readFileSync(new URL('../../src/screens/Analytics.tsx', import.meta.url), 'utf8')
+    const exports = readFileSync(new URL('../../src/services/financialExports.ts', import.meta.url), 'utf8')
+    if (!settings.includes('transactionsCsv(state)') || !settings.includes('monthlySummaryCsv(state,') ||
+      !analytics.includes('analyticsCsv(state,') || !exports.includes('csvCell(t.description)')) {
+      return 'a exportação precisa usar o gerador de CSV com proteção de fórmula'
+    }
     return null
   })
   // --- 84. Parar de salvar não pode ser silencioso ----------------------

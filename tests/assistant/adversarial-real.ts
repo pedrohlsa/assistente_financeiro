@@ -4,7 +4,7 @@ import type { AppState } from '../../src/models/types'
 import { orchestrate } from '../../src/assistant/orchestrator'
 import { segment } from '../../src/assistant/clauses'
 import { findDate } from '../../src/assistant/dates'
-import { fuelCostBasis, analyzeRide, balanceOutlook, balanceOutlookText, budgetUsage, cashObligationsUntil, dailyGoal as dailyGoalCalc, categoryBreakdown, currentBalance, kmCost, monthlyProjections, occurrencesBetween, pendingRecurrings, periodStats, possibleRecurringTransactions, recurringLinkAction, transactionOccurrence, upcomingBills } from '../../src/services/calc'
+import { fuelCostBasis, analyzeRide, balanceOutlook, balanceOutlookText, budgetUsage, cashObligationsUntil, dailyGoal as dailyGoalCalc, categoryBreakdown, currentBalance, kmCost, monthlySavingGoal, monthlyProjections, occurrencesBetween, pendingRecurrings, periodStats, possibleRecurringTransactions, recurringLinkAction, transactionOccurrence, upcomingBills } from '../../src/services/calc'
 import { buildInstallments, cardInvoice, cardOutstanding, cardsOverview, commitmentTimeline, futureInstallmentPaymentDate, futureInvoicePaymentDate, invoiceOpenAmount, planProgress, splitInstallmentAmounts } from '../../src/services/cards'
 import { applyBatchPure } from '../../src/assistant/execute'
 import { buildCapabilities } from '../../src/assistant/capabilities'
@@ -15340,6 +15340,64 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       defaults.join(',') === 'corridas,atendimentos,corridas' &&
       wanted.every(id => business.categories.some(c => c.id === id)) &&
       driver.categories.every(c => back.categories.includes(c))))
+  }
+
+  // SAL — lançamento rápido, resultado realizado e arquivos.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'negocio', monthlyProfitTarget: 1500 })
+    const quickPath = '../../src/services/businessQuickEntry'
+    const calcPath = '../../src/services/calc'
+    const filesPath = '../../src/services/financialExports'
+    const quick = await import(quickPath).catch(() => undefined)
+    const calc = await import(calcPath)
+    const files = await import(filesPath).catch(() => undefined)
+    const complete = [
+      quick?.prepareBusinessQuickEntry(state, 'income', '1.250,75', today, '', today),
+      quick?.prepareBusinessQuickEntry(state, 'materials', '38,90', today, '=2+2, "cola"', today),
+      quick?.prepareBusinessQuickEntry(state, 'expenses', '210,05', today, 'Luz do salão', today),
+    ]
+    const valid = complete.every(x => x?.ok)
+    out.push(result('SAL-lancamento-rapido', complete, 'Três movimentos em centavos exatos e data preservada',
+      valid && complete[0].action.amount === 1250.75 && complete[0].action.category === 'atendimentos' &&
+      !complete[0].action.description && complete[1].action.amount === 38.9 && complete[1].action.category === 'material-produtos' &&
+      complete[2].action.amount === 210.05 && complete[2].action.category === 'despesas-salao' && complete.every(x => x.action.date === today)))
+    const invalid = ['', 'NaN', 'Infinity', '-12,50', 'zero'].every(value => quick?.prepareBusinessQuickEntry(state, 'income', value, today, '', today)?.ok === false)
+    out.push(result('SAL-rapido-invalido', invalid, 'Rejeitar valores, data futura e uso fora do perfil',
+      invalid && quick?.prepareBusinessQuickEntry(state, 'income', '12', addDays(today, 1), '', today)?.ok === false
+      && quick?.prepareBusinessQuickEntry(buildState({ profile: 'driver' }), 'income', '12', today, '', today)?.ok === false))
+    const ledger = valid ? applyBatchPure(state, complete.map((v, i) => ({ id: 'sal-' + i, action: v.action })),
+      { batchId: 'sal-round-trip', stamp: today + 'T10:00:01' }).state : state
+    ledger.transactions.push(
+      { id: 'sal-pessoal', type: 'income', amount: 9000, date: today, category: 'salario', profileAtCreation: 'clt' },
+      { id: 'sal-futuro', type: 'income', amount: 10000, date: addDays(today, 1), category: 'atendimentos' },
+      { id: 'sal-financiado', type: 'financed-cash-inflow', amount: 100, date: today, category: 'atendimentos' },
+      { id: 'sal-reserva', type: 'saving', amount: 4999, date: today, category: 'reserva' },
+    )
+    const summary = calc.businessPeriodStats?.(ledger, today.slice(0, 8) + '01', today, today)
+    out.push(result('SAL-resumo-confirmado', summary, '1250,75 − 38,90 − 210,05 = 1001,80',
+      summary?.income === 1250.75 && summary?.materials === 38.9 && summary?.expenses === 210.05 && summary?.profit === 1001.8))
+    const monthlyGoal = monthlySavingGoal(ledger, today)
+    out.push(result('SAL-meta-lucro', monthlyGoal, 'Meta de 1500 com 1001,80 realizados e 498,20 faltantes',
+      monthlyGoal.profitGoal?.target === 1500 && monthlyGoal.profitGoal.realized === 1001.8 &&
+      monthlyGoal.profitGoal.missing === 498.2 && !monthlyGoal.profitGoal.reached))
+
+    const csv = files?.transactionsCsv(ledger)
+    const analytics = files?.analyticsCsv(ledger, today, today)
+    const monthly = files?.monthlySummaryCsv(ledger, today)
+    out.push(result('SAL-export-CSV', { csv, analytics, monthly }, 'CSV com centavos, aspas, data e texto protegido em cada exportação',
+      !!csv?.includes('"38.90"') && csv.includes('"\'=2+2, ""cola"""') &&
+      !!analytics?.includes('"38,90"') && analytics.includes('"\'=2+2, ""cola"""') &&
+      !!monthly?.includes('"Lucro do salão no mês","1001.80"') && !/NaN|Infinity|Viagens/.test(monthly)))
+    const backup = files?.backupJson(ledger)
+    const restored = backup && reducer(state, { type: 'hydrate', state: JSON.parse(backup) })
+    const merged = backup && reducer(ledger, { type: 'mergeState', state: JSON.parse(backup) })
+    out.push(result('SAL-ida-e-volta-JSON', { restored: restored?.transactions, merged: merged?.transactions.length },
+      'JSON restaura movimentos, categorias, meta e lote; mesclar de novo não duplica',
+      !!restored && restored.settings.profile === 'negocio' && restored.settings.monthlyProfitTarget === 1500 &&
+      JSON.stringify(restored.transactions) === JSON.stringify(ledger.transactions) &&
+      JSON.stringify(restored.categories) === JSON.stringify(ledger.categories) &&
+      restored.assistantJournal?.some(x => x.batchId === 'sal-round-trip') && merged?.transactions.length === ledger.transactions.length))
   }
 
   return out

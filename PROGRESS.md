@@ -8033,3 +8033,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - Fusão por ID em cadastro, troca de perfil e restauração. Categorias legadas, personalizadas e arquivadas são preservadas; objetos inválidos são descartados na fronteira. Atendimentos é o padrão de receita do perfil.
 - O regressivo de categoria padrão mantém Corridas no motorista e exige Atendimentos no negócio. A bateria de categorias falhou antes do ajuste.
+
+## Negócio próprio — 3. Home, lançamento rápido, meta e exportação
+
+- Entrou, Produto e Gasto do salão usam o formulário curto, `MoneyInput` e `validateAction`. O resumo realizado usa centavos e as quatro categorias do negócio. A meta usa o alvo mensal existente e progresso pelo lucro, separado da reserva e do saldo.
+- As exportações de Configurações e Análises usam a porta comum de download e a proteção CSV para texto. O resumo exportado do negócio repete o cálculo da Home. O JSON completo inclui lançamentos, perfil, categorias, meta e journal.
+- Seis regressões SAL ficaram vermelhas antes da etapa, incluindo restauração/mesclagem e valores com centavos nos arquivos.
