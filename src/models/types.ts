@@ -513,6 +513,24 @@ export interface AssistantPreference {
   source: 'user-explicit'
 }
 
+export interface BusinessClient {
+  id: string
+  name: string
+  phone?: string
+}
+
+export type BusinessAppointmentStatus = 'scheduled' | 'completed' | 'cancelled'
+
+export interface BusinessAppointment {
+  id: string
+  clientId: string
+  service: string
+  date: string
+  time?: string
+  notes?: string
+  status?: BusinessAppointmentStatus
+}
+
 export interface AppState {
   settings: Settings
   transactions: Transaction[]
@@ -543,4 +561,6 @@ export interface AppState {
   assistantJournal?: AssistantJournalEntry[]
   /** Vocabulário ensinado explicitamente; afeta apenas mensagens futuras. */
   assistantPreferences?: AssistantPreference[]
+  businessClients?: BusinessClient[]
+  businessAppointments?: BusinessAppointment[]
 }

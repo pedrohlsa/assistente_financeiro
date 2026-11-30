@@ -88,6 +88,7 @@ export function BusinessHome({ goal }: { goal: NonNullable<MonthlySavingGoal['pr
               onClick={() => setEntry(item)}>{item.label}</button>
           ))}
         </div>
+        <Link to="/agenda" className="btn btn-soft btn-block">Agenda e clientes</Link>
       </div>
       <div className="card stack">
         <div>

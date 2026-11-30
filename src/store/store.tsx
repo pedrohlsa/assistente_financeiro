@@ -7,9 +7,10 @@ import {
   AppState, Transaction, WorkSession, FuelRecord, MaintenanceItem, FinancialGoal,
   Deficit, RecurringExpense, RecurrenceOccurrence, Budget, ChatMessage, ProposedAction, Settings, Vehicle, ParsedAction, Category,
   CreditCard, InstallmentPlan, Installment, CardPayment, RecurringCardCharge,
-  AssistantJournalEntry, AssistantPreference,
+  AssistantJournalEntry, AssistantPreference, BusinessClient, BusinessAppointment,
 } from '../models/types'
 import { DEFAULT_CATEGORIES, mergeDefaultCategories } from '../data/categories'
+import { businessClientError, businessAppointmentError, validBusinessClient, validBusinessAppointment } from '../services/businessCalendar'
 import { buildDemoData } from '../data/demo'
 import { addDays, monthKey, nowPaymentTime, nowStamp, nowTime, todayISO, uid } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
@@ -86,6 +87,9 @@ function normalizeState(raw: any): AppState {
     // Fusão, não substituição: quem já usava o app recebe as categorias padrão
     // novas sem perder as personalizadas nem o estado "arquivada".
     categories: mergeDefaultCategories(savedObjects<Category>(raw?.categories), settings),
+    businessClients: Array.isArray(raw?.businessClients) ? savedObjects<BusinessClient>(raw.businessClients).filter(validBusinessClient) : undefined,
+    businessAppointments: Array.isArray(raw?.businessAppointments)
+      ? savedObjects<BusinessAppointment>(raw.businessAppointments).filter(validBusinessAppointment) : undefined,
     workSessions: savedObjects(raw?.workSessions),
     fuelRecords: savedObjects(raw?.fuelRecords),
     maintenance: savedObjects(raw?.maintenance),
@@ -135,6 +139,8 @@ type ConfirmRecurring = {
 type Action =
   | { type: 'hydrate'; state: AppState }
   | { type: 'settings'; patch: Partial<Settings> }
+  | { type: 'saveBusinessClient'; client: BusinessClient }
+  | { type: 'saveBusinessAppointment'; appointment: BusinessAppointment }
   | { type: 'addTx'; tx: Transaction }
   | { type: 'removeTx'; id: string }
   | { type: 'restoreTx'; tx: Transaction; occurrence?: TransactionOccurrence }
@@ -204,6 +210,12 @@ function withInstallmentProgress(s: AppState, installments: Installment[], plan:
     ? { ...p, status } : p) }
 }
 
+function saveById<T extends { id: string }>(current: T[], item: T): T[] {
+  return current.some(entry => entry.id === item.id)
+    ? current.map(entry => entry.id === item.id ? item : entry)
+    : [...current, item]
+}
+
 export function reducer(s: AppState, a: Action): AppState {
   switch (a.type) {
     // Backup antigo (sem cartões/parcelas) precisa ser normalizado, senão o app quebra.
@@ -222,6 +234,11 @@ export function reducer(s: AppState, a: Action): AppState {
       return { ...s, assistantPreferences: mergePreferenceLists(s.assistantPreferences || [], [a.preference]) }
     }
     case 'assistantPreferenceRemove': return { ...s, assistantPreferences: (s.assistantPreferences || []).filter(p => p.id !== a.id) }
+    case 'saveBusinessClient':
+      return businessClientError(s, a.client) ? s : { ...s, businessClients: saveById(s.businessClients || [], a.client) }
+    case 'saveBusinessAppointment':
+      return businessAppointmentError(s, a.appointment) ? s
+        : { ...s, businessAppointments: saveById(s.businessAppointments || [], a.appointment) }
     case 'addTx': {
       if (!validPaymentDate(a.tx.date)) return s
       return { ...s, transactions: [{ ...a.tx,
@@ -334,6 +351,12 @@ export function reducer(s: AppState, a: Action): AppState {
         ...s,
         settings,
         transactions: byId(s.transactions, a.state.transactions),
+        ...(a.state.businessClients && {
+          businessClients: byId(s.businessClients || [], savedObjects<BusinessClient>(a.state.businessClients).filter(validBusinessClient)),
+        }),
+        ...(a.state.businessAppointments && {
+          businessAppointments: byId(s.businessAppointments || [], savedObjects<BusinessAppointment>(a.state.businessAppointments).filter(validBusinessAppointment)),
+        }),
         categories: isBusiness(settings) ? mergeDefaultCategories(categories, settings) : categories,
         workSessions: byId(s.workSessions, a.state.workSessions),
         fuelRecords: byId(s.fuelRecords, a.state.fuelRecords),

@@ -7,8 +7,8 @@ import { addDays, fromISO, nowPaymentTime, parseMoney, todayISO, uid, fmtBRL } f
 import { describeRecurrence, occurrencesBetween } from '../services/calc'
 import { validPaymentDate } from '../services/cards'
 import { sentenceCase } from '../utils/text'
-import { guessCategory } from '../data/categories'
-import { defaultIncomeCategory, isDriver } from '../services/profile'
+import { guessCategory, isEntryCategoryVisible } from '../data/categories'
+import { defaultIncomeCategory, isBusiness, isDriver } from '../services/profile'
 
 const PAYMENTS = ['Dinheiro', 'Pix', 'Débito', 'Crédito', 'Outro']
 
@@ -16,6 +16,7 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
   const { state, dispatch } = useStore()
   const toast = useToast()
   const driverMode = isDriver(state.settings)
+  const businessMode = isBusiness(state.settings)
   const [type, setType] = useState<CategoryType>(initialType || 'expense')
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState('')
@@ -26,8 +27,9 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
   const [note, setNote] = useState('')
   const [showMore, setShowMore] = useState(false)
 
-  const cats = state.categories.filter(c => c.type === type && !c.archived)
-  const suggested = description ? guessCategory(description, type) : undefined
+  const cats = state.categories.filter(c => c.type === type && !c.archived && isEntryCategoryVisible(c, state.settings))
+  const guess = description ? guessCategory(description, type) : undefined
+  const suggested = !businessMode || cats.some(c => c.id === guess) ? guess : undefined
   const today = todayISO()
   const dateValid = validPaymentDate(date, today)
 
@@ -36,7 +38,7 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
     if (!(v > 0) || !validPaymentDate(date)) return
     const tx: Transaction = {
       id: uid(), type, amount: v,
-      category: category || suggested || (type === 'income' ? 'outros-in' : 'outros-out'),
+      category: category || suggested || (type === 'income' ? (businessMode ? defaultIncomeCategory(state.settings) : 'outros-in') : 'outros-out'),
       description: description || undefined, origin: origin || undefined,
       date, time: date === todayISO() ? nowPaymentTime() : undefined, paymentMethod: payment, note: note || undefined, source: 'manual',
       profileAtCreation: state.settings.profile,
@@ -333,7 +335,7 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
   const [category, setCategory] = useState(defaultKind === 'income' ? 'salario' : 'casa')
   const [askReceived, setAskReceived] = useState(false)
 
-  const catList = state.categories.filter(c => c.type === kind && !c.archived)
+  const catList = state.categories.filter(c => c.type === kind && !c.archived && isEntryCategoryVisible(c, state.settings))
   const switchKind = (k: 'income' | 'expense') => {
     setKind(k)
     setCategory(k === 'income' ? 'salario' : 'casa')
@@ -526,7 +528,7 @@ export function BudgetForm({ onDone }: { onDone: () => void }) {
     <div className="stack">
       <div className="field"><label>Categoria</label>
         <select className="input" value={category} onChange={e => setCategory(e.target.value)}>
-          {state.categories.filter(c => c.type === 'expense' && !c.archived).map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+          {state.categories.filter(c => c.type === 'expense' && !c.archived && isEntryCategoryVisible(c, state.settings)).map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
         </select>
       </div>
       <div className="field"><label>Limite mensal (R$)</label><MoneyInput autoFocus value={limit} onChange={setLimit} /></div>

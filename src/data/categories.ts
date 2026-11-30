@@ -1,5 +1,5 @@
 import { Category, Settings } from '../models/types'
-import { BUSINESS_CATEGORIES, isBusiness } from '../services/profile'
+import { BUSINESS_CATEGORIES, isBusiness, isDrivingExpense, RIDE_INCOME_CATEGORIES } from '../services/profile'
 
 export const DEFAULT_CATEGORIES: Category[] = [
   // Receitas
@@ -50,6 +50,11 @@ export const catById = (cats: Category[], id: string): Category =>
  */
 export const usableCategories = (cats: Category[]): Category[] =>
   cats.filter(c => !c.archived || c.id === 'reserva')
+
+export function isEntryCategoryVisible(category: Category, settings: Settings): boolean {
+  if (isBusiness(settings)) return !isDrivingExpense(category.id) && !RIDE_INCOME_CATEGORIES.includes(category.id)
+  return !Object.values(BUSINESS_CATEGORIES).some(id => id === category.id)
+}
 
 /**
  * Funde as categorias padrão nas categorias já salvas do usuário.

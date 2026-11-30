@@ -17,6 +17,8 @@ import { monthKey } from '../utils/format'
 import { currentBalance } from '../services/calc'
 import { sentenceCase } from '../utils/text'
 
+import { isEntryCategoryVisible } from '../data/categories'
+
 const CARD_COLORS = ['#6C5CE7', '#0984E3', '#00B894', '#E17055', '#D63031', '#2D3436']
 
 /**
@@ -273,7 +275,7 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
   const preview = dateValid && financedV > 0 && n ? simulatePurchase(financedV, n, firstDue) : null
   const amounts = financedV > 0 && n ? splitInstallmentAmounts(financedV, n) : []
 
-  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived)
+  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isEntryCategoryVisible(c, state.settings))
   const valid = principalV > 0 && n !== null && dateValid
 
   const save = () => {
@@ -530,7 +532,7 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
   const n = countOk ?? 1
   const paidCount = Math.min(Math.max(parseInt(alreadyPaid, 10) || 0, 0), n)
   const amounts = financedV > 0 && countOk ? splitInstallmentAmounts(financedV, n) : []
-  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived)
+  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isEntryCategoryVisible(c, state.settings))
   const valid = principalV > 0 && !!description.trim() && countOk !== null && validPaymentDate(firstDue, firstDue)
 
   const save = () => {
@@ -709,7 +711,7 @@ export function CardChargeForm({ onDone, charge }: { onDone: () => void; charge?
   const [endDate, setEndDate] = useState(charge?.endDate || '')
 
   const v = parseMoney(amount) || 0
-  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived)
+  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isEntryCategoryVisible(c, state.settings))
 
   const save = () => {
     if (!(v > 0) || !description.trim() || !cardId) return

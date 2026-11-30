@@ -15493,6 +15493,59 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       r.response.mode === 'answer' && !r.response.actions.length && /sem entradas|sem receita/i.test(r.response.reply) && !/0[,\d]*%/.test(r.response.reply)))
   }
 
+  // SAL — cadastro, manutenção de cílios, calendário e restauração.
+  {
+    const state = buildState({ profile: 'negocio', balance: 350 })
+    const client = { id: 'ana', name: 'Ana de Sá', phone: '(21) 99999-0000' }
+    const appointment = { id: 'manutencao', clientId: client.id, service: 'Manutenção de cílios',
+      date: '2027-02-28', time: '14:30', notes: 'Confirmou por mensagem', status: 'scheduled' as const }
+    const registered = reducer(state, { type: 'saveBusinessClient', client })
+    const booked = reducer(registered, { type: 'saveBusinessAppointment', appointment })
+    const invalid = reducer(booked, { type: 'saveBusinessAppointment',
+      appointment: { ...appointment, id: 'invalid', date: '2027-02-29', time: '25:00' } })
+    const orphan = reducer(booked, { type: 'saveBusinessAppointment',
+      appointment: { ...appointment, id: 'orphan', clientId: 'unknown' } })
+    const duplicate = reducer(booked, { type: 'saveBusinessAppointment', appointment: { ...appointment, id: 'dup' } })
+    const duplicateClient = reducer(booked, { type: 'saveBusinessClient', client: { ...client, id: 'dup', name: 'ana de sa', phone: '21 999990000' } })
+    out.push(result('SAL-agenda-cadastro', { clients: booked.businessClients, appointments: booked.businessAppointments },
+      'Cliente com telefone opcional; manutenção vinculada, sem movimentação', booked.businessClients?.[0]?.name === client.name &&
+      booked.businessAppointments?.[0]?.clientId === client.id && booked.businessAppointments[0].time === '14:30' &&
+      booked.transactions.length === 0 && booked.settings.balance === 350))
+    out.push(result('SAL-agenda-fronteira', { valid: booked.businessAppointments?.length, invalid: invalid.businessAppointments?.length },
+      'Somente a manutenção válida e um cadastro', booked.businessAppointments?.length === 1 &&
+      invalid === booked && orphan === booked && duplicate === booked && duplicateClient === booked))
+    const moved = reducer(booked, { type: 'saveBusinessAppointment', appointment: { ...appointment, date: '2028-02-29' } })
+    const completed = reducer(moved, { type: 'saveBusinessAppointment',
+      appointment: { ...appointment, date: '2028-02-29', status: 'completed' } })
+    const done = completed.businessAppointments?.[0]
+    out.push(result('SAL-agenda-remarcacao', { done, transactions: completed.transactions }, 'Dia bissexto válido, remarcação preserva ID e concluir não cria receita',
+      completed.businessAppointments?.length === 1 && done?.id === appointment.id && done.date === '2028-02-29' &&
+      done.status === 'completed' && completed.transactions.length === 0))
+    const restored = reducer(state, { type: 'hydrate', state: JSON.parse(JSON.stringify(completed)) })
+    const merged = reducer(booked, { type: 'mergeState', state: restored })
+    const reused = reducer(reducer(restored, { type: 'settings', patch: { profile: 'driver' } }), { type: 'settings', patch: { profile: 'negocio' } })
+    out.push(result('SAL-agenda-backup', { clients: restored.businessClients, appointments: restored.businessAppointments },
+      'Restauração preserva cliente, vínculo, notas e status; mesclar por ID; troca de perfil preserva a agenda',
+      restored.businessClients?.length === 1 && restored.businessClients[0].phone === client.phone &&
+      restored.businessAppointments?.[0]?.notes === appointment.notes && restored.businessAppointments[0].status === 'completed' &&
+      merged.businessClients?.length === 1 && merged.businessAppointments?.length === 1 &&
+      merged.businessAppointments[0].date === '2027-02-28' &&
+      reused.businessAppointments?.[0]?.date === '2028-02-29'))
+  }
+
+  // SAL — calendário local, incluindo a virada do ano e fevereiro bissexto.
+  {
+    const path = '../../src/services/businessCalendar'
+    const calendar = await import(path).catch(() => undefined)
+    const leap = calendar?.calendarMonth('2028-02-29')
+    const normal = calendar?.calendarMonth('2027-02-28')
+    const jan = calendar?.adjacentCalendarMonth('2027-12-31', 1)
+    out.push(result('SAL-agenda-dias-e-viradas', { leap: leap?.length, normal: normal?.length, jan },
+      '29 dias em 2028, 28 em 2027, terça-feira para 29/02 e janeiro após dezembro',
+      leap?.filter(d => d.inMonth).length === 29 && normal?.filter(d => d.inMonth).length === 28 &&
+      leap.findIndex(d => d.date === '2028-02-29') % 7 === 2 && jan === '2028-01-01'))
+  }
+
   return out
 }
 

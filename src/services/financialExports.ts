@@ -15,7 +15,7 @@ const csv = (rows: string[][], separator: string) => '\uFEFF' + rows.map(row => 
 export function transactionsCsv(state: AppState): string {
   return csv([
     ['data', 'tipo', 'valor', 'categoria', 'descricao', 'origem', 'pagamento', 'origem_registro'],
-    ...state.transactions.slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(t => [
+    ...state.transactions.slice().sort((a, b) => String(a.date ?? '').localeCompare(String(b.date ?? ''))).map(t => [
       csvCell(t.date), csvCell(t.type), csvNumber(t.amount), csvCell(catById(state.categories, t.category).name),
       csvCell(t.description), csvCell(t.origin), csvCell(t.paymentMethod), csvCell(t.source),
     ]),

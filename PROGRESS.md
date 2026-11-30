@@ -8049,3 +8049,12 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - A DSL consulta o lucro, as entradas, os gastos do salão, os materiais e a proporção de materiais sobre as entradas. Os recortes usam as mesmas categorias e a mesma precisão em centavos da Home; entradas futuras e o histórico pessoal ficam fora da conta.
 - Oito perguntas e a consulta sem receita falharam na base. Sem uma entrada confirmada, a participação do produto fica indisponível.
+
+## Negócio próprio — 6. Agenda e clientes
+
+- Cadastro com nome e telefone opcional. A agenda mensal permite agendar manutenção de cílios (serviço inicial editável), escolher cliente, data, horário e observação, remarcar, concluir e cancelar. As operações da agenda preservam as movimentações financeiras.
+- O backup JSON inclui cadastros e atendimentos. A leitura valida as entidades, e a mesclagem conserva os IDs e registros existentes. A troca de perfil mantém a agenda. A agenda e os atalhos de categorias do salão só aparecem no perfil Negócio próprio; os lançamentos antigos continuam no histórico.
+- A bateria adversarial cobre cadastro, bloqueio de duplicatas, data impossível, ano bissexto, virada de mês, remarcação, restauração e garantia de que agendar ou concluir mantém o saldo.
+- Chrome local em 320 px. Cadastro de duas clientes, duplicata recusada, manutenção remarcada para 29/02, cancelada, reaberta e concluída. A Home manteve o lucro e a meta. Foram baixados e inspecionados o JSON e três CSVs, além de gerar PDF em Análises.
+- O mesmo JSON restaurou os lançamentos, as categorias, as duas clientes e o atendimento em um contexto limpo. Duas mesclagens conservaram os totais e os IDs. Também foram conferidos arquivo inválido, cancelamento da substituição, carregamento passivo de `business` e recuperação por JSON com falha de armazenamento simulada.
+- Em uma segunda sessão de Chrome, mesclar duas vezes um arquivo com 30 clientes e 60 horários novos conservou as linhas locais quando os IDs coincidiam. O calendário separou dezembro de janeiro, ordenou horários e manteve o vínculo ao editar o nome de uma cliente.

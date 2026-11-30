@@ -326,3 +326,31 @@ h3 { font-size: 0.95rem; font-weight: 650; }
   background: var(--danger, #b3261e); color: #fff;
   padding: 10px 14px; font-size: 0.85rem; line-height: 1.35;
 }
+
+.agenda-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+}
+
+.agenda-day {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  font: inherit;
+  justify-content: center;
+  min-height: 40px;
+  padding: 2px;
+}
+
+.agenda-day[aria-current="date"] { border-color: var(--accent); }
+.agenda-day.selected { background: var(--accent-soft); color: var(--text); font-weight: 700; }
+.agenda-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.agenda-adjacent { align-self: center; opacity: 0.65; }
+.agenda-appointment { border-top: 1px solid var(--border); padding-top: 10px; overflow-wrap: anywhere; }
