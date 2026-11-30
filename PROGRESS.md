@@ -8155,3 +8155,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Mostra a semana da agenda e oferece recebimento com confirmação
 
 - agenda · [antes](docs/design/antes/agenda-light-360.jpg) · [depois](docs/design/depois/agenda-light-360.jpg)
+
+### Reúne visitas e recebimentos vinculados na ficha da cliente
+
+- clientes · [antes](docs/design/antes/clientes-light-360.jpg) · [depois](docs/design/depois/clientes-light-360.jpg)

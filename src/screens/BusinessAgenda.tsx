@@ -1,4 +1,4 @@
-import { Avatar, Chip, ChipRow, Picker } from '../components/design'
+import { Avatar, Chip, ChipRow, ListRow, Picker } from '../components/design'
 import { DateField } from '../components/DateField'
 import { prepareBusinessQuickEntry } from '../services/businessQuickEntry'
 import React, { useId, useState } from 'react'
@@ -8,7 +8,7 @@ import type { BusinessAppointment, BusinessAppointmentStatus, BusinessClient } f
 import { adjacentCalendarMonth, businessAppointmentError, businessClientError, calendarMonth } from '../services/businessCalendar'
 import { useStore } from '../store/store'
 import { addDays, fmtBRL, fromISO, isCalendarDate, nowTime, parseMoney, todayISO, uid } from '../utils/format'
-import { sentenceCase, WEEKDAY_SHORT } from '../utils/text'
+import { sameName, sentenceCase, WEEKDAY_SHORT } from '../utils/text'
 
 const statusLabel: Record<BusinessAppointmentStatus, string> = {
   scheduled: 'Agendado', completed: 'Concluído', cancelled: 'Cancelado',
@@ -125,6 +125,15 @@ export default function BusinessAgenda() {
   const [editor, setEditor] = useState<Editor>()
   const clients = state.businessClients || []
   const appointments = state.businessAppointments || []
+  const [search,setSearch]=useState('')
+  const [selectedClient,setSelectedClient]=useState<BusinessClient>()
+  function visits(client:BusinessClient) {
+    return appointments.filter(a=>a.clientId===client.id).sort((a,b)=>(b.date+(b.time||'')).localeCompare(a.date+(a.time||'')))
+  }
+  function received(client:BusinessClient) {
+    const uniqueName=clients.filter(c=>sameName(c.name,client.name)).length===1
+    return state.transactions.filter(t=>t.type==='income' && t.date<=today && (t.businessClientId?t.businessClientId===client.id:uniqueName && t.category==='atendimentos' && t.origin && sameName(t.origin,client.name))).reduce((total,t)=>total+t.amount,0)
+  }
   const [cancelItem,setCancelItem]=useState<BusinessAppointment>()
   const [receipt,setReceipt]=useState<BusinessAppointment>()
   const [amount,setAmount]=useState('')
@@ -195,16 +204,21 @@ export default function BusinessAgenda() {
       ) : (
         <div className="card stack">
           <button className="btn btn-primary btn-block" onClick={() => setEditor({ type: 'client' })}>Cadastrar cliente</button>
-          {!clients.length && <p className="small muted">Nenhum cliente cadastrado.</p>}
-          {clients.slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')).map(client => (
-            <article className="spread agenda-appointment" key={client.id}>
-              <div><strong>{sentenceCase(client.name)}</strong>{client.phone && <p className="small muted">{client.phone}</p>}</div>
-              <button className="chip" aria-label={`Editar cliente ${client.name}`} onClick={() => setEditor({ type: 'client', client })}>Editar</button>
-            </article>
-          ))}
+          <input type="search" className="input" aria-label="Buscar cliente" placeholder="Buscar por nome ou telefone" value={search} onChange={e=>setSearch(e.target.value)}/>
+          {!clients.length && <EmptyState scene="clientes" text="Cadastre uma cliente para acompanhar seus atendimentos."/>}
+          {clients.filter(c=>(c.name+' '+(c.phone||'')).toLocaleLowerCase('pt-BR').includes(search.trim().toLocaleLowerCase('pt-BR'))).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(c=>{
+            const done=visits(c).filter(a=>a.status==='completed' && a.date<=today)
+            return <ListRow key={c.id} title={c.name} icon={<Avatar name={c.name}/>} subtitle={done.length?done.length+' atendimento(s) · última visita '+fromISO(done[0].date).toLocaleDateString('pt-BR'):'Sem visita concluída'} value={fmtBRL(received(c))} onClick={()=>setSelectedClient(c)}/>
+          })}
         </div>
       )}
 
+      <Sheet open={!!selectedClient} title={selectedClient?.name} onClose={()=>setSelectedClient(undefined)}>{selectedClient && <div className="stack">
+        <Avatar name={selectedClient.name}/><strong>Total recebido · {fmtBRL(received(selectedClient))}</strong>
+        {selectedClient.phone && (()=>{const digits=selectedClient.phone.replace(/\D/g,'');const number=/^55\d{10,11}$/.test(digits)?digits:/^\d{10,11}$/.test(digits)?'55'+digits:'';return number?<a className="btn btn-soft" href={'https://wa.me/'+number} target="_blank" rel="noreferrer">WhatsApp · {selectedClient.phone}</a>:<span>{selectedClient.phone}</span>})()}
+        <button className="btn btn-soft" onClick={()=>{setEditor({type:'client',client:selectedClient});setSelectedClient(undefined)}}>Editar cliente</button>
+        <h3>Histórico de atendimentos</h3>{visits(selectedClient).map(a=><ListRow key={a.id} title={a.service} subtitle={dateText(a.date)} value={statusLabel[a.status||'scheduled']}/>)}{!visits(selectedClient).length && <p className="small">Nenhum atendimento cadastrado.</p>}
+        </div>}</Sheet>
       <ConfirmDialog open={!!cancelItem} title="Cancelar este horário?" text={cancelItem?.service} onClose={()=>setCancelItem(undefined)} actions={[{label:'Cancelar horário',tone:'danger',onClick:()=>{if(cancelItem)updateStatus(cancelItem,'cancelled');setCancelItem(undefined)}}]}/>
       <Sheet open={!!receipt} onClose={()=>setReceipt(undefined)} title="Registrar entrada do atendimento" footer={<div className="stack"><button className="btn btn-primary" disabled={!prepared?.ok} onClick={()=>{
         if(!receipt || !prepared?.ok || prepared.action.kind!=='income' || !prepared.action.category) return
