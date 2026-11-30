@@ -1819,8 +1819,8 @@ export function analyzeMessage(
     // despesa fantasma de R$ 3,00, datada de ontem.
     let datesOriginal = datesMentioned(invoiceOriginal.paymentText, today, isQuestion)
     let datesParser = datesMentioned(forParser, today, isQuestion)
-    let hintOriginal = datesOriginal.length ? null : findUnresolvedTemporalHint(invoiceOriginal.paymentText)
-    let hintParser = datesParser.length ? null : findUnresolvedTemporalHint(forParser)
+    let hintOriginal = datesOriginal.length ? null : findUnresolvedTemporalHint(invoiceOriginal.paymentText, opts?.driver)
+    let hintParser = datesParser.length ? null : findUnresolvedTemporalHint(forParser, opts?.driver)
 
     // "em 6 meses" em "quero comprar um celular de 5000 em 6 meses" é o PRAZO
     // da meta, não a data de um fato. Só as formas relativas colidem assim, e o

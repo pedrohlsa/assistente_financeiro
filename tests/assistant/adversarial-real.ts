@@ -15826,6 +15826,36 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && !question.response.actions.length && !(money.response.actions as AssistantCandidateAction[]).some(a => a.action.kind === 'odometer')))
   }
 
+  // BS — feriado sem dia de calendário pede a data e preserva os valores.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    const messages = [
+      ['fiz 300 no feriado', 'income', 300],
+      ['abasteci 98,76 no último feriado', 'fuel', 98.76],
+      ['gastei 12,80 de estacionamento no feriado', 'expense', 12.8],
+      ['rodei 188 km no feriado', 'work', 188],
+    ] as const
+    for (const [i, [message, kind, value]] of messages.entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const fields = r.response.mode === 'clarify' ? r.response.clarification : undefined
+      const held = fields?.pendingActions?.find(a => a.kind === kind)
+      out.push(result('BS-feriado-sem-data-' + i, { message, response: r.response }, 'Pergunta a data e conserva a ação',
+        r.response.mode === 'clarify' && fields?.field === 'date' && !r.response.actions.length &&
+        /feriado/.test(r.response.reply) && !!held && (held.kind === 'work' ? held.km === value : 'amount' in held && held.amount === value)))
+    }
+    const first = await orchestrate({ state, message: 'fiz 300,50 no feriado', today, remoteEnabled: false })
+    const next = await orchestrate({ state, message: '20/11', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft || undefined, focus: first.focus })
+    const explicit = await orchestrate({ state, message: 'fiz 300,50 no feriado ontem', today, remoteEnabled: false })
+    const incomeOn = (r: typeof first, date: string) => r.response.mode === 'propose_actions' && r.response.actions.length === 1
+      && r.response.actions[0].action.kind === 'income' && r.response.actions[0].action.amount === 300.5 && r.response.actions[0].action.date === date
+    out.push(result('BS-feriado-dia-informado', { next: next.response, explicit: explicit.response },
+      'Preserva o valor ao informar o dia em outra mensagem e aceita data dita junto',
+      incomeOn(next, '2026-11-20') && incomeOn(explicit, '2026-11-24')))
+  }
+
   return out
 }
 

@@ -438,7 +438,7 @@ export interface UnresolvedTemporalHint {
  * identificam um único dia. Elas não servem para datar um fato e também não
  * podem sobrar como mera descrição enquanto o lançamento cai em hoje.
  */
-export function findUnresolvedTemporalHint(text: string): UnresolvedTemporalHint | null {
+export function findUnresolvedTemporalHint(text: string, includeUnspecifiedHoliday = false): UnresolvedTemporalHint | null {
   const rules = [
     new RegExp(String.raw`\b(?:em|durante|n[oe]\s+m[eê]s\s+de)\s+(?:${MONTH_RE})\b`, 'i'),
     /\b(?:h[áa]|faz)\s+(?:\d{1,3}|[a-zà-ú]+(?:\s+e\s+[a-zà-ú]+)*)\s+(?:dias?|semanas?|m[eê]s(?:es)?|anos?)\b/i,
@@ -446,6 +446,7 @@ export function findUnresolvedTemporalHint(text: string): UnresolvedTemporalHint
     /\b(?:semana|m[eê]s|ano)\s+(?:retrasad[oa]|anterior)\b/i,
     /\b(?:no|na)?\s*(?:fim|final|in[íi]cio|come[çc]o|metade)\s+(?:d[oa]\s+)?(?:semana|m[eê]s|ano)\b/i,
     /\b(?:no|na)?\s*pr[óo]xim[oa]\s+(?:fim\s+de\s+semana|feriado)\b/i,
+    ...(includeUnspecifiedHoliday ? [/\b(?:no|nesse|neste|naquele|durante\s+o)\s+(?:(?:[uú]ltimo|passado)\s+)?feriado(?:\s+passado)?\b/i] : []),
     /\b(?:semana|m[eê]s|ano)\s+seguinte\b/i,
     /\bano\s+passado\b/i,
     /\bdaqui\s+(?:a|h[áa])\s+pouco\b/i,

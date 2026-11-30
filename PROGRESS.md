@@ -8136,3 +8136,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Abasteci 120 e o painel marcou 230.400 km”, “painel mostrou 230400” e “odômetro registrou 220.345” reconhecem a leitura do mostrador. Antes, ela era omitida ou aparecia como um valor em dinheiro a esclarecer.
 - Junto do abastecimento, o hodômetro acompanha o abastecimento. Se também houver distância rodada no relato, o assistente conserva as duas medidas. Perguntas sobre a leitura e valores com unidade em reais ficam fora da atualização do hodômetro.
+
+### Dia de feriado em relatos do motorista (`BS`)
+
+- “Fiz 300 no feriado”, “abasteci 98,76 no último feriado”, “gastei 12,80 de estacionamento no feriado” e “rodei 188 km no feriado” pedem a data. Antes, o lançamento acabava proposto para hoje.
+- A data informada no turno seguinte recupera a proposta original com o valor certo. Quando o dia já veio na frase, como em “no feriado ontem”, ele é usado direto.
