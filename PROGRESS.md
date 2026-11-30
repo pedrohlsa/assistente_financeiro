@@ -8176,3 +8176,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 
 - mais · [antes](docs/design/antes/mais-light-360.jpg) · [depois](docs/design/depois/mais-light-360.jpg)
 - formulario · [antes](docs/design/antes/formulario-light-360.jpg) · [depois](docs/design/depois/formulario-light-360.jpg)
+
+### Mantém indicadores de direção nas análises exclusivas do motorista
+
+- analises · [antes](docs/design/antes/analises-light-360.jpg) · [depois](docs/design/depois/analises-light-360.jpg)

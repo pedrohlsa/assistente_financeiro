@@ -1,3 +1,5 @@
+import { CategoryIcon } from '../components/CategoryIcon'
+import { isDriver as driverProfile } from '../services/profile'
 // Análises, relatórios, comparativos e exportação (seções 14, 28, 29)
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -57,7 +59,7 @@ export default function Analytics() {
   return (
     <div className="fade-slide">
       <div className="page-header">
-        <button className="back-btn" onClick={() => navigate(-1)}>‹</button>
+        <button className="back-btn" aria-label="Voltar" onClick={() => navigate(-1)}>‹</button>
         <h1>Análises</h1>
       </div>
 
@@ -72,20 +74,20 @@ export default function Analytics() {
       {/* RELATÓRIO DIÁRIO (seção 28) */}
       {tab === 'day' && (
         <div className="card">
-          <h3>Hoje você...</h3>
+          <h3>Resultado de hoje</h3>
           <div className="grid-2" style={{ marginTop: 10 }}>
             <div className="mini-card"><div className="mini-value amount-pos">{fmtBRL(ts.income)}</div><div className="mini-label">Faturou</div></div>
             <div className="mini-card"><div className="mini-value amount-neg">{fmtBRL(ts.expense)}</div><div className="mini-label">Gastou</div></div>
-            <div className="mini-card"><div className="mini-value">{fmtBRL(ts.profit)}</div><div className="mini-label">Lucrou</div></div>
-            {!businessMode && <>
+            <div className="mini-card"><div className="mini-value">{fmtBRL(ts.profit)}</div><div className="mini-label">{ts.profit>=0?'Resultado positivo':'Resultado negativo'}</div></div>
+            {driverProfile(state.settings) && <>
             <div className="mini-card"><div className="mini-value">{fmtNum(ts.km, 0)} km · {ts.trips} viagens</div><div className="mini-label">Rodou</div></div>
             {ts.km > 0 && <div className="mini-card"><div className="mini-value">{fmtBRL(ts.netPerKm)}</div><div className="mini-label">Líquido/km</div></div>}
             {ts.hours > 0 && <div className="mini-card"><div className="mini-value">{fmtBRL(ts.profitPerHour)}</div><div className="mini-label">Líquido/hora</div></div>}
             </>}
           </div>
-          {!businessMode && <p className="small" style={{ marginTop: 12 }}>
+          {driverProfile(state.settings) && state.settings.monthlyProfitTarget>0 && <p className="small" style={{ marginTop: 12 }}>
             Meta: {fmtBRL(goal.total)} — {ts.profit >= goal.total
-              ? <>você superou sua meta em <b>{fmtBRL(ts.profit - goal.total)}</b>. Bom trabalho! 💪</>
+              ? <>você superou sua meta em <b>{fmtBRL(ts.profit - goal.total)}</b>.</>
               : <>faltam <b>{fmtBRL(goal.total - ts.profit)}</b>.</>}
           </p>}
         </div>
@@ -139,7 +141,7 @@ export default function Analytics() {
             return (
               <div key={c.category}>
                 <div className="spread small" style={{ marginBottom: 4 }}>
-                  <span>{cat.icon} {cat.name}</span>
+                  <span><CategoryIcon id={cat.id} name={cat.name}/> {cat.name}</span>
                   <span className="mono-num" style={{ fontWeight: 650 }}>{fmtBRL(c.total)} · {pct}%</span>
                 </div>
                 <div className="progress-track"><div className="progress-fill" style={{ width: `${pct}%`, background: 'var(--negative)', opacity: 0.75 }} /></div>
@@ -152,7 +154,7 @@ export default function Analytics() {
       {/* INDICADORES */}
       <div className="grid-2">
         <div className="mini-card"><div className="mini-value">{fmtBRL(cur.days > 0 ? cur.profit / cur.days : 0)}</div><div className="mini-label">Média diária (lucro)</div></div>
-        {!businessMode && <>
+        {driverProfile(state.settings) && <>
         <div className="mini-card"><div className="mini-value">{cur.tripsWithIncome > 0 ? fmtBRL(cur.perTrip) : '—'}</div><div className="mini-label">Ticket médio/viagem</div></div>
         <div className="mini-card"><div className="mini-value">{fmtBRL(cur.costPerKm)}</div><div className="mini-label">Custo por km</div></div>
         <div className="mini-card"><div className="mini-value">{fmtBRL(cur.netPerKm)}</div><div className="mini-label">Lucro por km</div></div>
