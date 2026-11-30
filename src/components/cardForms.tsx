@@ -1,3 +1,6 @@
+import { CategoryIcon } from '../components/CategoryIcon'
+import { Picker } from '../components/design'
+import { DateField } from '../components/DateField'
 // Formulários de cartões, compras parceladas, faturas e assinaturas.
 // Nenhum deles cria despesa em `transactions`: compras viram InstallmentPlan e
 // só as parcelas entram no fluxo mensal (ver services/cards.ts).
@@ -323,24 +326,19 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
         <InstallmentCount count={count} setCount={setCount} />
         {cards.length > 0 && (
           <div className="field full"><label>Cartão</label>
-            <select className="input" value={cardId} onChange={e => setCardId(e.target.value)}>
-              {cards.map(c => <option key={c.id} value={c.id}>{c.name}{c.lastFourDigits ? ` ····${c.lastFourDigits}` : ''}</option>)}
-              <option value="">Sem cartão (boleto, carnê, acordo)</option>
-            </select>
+            <Picker label="Cartão" value={cardId} onChange={v=>setCardId(v)} options={[...cards.map(c=>({value:c.id,label:c.name,description:c.lastFourDigits?'Final '+c.lastFourDigits:undefined})),{value:'',label:'Sem cartão (boleto, carnê, acordo)'}]}/>
           </div>
         )}
         <div className="field"><label htmlFor="purchase-date">Data da compra</label>
-          <input id="purchase-date" type="date" className="input" max={today} value={purchaseDate} aria-invalid={!dateValid}
-            onChange={e => setPurchaseDate(e.target.value)} />
+          <DateField label="Data da compra" id="purchase-date" max={today} value={purchaseDate}
+            onChange={setPurchaseDate} />
           {!dateValid && <p className="tiny muted">Informe uma data válida até hoje.</p>}
         </div>
         <div className="field"><label>1º vencimento</label>
-          <input type="date" className="input" value={firstDue} onChange={e => setCustomFirstDue(e.target.value)} />
+          <DateField label="Primeiro vencimento" value={firstDue} onChange={setCustomFirstDue} />
         </div>
         <div className="field full"><label>Categoria</label>
-          <select className="input" value={category} onChange={e => setCategory(e.target.value)}>
-            {cats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
-          </select>
+          <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...cats.map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
         </div>
         <div className="field full"><label>Estabelecimento (opcional)</label>
           <input className="input" value={origin} onChange={e => setOrigin(e.target.value)} />
@@ -447,10 +445,7 @@ export function FinancedInflowForm({ onDone }: { onDone: () => void }) {
       <div className="form-grid">
         {cards.length > 0 && (
           <div className="field full"><label>Cartão utilizado</label>
-            <select className="input" value={cardId} onChange={e => setCardId(e.target.value)}>
-              {cards.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              <option value="">Sem cartão cadastrado</option>
-            </select>
+            <Picker label="Cartão" value={cardId} onChange={v=>setCardId(v)} options={[...cards.map(c=>({value:c.id,label:c.name})),{value:'',label:'Sem cartão cadastrado'}]}/>
           </div>
         )}
         <div className="field"><label>Valor cobrado no cartão (R$)</label>
@@ -461,12 +456,12 @@ export function FinancedInflowForm({ onDone }: { onDone: () => void }) {
         </div>
         <InstallmentCount count={count} setCount={setCount} />
         <div className="field full"><label htmlFor="financed-inflow-date">Data da operação</label>
-          <input id="financed-inflow-date" type="date" className="input" max={today} value={date} aria-invalid={!dateValid}
-            onChange={e => setDate(e.target.value)} />
+          <DateField label="Data" id="financed-inflow-date" max={today} value={date}
+            onChange={setDate} />
           {!dateValid && <p className="tiny muted">Informe uma data válida até hoje.</p>}
         </div>
         <div className="field full"><label>1º vencimento</label>
-          <input type="date" className="input" value={firstDue} onChange={e => setCustomFirstDue(e.target.value)} />
+          <DateField label="Primeiro vencimento" value={firstDue} onChange={setCustomFirstDue} />
         </div>
         <div className="field full"><label>Pessoa ou estabelecimento (opcional)</label>
           <input className="input" value={source} onChange={e => setSource(e.target.value)} />
@@ -581,12 +576,10 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
           <span className="tiny">O histórico será marcado como pago com data em branco.</span>
         </div>
         <div className="field"><label>1º vencimento</label>
-          <input type="date" className="input" value={firstDue} onChange={e => setFirstDue(e.target.value)} />
+          <DateField label="Primeiro vencimento" value={firstDue} onChange={setFirstDue} />
         </div>
         <div className="field full"><label>Categoria</label>
-          <select className="input" value={category} onChange={e => setCategory(e.target.value)}>
-            {cats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
-          </select>
+          <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...cats.map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
         </div>
         <div className="field full"><label>Credor / origem (opcional)</label>
           <input className="input" value={source} onChange={e => setSource(e.target.value)} />
@@ -671,7 +664,7 @@ export function CardPaymentForm({ onDone, card, referenceMonth }: { onDone: () =
           <MoneyInput autoFocus value={amount} onChange={setAmount} />
         </div>
         <div className="field"><label>Data do pagamento</label>
-          <input type="date" className="input" max={todayISO()} value={date} onChange={e => setDate(e.target.value)} />
+          <DateField label="Data" max={todayISO()} value={date} onChange={setDate} />
           {!dateValid && <span className="tiny">Informe a data em que o pagamento já aconteceu, até hoje.</span>}
         </div>
         <div className="field full"><label>Observação (opcional)</label>
@@ -746,25 +739,19 @@ export function CardChargeForm({ onDone, charge, defaultCardId }: {
           <MoneyInput value={amount} onChange={setAmount} />
         </div>
         <div className="field"><label>Cartão</label>
-          <select className="input" value={cardId} onChange={e => setCardId(e.target.value)}>
-            {cards.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <Picker label="Cartão" value={cardId} onChange={v=>setCardId(v)} options={[...cards.map(c=>({value:c.id,label:c.name}))]}/>
         </div>
         <div className="field"><label>Frequência</label>
-          <select className="input" value={frequency} onChange={e => setFrequency(e.target.value as any)}>
-            <option value="monthly">Mensal</option><option value="yearly">Anual</option>
-          </select>
+          <Picker label="Frequência" value={frequency} onChange={v=>setFrequency(v as any)} options={[{value:'monthly',label:'Mensal'},{value:'yearly',label:'Anual'}]}/>
         </div>
         <div className="field"><label>Categoria</label>
-          <select className="input" value={category} onChange={e => setCategory(e.target.value)}>
-            {cats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
-          </select>
+          <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...cats.map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
         </div>
         <div className="field"><label>Próxima cobrança</label>
-          <input type="date" className="input" value={nextDate} onChange={e => setNextDate(e.target.value)} />
+          <DateField label="Próxima cobrança" value={nextDate} onChange={setNextDate} />
         </div>
         <div className="field"><label>Data final (opcional)</label>
-          <input type="date" className="input" value={endDate} onChange={e => setEndDate(e.target.value)} />
+          <DateField label="Data final" value={endDate} onChange={setEndDate} />
         </div>
       </div>
       <button className="btn btn-primary btn-block" disabled={!(v > 0) || !description.trim() || !cardId} onClick={save}>

@@ -8147,3 +8147,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Organiza entradas e saídas previstas em uma linha do tempo
 
 - planejamento · [antes](docs/design/antes/planejamento-light-360.jpg) · [depois](docs/design/depois/planejamento-light-360.jpg)
+
+### Identifica cartões pela cor do banco e facilita o registro de parcelas
+
+- cartoes · [antes](docs/design/antes/cartoes-light-360.jpg) · [depois](docs/design/depois/cartoes-light-360.jpg)

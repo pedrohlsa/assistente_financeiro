@@ -1,3 +1,5 @@
+import { CreditCard as CardGlyph } from 'lucide-react'
+import { Picker } from '../components/design'
 // Cartões e Parcelamentos — visão geral, cartões, parcelamentos e projeções.
 // Regra central: a compra vira dívida parcelada (InstallmentPlan) e só as
 // PARCELAS entram no fluxo mensal. Pagar a fatura quita a dívida sem gerar
@@ -96,7 +98,7 @@ function Overview({ ov, onAddCard, onAddPurchase, onAddFinanced, onAddPlan, onSe
     return (
       <div className="card">
         <EmptyState
-          emoji="💳"
+          scene="cartoes"
           text="Cadastre seu primeiro cartão para acompanhar faturas e parcelas futuras."
           cta="Cadastrar cartão"
           onCta={onAddCard}
@@ -212,7 +214,7 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
   if ((state.cards || []).length === 0) {
     return (
       <div className="card">
-        <EmptyState emoji="💳" text="Cadastre seu primeiro cartão para acompanhar faturas e parcelas futuras." cta="Cadastrar cartão" onCta={onAddCard} />
+        <EmptyState scene="cartoes" text="Cadastre seu primeiro cartão para acompanhar faturas e parcelas futuras." cta="Cadastrar cartão" onCta={onAddCard} />
       </div>
     )
   }
@@ -234,10 +236,10 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
           const isOpen = expanded === card.id
           const future = isOpen ? upcomingInvoices(state, card, 6) : []
           return (
-            <div key={card.id} className="card" style={{ borderLeft: `4px solid ${card.color || 'var(--accent)'}` }}>
+            <div key={card.id} className="card bank-card" style={{'--bank-color':card.color || 'var(--accent)'} as React.CSSProperties}>
               <div className="spread">
                 <div>
-                  <h3>{card.name}{card.lastFourDigits ? <span className="tiny"> ····{card.lastFourDigits}</span> : null}</h3>
+                  <h3><CardGlyph size={19} aria-hidden="true"/> {card.name}{card.lastFourDigits ? <span className="tiny"> ····{card.lastFourDigits}</span> : null}</h3>
                   <div className="tiny">
                     {card.institution ? `${card.institution} · ` : ''}fecha dia {card.closingDay} · vence dia {card.dueDay}
                     {card.archived ? ' · arquivado' : ''}
@@ -436,7 +438,7 @@ function PlansTab({ ov, onAddPurchase, onAddPlan }: { ov: ReturnType<typeof card
   if ((state.installmentPlans || []).length === 0) {
     return (
       <div className="card">
-        <EmptyState emoji="🧾" text="Você ainda não possui parcelamentos ativos." cta="Registrar compra parcelada" onCta={onAddPurchase} />
+        <EmptyState scene="cartoes" text="Você ainda não possui parcelamentos ativos." cta="Registrar compra parcelada" onCta={onAddPurchase} />
         <button className="btn btn-soft btn-block" onClick={onAddPlan}>Parcelamento sem cartão</button>
       </div>
     )
@@ -462,9 +464,7 @@ function PlansTab({ ov, onAddPurchase, onAddPlan }: { ov: ReturnType<typeof card
       </div>
       <div className="field" style={{ marginBottom: 12 }}>
         <label>Ordenar por</label>
-        <select className="input" value={sort} onChange={e => setSort(e.target.value as PlanSort)}>
-          {SORTS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
-        </select>
+        <Picker label="Ordenar por" value={sort} onChange={v=>setSort(v as PlanSort)} options={[...SORTS.map(s=>({value:s.id,label:s.label}))]}/>
       </div>
 
       {plans.length === 0 ? (
@@ -552,7 +552,7 @@ function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>;
 
   const settleAll = () => {
     setConfirmAction(null)
-    if (paySelection(remaining, true)) toast({ text: 'Parcelamento quitado. 🎉' })
+    if (paySelection(remaining, true)) toast({ text: 'Parcelamento quitado.' })
   }
 
   const cancelFuture = () => {
@@ -701,10 +701,7 @@ function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>;
               {identifiableReceipts?.length ? (
                 <div className="field" style={{ margin: '6px 0 10px' }}>
                   <label>Qual entrada do extrato pertence a este financiamento?</label>
-                  <select className="input" value={legacyReceiptId} onChange={e => setLegacyReceiptId(e.target.value)}>
-                    <option value="">Selecione o lançamento</option>
-                    {identifiableReceipts.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-                  </select>
+                  <Picker label="Lançamento" value={legacyReceiptId} onChange={v=>setLegacyReceiptId(v)} options={[...identifiableReceipts.map(option=>({value:option.id,label:option.label})),{value:'',label:'Selecione o lançamento'}]}/>
                   <span className="tiny">Se a entrada já estava incluída no saldo informado, confira o saldo depois da exclusão.</span>
                 </div>
               ) : null}
@@ -795,7 +792,7 @@ function ProjectionsTab() {
   if (!hasData) {
     return (
       <div className="card">
-        <EmptyState emoji="📅" text="Adicione entradas, contas ou parcelas para visualizar uma projeção futura." />
+        <EmptyState scene="planejamento" text="Adicione entradas, contas ou parcelas para visualizar uma projeção futura." />
       </div>
     )
   }
