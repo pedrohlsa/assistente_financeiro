@@ -153,6 +153,8 @@ export function normalizeDriverShorthand(message: string): string {
   // R$ 15 de receita e os R$ 210 ficavam sem ação.
   text = text.replace(/(?<![\p{L}\p{M}\d.,])(\d+)\s+entregas(?![\p{L}\p{M}])/giu, '$1 corridas')
     .replace(/\b(uma)\s+entrega\s+(de\s+(?:r\$\s*)?\d)/gi, '$1 corrida $2')
+    // "FIZ 120 KM e ganhei 200": a distância feita é a rodada. Só "rodei" era lido.
+    .replace(/(?<![\p{L}\p{M}])fiz\s+(\d+(?:[.,]\d+)?)\s*(km|quil[oô]metros?)(?![\p{L}\p{M}])/giu, 'rodei $1 $2')
     // "Óleo 2T 35": o "2" do óleo de moto virava valor, e a frase caía na ajuda.
     .replace(/(?<![\p{L}\p{M}\d])([óo]leo)\s+2\s*t(?![\p{L}\p{M}\d])/giu, '$1 dois tempos')
     // "Calibrei os pneus 5": o verbo não era de gasto, e os R$ 5 ficavam soltos.

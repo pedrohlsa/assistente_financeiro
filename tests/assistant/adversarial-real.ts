@@ -4,7 +4,7 @@ import type { AppState } from '../../src/models/types'
 import { orchestrate } from '../../src/assistant/orchestrator'
 import { segment } from '../../src/assistant/clauses'
 import { findDate } from '../../src/assistant/dates'
-import { analyzeRide, balanceOutlook, balanceOutlookText, budgetUsage, cashObligationsUntil, dailyGoal as dailyGoalCalc, categoryBreakdown, currentBalance, kmCost, monthlyProjections, occurrencesBetween, pendingRecurrings, periodStats, possibleRecurringTransactions, recurringLinkAction, transactionOccurrence, upcomingBills } from '../../src/services/calc'
+import { fuelCostBasis, analyzeRide, balanceOutlook, balanceOutlookText, budgetUsage, cashObligationsUntil, dailyGoal as dailyGoalCalc, categoryBreakdown, currentBalance, kmCost, monthlyProjections, occurrencesBetween, pendingRecurrings, periodStats, possibleRecurringTransactions, recurringLinkAction, transactionOccurrence, upcomingBills } from '../../src/services/calc'
 import { buildInstallments, cardInvoice, cardOutstanding, cardsOverview, commitmentTimeline, futureInstallmentPaymentDate, futureInvoicePaymentDate, invoiceOpenAmount, planProgress, splitInstallmentAmounts } from '../../src/services/cards'
 import { applyBatchPure } from '../../src/assistant/execute'
 import { buildCapabilities } from '../../src/assistant/capabilities'
@@ -15224,6 +15224,55 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
         r.response.mode === 'propose_actions' && a.length === esperado.length
         && esperado.every(([kind, valor], k) => a[k]?.kind === kind && (valor === undefined || (a[k].amount ?? a[k].cost) === valor))
         && (i !== 11 || a[1]?.description === 'Pão de queijo')))
+    }
+  }
+
+
+  // BF — conta com vírgula, preço do litro que muda, combustível por distância e "fiz N km".
+  {
+    const today = '2026-11-25'
+    const st = motoristaRico(today)
+    const base = fuelCostBasis(st)
+    const turno = async (message: string, s = st) => {
+      const r = await orchestrate({ state: s, message, today, remoteEnabled: false })
+      return { r: r.response, a: (r.response.actions as any[]).map(x => x.action) }
+    }
+    for (const [i, [message, esperado]] of ([
+      // Respondia "Total gasto este mês": número real, pergunta outra.
+      ['quanto dá 287,45 menos 89,90?', '287,45 menos 89,90 dá 197,55.'],
+      ['quanto é 12,80 vezes 3?', '12,80 vezes 3 dá 38,40.'],
+      ['quanto fica 1.250,75 dividido por 5?', '1.250,75 dividido por 5 dá 250,15.'],
+    ] as const).entries()) {
+      const { r } = await turno(message)
+      out.push(result('BF-conta-' + i, { message, reply: r.reply }, esperado, r.actions.length === 0 && r.reply.startsWith(esperado)))
+    }
+    for (const [i, message] of ['a gasolina subiu pra 6,19', 'o etanol tá 4,29', 'a gasolina foi de 5,89 pra 6,19'].entries()) {
+      // Virava uma despesa de R$ 6,19 chamada "Gasolina subiu" (regra 69).
+      const { r } = await turno(message)
+      out.push(result('BF-preco-mudou-' + i, { message, reply: r.reply }, 'preço do litro, nada registrado',
+        r.actions.length === 0 && /preço do litro/.test(r.reply)))
+    }
+    for (const [i, [message, preco, kmL, km]] of ([
+      ['se a gasolina for 5,89, quanto gasto pra rodar 180 km?', 5.89, base.kmPerLiter, 180],
+      ['gasolina tá 5,89, quanto gasto pra rodar 180 km?', 5.89, base.kmPerLiter, 180],
+      ['quanto gasto de gasolina pra rodar 180 km se o carro faz 12 km por litro?', base.pricePerLiter, 12, 180],
+      ['com a gasolina a 5,89 quanto gasto por km?', 5.89, base.kmPerLiter, 0],
+    ] as const).entries()) {
+      // As duas primeiras gravavam R$ 5,89 de despesa; a terceira era recusada.
+      const { r } = await turno(message)
+      const esperado = km ? fmtBRL(km / kmL * preco) : fmtBRL(preco / kmL)
+      out.push(result('BF-combustivel-distancia-' + i, { message, reply: r.reply }, esperado,
+        r.actions.length === 0 && r.reply.includes(esperado) && /Simulação — nada foi registrado/.test(r.reply)))
+    }
+    {
+      const { r } = await turno('se a gasolina for 5,89, quanto gasto pra rodar 180 km?', autonomoRico(today))
+      out.push(result('BF-combustivel-nao-motorista', { reply: r.reply }, 'hipótese, nada registrado, sem km',
+        r.actions.length === 0 && /não registrei nada/.test(r.reply) && !/km/.test(r.reply)))
+    }
+    for (const [i, [message, km]] of ([['fiz 120 km e ganhei 200', 120], ['fiz 12,5 km e ganhei 22,40', 12.5]] as const).entries()) {
+      // "Fiz N km" ficava sem ação; só "rodei" era lido.
+      const { a } = await turno(message)
+      out.push(result('BF-fiz-km-' + i, { message, a }, `${km} km`, a.some(x => x.kind === 'work' && x.km === km) && a.some(x => x.kind === 'income')))
     }
   }
 

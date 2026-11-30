@@ -14,6 +14,8 @@ import { editActionFor, findEditCandidates, parseEditRequest, parseSpokenCorrect
 import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
 import { answerPerDayTarget } from './perDayTarget'
+import { answerSimpleArithmetic } from './arithmetic'
+import { answerFuelForDistance } from './fuelTrip'
 import { editBlockReason, findGoalByExactName } from './execute'
 import { matchInvoiceChoice, prepareInvoicePayments } from './invoicePayment'
 import type {
@@ -3452,6 +3454,12 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     }
   }
   if (!input.pending?.length && !input.pendingClarification) {
+    const combustivel = answerFuelForDistance(input.state, input.message)
+    if (combustivel) return { draft: input.draft || null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: combustivel } }
+    const conta = answerSimpleArithmetic(input.message)
+    if (conta) return { draft: input.draft || null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: conta } }
     const porDia = answerPerDayTarget(input.state, input.message, today)
     if (porDia) return { draft: input.draft || null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: porDia } }

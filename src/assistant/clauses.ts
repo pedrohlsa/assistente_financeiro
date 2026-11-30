@@ -219,6 +219,10 @@ const TO_OWN_ACCOUNT = new RegExp(String.raw`^(?:(?:eu|hoje|hj|ontem|anteontem|j
 const DEBT_INFLOW = /\b(?:(?:vou|tenho|terei|preciso|vai)\s+(?:ter\s+)?(?:que|de)\s+devolver|emprestad[oa]s?|(?:me\s+)?emprest(?:ou|aram)|empr[ée]stimo|adiantamento\s+d[oa]\s+(?:cart[ãa]o|banco|nubank|inter|cr[ée]dito)|saque\s+(?:n|d)o\s+cart[ãa]o)\b/i
 /** "Gasolina 6,20 o litro" é cotação: virava uma despesa de R$ 6,20. */
 const PRICE_PER_LITER = /^\s*(?:(?:a|o)\s+)?(?:ga[sz]olina|etanol|[áa]lcool|diesel|gnv)\s+(?:(?:t[aá]|est[aá]|a|por)\s+)?(?:r\$\s*)?\d{1,2}(?:[.,]\d{1,3})?\s*(?:reais\s+)?(?:o|por|cada|\/)\s*(?:litro|l|m3|m³)\b[^\d]*$/i
+// "A gasolina SUBIU PRA 6,19", "o etanol tá 4,29": o preço mudou, sem a palavra
+// "litro". Virava uma despesa de R$ 6,19 chamada "Gasolina subiu" (regra 69).
+// O valor tem centavos e cabe num litro: "a gasolina foi 150" é pagamento.
+const PRICE_CHANGE = /^\s*(?:(?:a|o)\s+)?(?:ga[sz]olina|etanol|[áa]lcool|diesel|gnv)\s+(?:(?:j[áa]\s+)?(?:subiu|caiu|baixou|aumentou|abaixou|foi|voltou)\s+(?:de\s+(?:r\$\s*)?\d{1,2}[.,]\d{1,3}\s+)?(?:pra|para|a)|t[aá]|est[aá])\s+(?:r\$\s*)?\d{1,2}[.,]\d{1,3}\b[^\d]*$/i
 const INCOMING_CASH = /^(?:(?:eu|hoje|ontem|anteontem|j[áa]|agora)\s+){0,3}(?:recebi|caiu|entrou|pingou|me\s+(?:pagaram|enviaram|mandaram))\b/i
 const NET_QUALIFIER = String.raw`(?:l[íi]quid[oa]s?|limp[oa]s?)(?![\wÀ-ÿ])`
 const RIDE_SOURCE = String.raw`(?:n[ao]|d[ao]|pel[ao])\s+(uber|99|in\s*drive[r]?)(?![\wÀ-ÿ])`
@@ -1778,7 +1782,7 @@ export function analyzeMessage(
       : opts?.driver && !isQuestion && !negated && DISTANCE_ON_FOOT.test(normalizeNumberWords(part.text).text)
         ? 'A quilometragem do veículo conta os trechos dirigidos.'
       : thirdPartyReference(part.text) ? 'Esse trecho fala da movimentação de outra pessoa. Se afetou sua conta, diga se o dinheiro entrou ou saiu e qual foi o valor.'
-      : !isQuestion && !negated && PRICE_PER_LITER.test(part.text)
+      : !isQuestion && !negated && (PRICE_PER_LITER.test(part.text) || PRICE_CHANGE.test(part.text))
         ? 'Isso é o preço do litro, não um abastecimento: não registrei nada. Quando abastecer, diga quanto pagou, por exemplo "abasteci 150", que eu lanço.'
       : !isQuestion && !negated && INCOMING_CASH.test(part.text) && /\d/.test(part.text) && DEBT_INFLOW.test(original)
         ? 'Esse valor entrou, mas é dívida: vai ter que ser devolvido, então não entra como receita. Se quiser o saldo certo, me diga o saldo atual ("meu saldo é …"). Se foi saque no cartão de crédito, registre em Cartões e parcelamentos, que ele entra como entrada financiada.'
