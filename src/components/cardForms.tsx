@@ -15,6 +15,7 @@ import {
 } from '../services/cards'
 import { monthKey } from '../utils/format'
 import { currentBalance } from '../services/calc'
+import { isBusiness } from '../services/profile'
 import { sentenceCase } from '../utils/text'
 
 import { isEntryCategoryVisible } from '../data/categories'
@@ -127,7 +128,7 @@ export function CardForm({ onDone, card: initialCard }: { onDone: () => void; ca
       </p>
       <div className="form-grid">
         <div className="field full"><label>Nome do cartão</label>
-          <input className="input" autoFocus placeholder="ex.: Nubank, Cartão do banco X" value={name} onChange={e => setName(e.target.value)} />
+          <input className="input" autoFocus placeholder={isBusiness(state.settings) ? "Ex.: Riachuelo da Ana, Riachuelo da vó" : "ex.: Nubank, Cartão do banco X"} value={name} onChange={e => setName(e.target.value)} />
         </div>
         <div className="field"><label>Instituição (opcional)</label>
           <input className="input" placeholder="ex.: Nu, Inter" value={institution} onChange={e => setInstitution(e.target.value)} />
@@ -698,11 +699,13 @@ export function CardPaymentForm({ onDone, card, referenceMonth }: { onDone: () =
 }
 
 /** Assinatura recorrente no cartão — não tem número de parcelas. */
-export function CardChargeForm({ onDone, charge }: { onDone: () => void; charge?: RecurringCardCharge }) {
+export function CardChargeForm({ onDone, charge, defaultCardId }: {
+  onDone: () => void; charge?: RecurringCardCharge; defaultCardId?: string
+}) {
   const { state, dispatch } = useStore()
   const toast = useToast()
   const cards = activeCards(state)
-  const [cardId, setCardId] = useState(charge?.cardId || cards[0]?.id || '')
+  const [cardId, setCardId] = useState(charge?.cardId || defaultCardId || cards[0]?.id || '')
   const [description, setDescription] = useState(charge?.description || '')
   const [amount, setAmount] = useState(charge ? String(charge.amount) : '')
   const [category, setCategory] = useState(charge?.categoryId || 'assinaturas')

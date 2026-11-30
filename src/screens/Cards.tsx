@@ -18,7 +18,7 @@ import {
 } from '../services/cards'
 import { monthlyProjections, hasProjectionData } from '../services/calc'
 import { catById } from '../data/categories'
-import { isDriver } from '../services/profile'
+import { isBusiness, isDriver } from '../services/profile'
 
 type Tab = 'overview' | 'cards' | 'plans' | 'projections'
 
@@ -40,12 +40,12 @@ const INVOICE_BADGE: Record<string, { label: string; cls: string }> = {
 export default function Cards() {
   const { state } = useStore()
   const navigate = useNavigate()
-  const [tab, setTab] = useState<Tab>('overview')
+  const [tab, setTab] = useState<Tab>(() => isBusiness(state.settings) ? 'cards' : 'overview')
   const [cardOpen, setCardOpen] = useState(false)
-  const [purchaseOpen, setPurchaseOpen] = useState(false)
+  const [purchase, setPurchase] = useState<{ cardId?: string }>()
   const [financedOpen, setFinancedOpen] = useState(false)
   const [planOpen, setPlanOpen] = useState(false)
-  const [chargeOpen, setChargeOpen] = useState(false)
+  const [charge, setCharge] = useState<{ cardId: string }>()
 
   const ov = useMemo(() => cardsOverview(state), [state])
 
@@ -62,16 +62,20 @@ export default function Cards() {
         ))}
       </div>
 
-      {tab === 'overview' && <Overview ov={ov} onAddCard={() => setCardOpen(true)} onAddPurchase={() => setPurchaseOpen(true)} onAddFinanced={() => setFinancedOpen(true)} onAddPlan={() => setPlanOpen(true)} onSeePlans={() => setTab('plans')} />}
-      {tab === 'cards' && <CardsTab onAddCard={() => setCardOpen(true)} onAddPurchase={() => setPurchaseOpen(true)} onAddCharge={() => setChargeOpen(true)} />}
-      {tab === 'plans' && <PlansTab ov={ov} onAddPurchase={() => setPurchaseOpen(true)} onAddPlan={() => setPlanOpen(true)} />}
+      {tab === 'overview' && <Overview ov={ov} onAddCard={() => setCardOpen(true)} onAddPurchase={() => setPurchase({})} onAddFinanced={() => setFinancedOpen(true)} onAddPlan={() => setPlanOpen(true)} onSeePlans={() => setTab('plans')} />}
+      {tab === 'cards' && <CardsTab onAddCard={() => setCardOpen(true)} onAddPurchase={cardId => setPurchase({ cardId })} onAddCharge={cardId => setCharge({ cardId })} />}
+      {tab === 'plans' && <PlansTab ov={ov} onAddPurchase={() => setPurchase({})} onAddPlan={() => setPlanOpen(true)} />}
       {tab === 'projections' && <ProjectionsTab />}
 
       <Sheet open={cardOpen} onClose={() => setCardOpen(false)} title="Novo cartão"><CardForm onDone={() => setCardOpen(false)} /></Sheet>
-      <Sheet open={purchaseOpen} onClose={() => setPurchaseOpen(false)} title="Compra no crédito"><PurchaseForm onDone={() => setPurchaseOpen(false)} /></Sheet>
+      <Sheet open={!!purchase} onClose={() => setPurchase(undefined)} title="Compra no crédito">
+        {purchase && <PurchaseForm defaultCardId={purchase.cardId} onDone={() => setPurchase(undefined)} />}
+      </Sheet>
       <Sheet open={financedOpen} onClose={() => setFinancedOpen(false)} title="Entrada financiada pelo cartão"><FinancedInflowForm onDone={() => setFinancedOpen(false)} /></Sheet>
       <Sheet open={planOpen} onClose={() => setPlanOpen(false)} title="Parcelamento sem cartão"><StandalonePlanForm onDone={() => setPlanOpen(false)} /></Sheet>
-      <Sheet open={chargeOpen} onClose={() => setChargeOpen(false)} title="Assinatura no cartão"><CardChargeForm onDone={() => setChargeOpen(false)} /></Sheet>
+      <Sheet open={!!charge} onClose={() => setCharge(undefined)} title="Assinatura no cartão">
+        {charge && <CardChargeForm defaultCardId={charge.cardId} onDone={() => setCharge(undefined)} />}
+      </Sheet>
     </div>
   )
 }
@@ -193,7 +197,9 @@ function Overview({ ov, onAddCard, onAddPurchase, onAddFinanced, onAddPlan, onSe
 
 // ---------------- CARTÕES ----------------
 
-function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: { onAddCard: () => void; onAddPurchase: () => void; onAddCharge: () => void }) {
+function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
+  onAddCard: () => void; onAddPurchase: (cardId: string) => void; onAddCharge: (cardId: string) => void
+}) {
   const { state, dispatch } = useStore()
   const toast = useToast()
   const [editing, setEditing] = useState<CreditCard | null>(null)
@@ -297,8 +303,8 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: { onAddCard: () => 
                 {inv.pending > 0 && (
                   <button className="btn btn-primary btn-sm" onClick={() => setPaying({ card, mk: inv.monthKey })}>Pagar fatura</button>
                 )}
-                {!card.archived && <button className="btn btn-soft btn-sm" onClick={onAddPurchase}>Nova compra</button>}
-                {!card.archived && <button className="btn btn-soft btn-sm" onClick={onAddCharge}>Assinatura</button>}
+                {!card.archived && <button className="btn btn-soft btn-sm" onClick={() => onAddPurchase(card.id)}>Nova compra</button>}
+                {!card.archived && <button className="btn btn-soft btn-sm" onClick={() => onAddCharge(card.id)}>Assinatura</button>}
                 <button className="btn btn-soft btn-sm" onClick={() => setEditing(card)}>Editar</button>
                 <button className="btn btn-soft btn-sm" onClick={() => {
                   dispatch({ type: 'updateCard', id: card.id, patch: { archived: !card.archived } })

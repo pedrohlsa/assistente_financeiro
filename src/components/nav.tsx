@@ -3,6 +3,7 @@ import React, { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
 import { activeTab } from '../services/navigation'
+import { isBusiness } from '../services/profile'
 import { Icon, Sheet } from './ui'
 import { TransactionForm, WorkForm, FuelForm, MaintenanceForm, GoalForm, RecurringForm, QuickAdd, SavingForm, BudgetForm } from './forms'
 import { CardChargeForm, CardForm, FinancedInflowForm, PurchaseForm, StandalonePlanForm } from './cardForms'
@@ -11,19 +12,23 @@ const tabs = [
   { to: '/', label: 'Início', icon: Icon.home },
   { to: '/movimentacoes', label: 'Movim.', icon: Icon.list },
   { to: '/assistente', label: '', icon: Icon.spark, ai: true },
+  { to: '/cartoes', label: 'Cartões', icon: Icon.card, businessOnly: true },
   { to: '/metas', label: 'Metas', icon: Icon.target },
   { to: '/mais', label: 'Mais', icon: Icon.more },
 ]
 
 export function BottomNav() {
   const location = useLocation()
+  const { state } = useStore()
+  const businessMode = isBusiness(state.settings)
+  const visibleTabs = tabs.filter(tab => !tab.businessOnly || businessMode)
   // Uma decisão só, tomada em `services/navigation.ts`. `NavLink` foi trocado
   // por `Link` de propósito: o `isActive` dele é uma SEGUNDA fonte de verdade,
   // e as telas abertas pela aba "Mais" não têm rota própria na barra.
-  const current = activeTab(location.pathname)
+  const current = activeTab(location.pathname, businessMode)
   return (
     <nav className="bottom-nav">
-      {tabs.map(t => {
+      {visibleTabs.map(t => {
         const isActive = current === t.to
         return (
           <Link

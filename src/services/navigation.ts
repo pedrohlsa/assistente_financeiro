@@ -10,7 +10,7 @@
 //
 // A regra é: **a aba marcada é sempre a aba da tela que o roteador renderiza.**
 
-export type NavTabId = '/' | '/movimentacoes' | '/assistente' | '/metas' | '/mais'
+export type NavTabId = '/' | '/movimentacoes' | '/assistente' | '/metas' | '/mais' | '/cartoes'
 
 /**
  * Rota → aba. Toda rota declarada em `App.tsx` precisa estar aqui; um teste do
@@ -25,6 +25,7 @@ const ROUTE_TAB: Record<string, NavTabId> = {
   '/movimentacoes': '/movimentacoes',
   '/assistente': '/assistente',
   '/metas': '/metas',
+  '/agenda': '/',
   '/mais': '/mais',
   '/analises': '/mais',
   '/veiculo': '/mais',
@@ -51,6 +52,8 @@ const normalize = (pathname: string): string => {
  * Aba ativa para um caminho. Nunca devolve vazio: uma rota que o app não
  * conhece renderiza a Home, então a aba marcada é a Início.
  */
-export function activeTab(pathname: string): NavTabId {
-  return ROUTE_TAB[normalize(pathname)] ?? FALLBACK_TAB
+export function activeTab(pathname: string, businessMode = false): NavTabId {
+  const path = normalize(pathname)
+  if (businessMode && path === '/cartoes') return '/cartoes'
+  return ROUTE_TAB[path] ?? FALLBACK_TAB
 }

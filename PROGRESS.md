@@ -8058,3 +8058,10 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Chrome local em 320 px. Cadastro de duas clientes, duplicata recusada, manutenção remarcada para 29/02, cancelada, reaberta e concluída. A Home manteve o lucro e a meta. Foram baixados e inspecionados o JSON e três CSVs, além de gerar PDF em Análises.
 - O mesmo JSON restaurou os lançamentos, as categorias, as duas clientes e o atendimento em um contexto limpo. Duas mesclagens conservaram os totais e os IDs. Também foram conferidos arquivo inválido, cancelamento da substituição, carregamento passivo de `business` e recuperação por JSON com falha de armazenamento simulada.
 - Em uma segunda sessão de Chrome, mesclar duas vezes um arquivo com 30 clientes e 60 horários novos conservou as linhas locais quando os IDs coincidiam. O calendário separou dezembro de janeiro, ordenou horários e manteve o vínculo ao editar o nome de uma cliente.
+
+## Negócio próprio — Cartões na barra inferior
+
+- A aba Cartões abre a lista existente no perfil Negócio próprio. Os outros perfis seguem com o acesso em Mais.
+- Cartões da mesma instituição podem receber nomes diferentes, como “Riachuelo da Ana” e “Riachuelo da vó”. Nova compra e Assinatura, quando abertas dentro de um cartão, selecionam aquele cartão.
+- As compras continuam vinculadas pelo ID do cartão. O backup completo preserva cartões, compras, parcelas e assinaturas.
+- Chrome a 320 px com dois cartões fictícios do Riachuelo. Compra em 1x, compra em 3x com centavos e assinatura ficaram nos cartões selecionados. As compras apareceram nas faturas corretas. O JSON restaurou os vínculos em outro contexto. O perfil motorista manteve o acesso por Mais.
