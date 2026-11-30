@@ -13,6 +13,20 @@ Você vai continuar uma bateria contínua de testes do assistente em linguagem n
 - Crie a branch `gpt/bateria-motorista` a partir dessa ponta e trabalhe só nela. Faça push nela depois de cada lote verde.
 - Se você ainda tem a branch `design/profissional` (o redesenho) só no seu ambiente, publique-a primeiro como branch própria no GitHub, sem mexer nela e sem misturar com a bateria.
 
+### Se você roda no computador do dono
+
+O checkout em `/home/stuart/work/assistfin` é do outro agente: não edite, não troque de branch e não commite lá. Trabalhe numa worktree própria:
+
+```bash
+cd /home/stuart/work/assistfin
+git fetch origin
+git worktree add -b gpt/bateria-motorista ../assistfin-bateria origin/feat/assistant-intelligence-v2
+cd ../assistfin-bateria
+npm install
+```
+
+Nunca use `git stash`: as worktrees do mesmo repositório dividem a mesma pilha, e um `stash pop` pode trazer o trabalho de outra pessoa. Para testar se um caso falha sem o conserto, salve o diff num arquivo (`git diff -- src > /tmp/lote.patch`), desfaça (`git checkout -- src`), rode o teste e reaplique (`git apply /tmp/lote.patch`).
+
 ## Leia antes de começar
 
 1. `CLAUDE.md`: as regras permanentes do projeto (numeradas de 1 a 69). Elas valem mais do que qualquer ideia sua. As mais usadas na bateria são 3, 5, 8, 12, 13, 21, 30, 33, 34, 35, 41, 43, 56, 57, 58, 62, 63, 66, 67, 68 e 69.
