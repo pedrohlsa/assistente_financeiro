@@ -1,5 +1,5 @@
 import type { AppState } from '../models/types'
-import { occurrencesBetween } from '../services/calc'
+import { dailyGoal, occurrencesBetween } from '../services/calc'
 import { isDriver } from '../services/profile'
 import { addDays, fmtBRL, fromISO, parseMoney, todayISO } from '../utils/format'
 import { normalizeName, weekdayName } from '../utils/text'
@@ -83,4 +83,51 @@ export function answerPerDayTarget(s: AppState, message: string, today = todayIS
   return `${fmtBRL(porDia)} por dia: são ${fmtBRL(valor)} em ${dias} ${unidade} até ${limite.label}${contaHoje ? ', contando hoje' : ''}.\n\n`
     + (semPrazo ? 'Você não disse até quando, então contei até o fim do mês. Com outro prazo, diga "até sexta" ou "até dia 10". ' : '')
     + `Usei ${origem}.${!motorista ? '' : cadastrada ? ' Essa conta já faz parte da meta diária.' : ' É o que precisa sobrar depois dos gastos do dia. Se esse valor não está em Planejamento, ele vem além da meta diária.'} Nada foi registrado.`
+}
+
+/**
+ * "Se eu fizer 312,45 POR DIA, quanto faço no mês?": projeção com o valor da
+ * frase (regra 66). Perguntava se os R$ 312,45 foram ganho ou gasto. No
+ * motorista, o mês conta os dias de trabalho configurados; nos outros perfis,
+ * os dias corridos.
+ */
+const PROJECAO = /^(?:e\s+)?se\s+(?:eu\s+)?(?:fizer|fazer|faturar|tirar|ganhar|conseguir|gastar)\s+(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?:\s*reais)?\s+(?:por|ao|todo|cada)\s+dia\b[^?]*\b(?:quanto|qto|qnto)\b[^?]*\b(mes|semana)\b/
+
+export function answerPerDayProjection(s: AppState, message: string, today = todayISO()): string | undefined {
+  const t = normalizeName(normalizeNumberWords(message).text)
+  const m = t.match(PROJECAO)
+  if (!m) return undefined
+  const porDia = parseMoney(m[1])
+  if (!(porDia > 0)) return undefined
+  const motorista = isDriver(s.settings)
+  const gasto = /\bse\s+(?:eu\s+)?gastar\b/.test(t)
+  const contar = (de: string, ate: string) => {
+    let n = 0
+    for (let d = de; d <= ate; d = addDays(d, 1)) if (!motorista || s.settings.workDays.includes(fromISO(d).getDay())) n++
+    return n
+  }
+  const d = fromISO(today)
+  const [de, ate, nome] = m[2] === 'semana'
+    ? [today, addDays(today, 6), 'na semana']
+    : [addDays(today, 1 - d.getDate()), addDays(today, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate()), 'no mês']
+  const dias = contar(de, ate)
+  const unidade = motorista && !gasto ? (dias === 1 ? 'dia de trabalho' : 'dias de trabalho') : (dias === 1 ? 'dia' : 'dias')
+  const verbo = gasto ? 'saem' : 'são'
+  return `${fmtBRL(porDia * dias)} ${nome}: ${verbo} ${fmtBRL(porDia)} por dia em ${dias} ${unidade}.\n\nConta feita com o valor da sua frase. Simulação — nada foi registrado.`
+}
+
+/**
+ * "Minha meta é 250,50 por dia": meta não é lançamento. Perguntava se os
+ * R$ 250,50 foram ganho ou gasto. A meta diária do motorista é calculada
+ * (`dailyGoal`), e o jeito de mudá-la é o objetivo de lucro do mês.
+ */
+export function answerStatedDailyGoal(s: AppState, message: string): string | undefined {
+  const t = normalizeName(normalizeNumberWords(message).text)
+  if (!/^(?:e\s+)?(?:a\s+)?minha\s+meta\s+(?:diaria\s+)?(?:e|eh|sera|vai\s+ser|agora\s+e|passa\s+a\s+ser)\s+(?:de\s+)?(?:r\$\s*)?\d/.test(t)) return undefined
+  if (!/\b(?:por|ao|todo|cada)\s+dia\b|\bdiaria\b/.test(t)) return undefined
+  if (!isDriver(s.settings)) return undefined
+  const atual = dailyGoal(s).total
+  return 'Meta não é lançamento: não registrei nada.\n\n'
+    + `A meta diária é calculada pelo app a partir do objetivo de lucro do mês, das contas e das metas${atual > 0 ? `; hoje ela está em ${fmtBRL(atual)}` : ''}. `
+    + 'Para mudar, ajuste o objetivo de lucro do mês em Configurações.'
 }

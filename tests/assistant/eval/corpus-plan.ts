@@ -143,7 +143,9 @@ export const CASOS_PLANO: CasoPlano[] = [
       { source: 'transactions', filtro: { txType: GASTO }, periodo: exatos(h => quinzena(h, 2)), comparacao: exatos(h => quinzena(h, 1)) },
     ]),
   // 18/09/2026: "acima de 200 reais" não entendido → plano incompleto → remoto (causa C1)
-  caso('p-11', 'autonomo', 'plano-complexo', 'remota',
+  // 30/11/2026 (lote BH): o limite por lançamento passou a ser lido no local,
+  // com a lista dos maiores; a rota agora é local.
+  caso('p-11', 'autonomo', 'plano-complexo', 'local',
     'quais foram os 3 maiores gastos acima de 200 reais em agosto tirando obra',
     'valor mínimo + exclusão + mês pelo nome + limite; o local virou "200 reais" em texto de busca',
     [{ source: 'transactions', filtro: { txType: GASTO, minAmount: umDe(200, 200.01), excludeCategories: ['obra'] }, group: 'description', metric: umDe('sum', 'max'), order: umDe('value-desc', null), limit: 3, periodo: exatos(h => mesPorNome(h, AGO)) }]),
@@ -211,7 +213,8 @@ export const CASOS_PLANO: CasoPlano[] = [
     'visão do plano inteiro, campo PAGO; o local mostrou o resumo dos cartões',
     [{ source: 'plans', filtro: { text: 'geladeira', status: QUALQUER }, field: 'paid', periodo: QUALQUER }]),
   // 18/09/2026: "acima de 500 … desde abril" não entendido → plano incompleto → remoto (causa C1)
-  caso('p-24', 'autonomo', 'plano-complexo', 'remota',
+  // 30/11/2026 (lote BH): lido no local, como lista dos lançamentos acima do limite.
+  caso('p-24', 'autonomo', 'plano-complexo', 'local',
     'quais gastos acima de 500 eu fiz desde abril',
     'valor mínimo + "desde" até hoje; o local virou "500 eu fiz desde" em texto de busca',
     [{ source: 'transactions', filtro: { txType: GASTO, minAmount: umDe(500, 500.01) }, group: 'description', order: umDe('value-desc', 'date-desc', 'date-asc', null), limit: QUALQUER, periodo: exatos(h => desde(h, ABR)) }]),

@@ -13,7 +13,7 @@ import { isRevertFailure, lastReversibleBatch, revertBatchPure } from './journal
 import { editActionFor, findEditCandidates, parseEditRequest, parseSpokenCorrection } from './editSaved'
 import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
-import { answerPerDayTarget } from './perDayTarget'
+import { answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
 import { answerSimpleArithmetic } from './arithmetic'
 import { answerFuelForDistance } from './fuelTrip'
 import { editBlockReason, findGoalByExactName } from './execute'
@@ -3460,6 +3460,16 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     const conta = answerSimpleArithmetic(input.message)
     if (conta) return { draft: input.draft || null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: conta } }
+    // "Minha meta é JUNTAR 5000 pra uma moto" é a meta de compra dita de outro
+    // jeito: mostrava a composição da meta diária.
+    const metaDeJuntar = input.message.replace(/^(\s*)(?:a\s+)?minha\s+meta\s+(?:é|e|eh)\s+(juntar|guardar|economizar|poupar)\b/i, '$1quero $2')
+    if (metaDeJuntar !== input.message) input = { ...input, message: metaDeJuntar }
+    const metaDita = answerStatedDailyGoal(input.state, input.message)
+    if (metaDita) return { draft: input.draft || null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: metaDita } }
+    const projecao = answerPerDayProjection(input.state, input.message, today)
+    if (projecao) return { draft: input.draft || null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: projecao } }
     const porDia = answerPerDayTarget(input.state, input.message, today)
     if (porDia) return { draft: input.draft || null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: porDia } }

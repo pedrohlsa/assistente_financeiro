@@ -8023,3 +8023,13 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
   - por extenso: "trezentos e doze e cinquenta" e "doze e oitenta".
 - "Abasteci 98,76 com 220.345 km" e "abasteci 98 com 84 mil km" guardam o hodômetro no abastecimento. Antes, o "com N km" ficava fora da proposta, com valor decimal ou inteiro. Só conta como hodômetro um número de mil para cima.
 - Fica em aberto: "ontem 8,5h e 210,30" pergunta se os R$ 210,30 foram ganho ou gasto. A regra 34 manda perguntar quando o valor vem sem verbo, mesmo com as horas ao lado.
+
+### Limite por lançamento, "teve algum", projeção por dia, meta dita e oferta curta (`BH`)
+
+- "Quais gastos passaram de 150 esse mês?" lista só os lançamentos acima do limite. "Quanto gastei em gastos acima de 150?" soma só esses, e "os 3 maiores gastos acima de 200" vira a lista dos 3 maiores. Antes, o limite era ignorado, e a resposta era o total do mês inteiro: um número real para outra pergunta.
+  - O planejador lê `minAmount`/`maxAmount` só com o substantivo do lançamento antes. "Gastei mais de 500?" continua sendo pergunta sobre o total.
+  - Os casos de avaliação `p-11` e `p-24` passaram de rota remota para local. Os casos `sr-01` e `sr-03` esperam o plano em lista e aceitam a ausência de dados (regra 63).
+- "Teve algum gasto acima de 99,90?" começa por "Sim:" ou "Não:" (regra 57) e lista os lançamentos. "Teve algum gasto com combustível essa semana?" começa por "Sim." Antes, as duas caíam na ajuda.
+- "Se eu fizer 312,45 por dia, quanto faço no mês?" e "se eu tirar 250 por dia quanto fico na semana?" fazem a projeção com o valor da frase. No motorista, a conta usa os dias de trabalho configurados. Antes, as frases perguntavam se os R$ 312,45 foram ganho ou gasto.
+- "Minha meta é 250,50 por dia" diz que meta não é lançamento, mostra a meta diária atual e diz onde mudar. "Minha meta é juntar 5000 pra uma moto" cria a meta Moto. Antes, a primeira perguntava ganho ou gasto, e a segunda mostrava a composição da meta diária.
+- "Aceito 14,50 por 7 km?" e "vale a pena 14,50 por 7 km?" analisam a corrida. Antes: "não tenho certeza do que registrar".

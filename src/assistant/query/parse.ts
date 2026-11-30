@@ -26,7 +26,7 @@
 
 import type { AppState } from '../../models/types'
 import { CATEGORY_KEYWORDS, usableCategories, guessCategory } from '../../data/categories'
-import { addDays, fromISO, todayISO, toISO } from '../../utils/format'
+import { addDays, fmtBRL, fromISO, parseMoney, todayISO, toISO } from '../../utils/format'
 import { normalizeName, sentenceCase } from '../../utils/text'
 import { isDriver } from '../../services/profile'
 import { spokenPayerName } from '../clauses'
@@ -183,6 +183,8 @@ const PEDE_DADO = [
   // pedido imperativo também pede dado. Caía no menu de ajuda.
   /\b(?:me\s+)?(?:fala|diz|diga|mostra|mostre|passa|manda|ve|veja)\s+(?:a[ií]\s+)?(?:o\s+|a\s+|os\s+|as\s+)?(?:meu|minha|meus|minhas)\s+(?:faturamento|ganhos?|gastos?|despesas?|receitas?|entradas?|lucro|resultado|saidas?)\b/,
   /\bquant[oa]s?\b/, /\bqual\b/, /\bquais\b/, /\bmedia\b/, /\bmediana\b/,
+  // "TEVE ALGUM gasto com pedágio?": pergunta de existência, respondida pelo total.
+  /^(?:e\s+)?(?:teve|houve|tem)\s+(?:algum|alguma)\s+(?:gasto|despesa|lancamento|receita|entrada|compra)\b/,
   /\bmaior\b/, /\bmenor\b/, /\bmelhor\b/, /\bpior\b/, /\bmais\b/, /\bmenos\b/,
   /\bcompar[ao]/, /\bdiferenca\b/, /\baument(?:ou|aram|o)\b/, /\bcai(?:u|ram)\b/,
   /\bsubiu\b/, /\bdesceu\b/, /\bcresceu\b/, /\bdiminuiu\b/, /\bpiorou\b/,
@@ -981,6 +983,22 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
   // passada" é a semana passada. Sem isto o período era o mês e a comparação,
   // com o mês anterior.
   t0 = t0.replace(/\b(?:minha|nossa)\s+(semana|mes|ano)\b/, (_m, u) => u === 'semana' ? 'esta semana' : u === 'mes' ? 'este mes' : 'este ano')
+  // "Quais gastos ACIMA DE 50", "algum gasto acima de 99,90", "compras abaixo
+  // de 20 reais": limite por LANÇAMENTO. Era ignorado, e a resposta era o total
+  // do mês inteiro. Só com o substantivo do lançamento antes: "gastei mais de
+  // 500?" pergunta pelo total e continua como estava.
+  let limiteValor: { min?: number; max?: number; texto: string } | undefined
+  {
+    const NUMV = String.raw`(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?:\s*(?:reais|conto?s?))?`
+    const m = t0.match(new RegExp(String.raw`\b(?:gastos?|despesas?|compras?|lancamentos?|receitas?|entradas?|ganhos?|pagamentos?)\b[^?]{0,20}?\b((?:acima|mais|maior(?:es)?|passaram|passou|passa|passando|superior(?:es)?)\s+(?:de|que|do\s+que|a)|(?:abaixo|menos|menor(?:es)?|inferior(?:es)?)\s+(?:de|que|do\s+que|a))\s+${NUMV}`))
+    if (m) {
+      const v = parseMoney(m[2])
+      if (v > 0) {
+        limiteValor = /^(?:abaixo|menos|menor|inferior)/.test(m[1]) ? { max: Math.round((v - 0.01) * 100) / 100, texto: `abaixo de ${fmtBRL(v)}` } : { min: Math.round((v + 0.01) * 100) / 100, texto: `acima de ${fmtBRL(v)}` }
+        t0 = t0.replace(m[0].slice(m[0].indexOf(m[1])), ' ').replace(/\s+/g, ' ').trim()
+      }
+    }
+  }
   {
     const unidade = /\bsemana\b/.test(t0) ? 'a semana passada' : /\bano\b/.test(t0) ? 'o ano passado' : /\bmes\b/.test(t0) ? 'o mes passado' : undefined
     if (unidade) t0 = t0.replace(/\b(mais|menos|melhor|pior|maior|menor)\s+(?:do\s+)?que\s+(?:a|o|na|no)\s+(?:passad[ao]|anterior)\b/, `$1 que ${unidade}`)
@@ -1642,18 +1660,33 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
 
   const shareBase: AssistantQueryPlan['shareBase'] = baseProporcao ? 'income' : 'same'
 
+  let limiteLista: number | undefined
+  if (limiteValor) {
+    if (limiteValor.min !== undefined) filter.minAmount = limiteValor.min
+    if (limiteValor.max !== undefined) filter.maxAmount = limiteValor.max
+    recognized.push(limiteValor.texto)
+    // "QUAIS gastos acima de 500", "os 3 MAIORES gastos acima de 200": a
+    // pergunta pede os lançamentos, não a soma deles.
+    const topo = t0.match(/\b(\d{1,2})\s+(maiores|menores)\b/)
+    if (group === 'none' && metric === 'sum' && (/\bquais\b/.test(t0) || topo)) {
+      group = 'description'
+      order = topo?.[2] === 'menores' ? 'value-asc' : 'value-desc'
+      if (topo) limiteLista = Number(topo[1])
+    }
+  }
   const plan: AssistantQueryPlan = {
     version: QUERY_DSL_VERSION,
     source, field, period, comparePeriod, filter,
     metric,
     group, order,
-    limit: metrica.valor.limit || (group === 'none' ? 1 : Math.max(8, filter.origins?.length || 0)),
+    limit: limiteLista || metrica.valor.limit || (group === 'none' ? 1 : Math.max(8, filter.origins?.length || 0)),
     shareBase,
     ...(source === 'invoices' && (field === 'amount' || field === 'total') && metric === 'sum' && group === 'none'
       && !comparePeriod && /\b(?:gastei|gastos?|comprei|compras?)\b/.test(t0) ? { showCardPurchases: true } : {}),
     // Sobra repetida ou não entendida não é assunto: "Faturas - cartao do
     // Nubank" repetia no rótulo a palavra que o filtro já tinha descartado.
-    label: rotulo(metrica.valor, repeteCartao || incompleto || naReserva ? undefined : alvo?.valor, filter, state, source, field),
+    label: rotulo(metrica.valor, repeteCartao || incompleto || naReserva ? undefined : alvo?.valor, filter, state, source, field)
+      + (limiteValor ? ` ${limiteValor.texto}` : ''),
   }
 
   // Período assumido, não dito: a resposta vazia pode apontar o último

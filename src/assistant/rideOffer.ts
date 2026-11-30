@@ -361,7 +361,10 @@ export function interpretRideOffer(state: AppState, input: string, context = inp
     && alternatives.every(part => readOfferPrice(part, true).value !== undefined && !!part.match(DISTANCE))
   const conditional = CONDITIONAL_ACCEPTANCE.test(text)
   const hasDistance = !!text.match(DISTANCE)
-  const price = readOfferPrice(text, conditional)
+  let price = readOfferPrice(text, conditional)
+  // "Aceito 14,50 por 7 km?": sem "corrida de", o preço só sai pela leitura
+  // elíptica — a mesma da oferta condicional.
+  if (price.value === undefined && RIDE_EVALUATION_REQUEST.test(text) && hasDistance && /\?\s*$/.test(input)) price = readOfferPrice(text, true)
   const asksOfferMetric = price.value !== undefined && hasDistance && OFFER_METRIC_REQUEST.test(text)
     && (NOME.test(text) || OFFER_PRICE_HEADING.test(text) || conditional || (price.charges?.length && /\b(?:oferta|proposta)\b/.test(text)))
   const quotedRoute = price.value !== undefined && hasDistance
@@ -373,8 +376,11 @@ export function interpretRideOffer(state: AppState, input: string, context = inp
   // também. Os dois caíam na ajuda ou em "não consegui ler o 36".
   const bareNotice = appOffered && price.value !== undefined && hasDistance
   const asksFee = price.value !== undefined && hasDistance && /\b(?:tem|tira|desconta|cobra)\s+(?:a\s+)?taxa\b|\bcom\s+taxa\s*\?/.test(text)
+  // "Aceito 14,50 por 7 km?": a pergunta curta, sem a palavra "corrida", com
+  // valor e distância. Caía em "não tenho certeza do que registrar".
+  const perguntaCurta = RIDE_EVALUATION_REQUEST.test(text) && price.value !== undefined && hasDistance && /\?\s*$/.test(input)
   if ((!RIDE_EVALUATION_REQUEST.test(text) && !compare && !comparesTwo && !enumerated && !asksOfferMetric && !quoteWithCharge && !asksShort && !bareNotice && !asksFee)
-    || (!notice && !NOME.test(text) && !comparesTwo && !enumerated && !UMA_DE_COM_DISTANCIA.test(text) && !quotedRoute && !asksOfferMetric && !bareNotice && !asksFee)) return undefined
+    || (!notice && !NOME.test(text) && !comparesTwo && !enumerated && !UMA_DE_COM_DISTANCIA.test(text) && !quotedRoute && !asksOfferMetric && !bareNotice && !asksFee && !perguntaCurta)) return undefined
   if (perceivesDrivingFatigue(context)) return { reply: PARE_PARA_DESCANSAR }
   if (!/\d/.test(text) && !notice) return undefined
   if (compare || enumerated || alternatives.length > 1) return { reply: compareOffers(state, alternatives, text) }

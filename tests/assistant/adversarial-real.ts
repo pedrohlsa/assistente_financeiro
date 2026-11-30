@@ -15301,6 +15301,51 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BH — limite por lançamento, "teve algum", projeção por dia, meta dita e oferta curta.
+  {
+    const today = '2026-11-25'
+    const st = motoristaRico(today)
+    const doMes = st.transactions.filter(x => x.type === 'expense' && x.date >= '2026-11-01' && x.date <= today)
+    const turno = async (message: string, s = st) => (await orchestrate({ state: s, message, today, remoteEnabled: false })).response
+    {
+      // Respondia o total do mês inteiro; a lista ignorava o limite.
+      const acima = doMes.filter(x => x.amount > 150)
+      const r = await turno('quais gastos passaram de 150 esse mês?')
+      out.push(result('BH-lista-acima', { reply: r.reply }, `${acima.length} gastos acima de 150`,
+        r.reply.replace(/\u00a0/g, ' ').startsWith(`Gastos acima de R$ 150,00 este mês (${acima.length}):`) && !doMes.filter(x => x.amount <= 150).some(x => r.reply.includes(fmtBRL(x.amount)))))
+      const soma = await turno('quanto gastei em gastos acima de 150 esse mês?')
+      out.push(result('BH-soma-acima', { reply: soma.reply }, fmtBRL(acima.reduce((a, x) => a + x.amount, 0)),
+        soma.reply.includes(fmtBRL(Math.round(acima.reduce((a, x) => a + x.amount, 0) * 100) / 100)) && /acima de R\$\s150,00/.test(soma.reply)))
+    }
+    for (const [i, [message, inicio]] of ([['teve algum gasto acima de 99,90?', 'Sim:'], ['teve algum gasto acima de 500?', 'Não:']] as const).entries()) {
+      // Caía na ajuda.
+      const r = await turno(message)
+      out.push(result('BH-teve-algum-' + i, { message, reply: r.reply }, inicio, r.actions.length === 0 && r.reply.startsWith(inicio)))
+    }
+    for (const [i, [message, valor]] of ([
+      ['se eu fizer 312,45 por dia, quanto faço no mês?', 312.45 * (() => { let n = 0; for (let d = '2026-11-01'; d <= '2026-11-30'; d = addDays(d, 1)) if (st.settings.workDays.includes(fromISO(d).getDay())) n++; return n })()],
+      ['se eu tirar 250 por dia quanto fico na semana?', 250 * [0, 1, 2, 3, 4, 5, 6].filter(k => st.settings.workDays.includes(fromISO(addDays(today, k)).getDay())).length],
+    ] as const).entries()) {
+      // Perguntava se os R$ 312,45 foram ganho ou gasto.
+      const r = await turno(message)
+      out.push(result('BH-projecao-' + i, { message, reply: r.reply }, fmtBRL(valor),
+        r.actions.length === 0 && r.reply.startsWith(fmtBRL(valor)) && /Simulação — nada foi registrado/.test(r.reply)))
+    }
+    {
+      const r = await turno('minha meta é 250,50 por dia')
+      out.push(result('BH-meta-dita', { reply: r.reply }, 'meta não é lançamento', r.actions.length === 0 && /^Meta não é lançamento/.test(r.reply)))
+      const r2 = await turno('minha meta é juntar 5000 pra uma moto')
+      const a = (r2.actions as any[])[0]?.action
+      out.push(result('BH-meta-de-juntar', { response: r2 }, 'meta Moto de 5000', a?.kind === 'goal' && a.target === 5000 && /moto/i.test(a.name)))
+    }
+    for (const [i, message] of ['aceito 14,50 por 7 km?', 'vale a pena 14,50 por 7 km?'].entries()) {
+      // "Não tenho certeza do que registrar aqui."
+      const r = await turno(message)
+      out.push(result('BH-oferta-curta-' + i, { message, reply: r.reply }, 'análise da corrida', r.actions.length === 0 && /^Análise da corrida \(7 km/.test(r.reply)))
+    }
+  }
+
   return out
 }
 

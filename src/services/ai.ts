@@ -479,7 +479,9 @@ export function listaDeLancamentos(s: AppState, t: string, hoje = todayISO()): s
   const pedeO_que = /\bo\s+que\s+(?:eu\s+)?(?:registrei|lancei|anotei|coloquei|botei)\b/.test(t)
   const pedeLista = /^(?:me\s+)?(?:mostra|mostre|lista|liste|listar|ver|quero\s+ver|abre)\s+(?:os\s+|as\s+|meus\s+|minhas\s+)*(?:ultim[oa]s\s+)?(?:gastos|despesas|lancamentos|movimentacoes|registros|receitas|entradas)\b/.test(t)
     || /\bquais\s+(?:foram\s+)?(?:os\s+|as\s+|meus\s+|minhas\s+)*(?:ultim[oa]s\s+)?(?:gastos|despesas|lancamentos|movimentacoes|registros|receitas|entradas)\b/.test(t)
-  if (!novo && !pedeO_que && !pedeLista) return undefined
+  // "TEVE ALGUM gasto acima de 99,90?": sim ou não (regra 57), depois a lista.
+  const simNao = /^(?:e\s+)?(?:teve|tem|houve|existe|rolou)\s+(?:algum|alguma|uns|umas)\s+(?:gastos?|despesas?|lancamentos?|receitas?|entradas?|compras?)\b/.test(limpa)
+  if (!novo && !pedeO_que && !pedeLista && !simNao) return undefined
   if (!ultimo && /\b(?:quanto|quantos|quantas|maior|menor|total)\b/.test(t)) return undefined
   // Uma lista simples pode ter período; nomes de estabelecimentos e
   // filtros adicionais ficam para a consulta que entende essas condições.
@@ -494,10 +496,31 @@ export function listaDeLancamentos(s: AppState, t: string, hoje = todayISO()): s
   // "Mostra meus gastos DA SEMANA" listava 03/09 com hoje em 15/09: só o dia
   // seco era lido. O período dito recorta a lista, pelo mesmo leitor da DSL.
   const periodo = !dia ? parsed?.period : undefined
+  // "Quais gastos PASSARAM DE 150": o limite é por lançamento. A lista saía
+  // inteira, com R$ 136,88 entre os "acima de 150".
+  const lim = t.match(/\b((?:acima|mais|maior(?:es)?|passaram|passou|passa|superior(?:es)?)\s+(?:de|que|do\s+que|a)|(?:abaixo|menos|menor(?:es)?|inferior(?:es)?)\s+(?:de|que|do\s+que|a))\s+(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/)
+  const limite = lim ? parseMoney(lim[2]) : NaN
+  const abaixo = !!lim && /^(?:abaixo|menos|menor|inferior)/.test(lim[1])
   const lista = s.transactions
     .filter(x => x.date <= hoje && (!dia || x.date === dia) && (!periodo || (x.date >= periodo.from && x.date <= periodo.to)) && (!tipo || x.type === tipo))
+    .filter(x => !(limite > 0) || (abaixo ? x.amount < limite : x.amount > limite))
     .sort((a, b) => `${b.date}${b.time || ''}`.localeCompare(`${a.date}${a.time || ''}`))
   const oque = tipo === 'expense' ? 'gasto' : tipo === 'income' ? 'entrada' : 'lançamento'
+  if (simNao && !(limite > 0)) return undefined
+  if (simNao) {
+    // Sem período dito, a pergunta é sobre este mês: "teve algum" não é "desde sempre".
+    const mes = periodo || parsePeriod('este mes', hoje)?.period
+    const doMes = lista.filter(x => !mes || (x.date >= mes.from && x.date <= mes.to))
+    const rotulo = mes?.label || 'este mês'
+    const nomeOque = oque === 'lançamento' ? 'lançamento' : oque
+    if (!doMes.length) return `Não: nenhum ${nomeOque} ${abaixo ? 'abaixo' : 'acima'} de ${fmtBRL(limite)} ${rotulo} (dado real).`
+    const fmtLinha = (x: Transaction) => `• ${x.date.slice(8, 10)}/${x.date.slice(5, 7)} · ${sentenceCase(x.description || s.categories.find(c => c.id === x.category)?.name || 'Lançamento')}: ${fmtBRL(x.amount)}`
+    return [`Sim: ${doMes.length} ${doMes.length === 1 ? nomeOque : `${nomeOque}s`} ${abaixo ? 'abaixo' : 'acima'} de ${fmtBRL(limite)} ${rotulo} (dado real).`, '',
+      ...doMes.slice(0, 8).map(fmtLinha), ...(doMes.length > 8 ? ['', `E mais ${doMes.length - 8}. A lista completa fica em Movimentações.`] : [])].join('\n')
+  }
+  if (!lista.length && limite > 0) {
+    return `Nenhum ${oque} ${abaixo ? 'abaixo' : 'acima'} de ${fmtBRL(limite)}${periodo ? ` ${periodo.label}` : dia ? ` ${rotuloDia}` : ''} (dado real).`
+  }
   if (!lista.length) {
     if (periodo) return `Nada registrado ${periodo.label}${tipo ? ` como ${oque}` : ''}.`
     return dia ? `Nada registrado ${rotuloDia}${tipo ? ` como ${oque}` : ''}. Quando quiser, me conte o que entrou ou saiu.`
@@ -511,7 +534,8 @@ export function listaDeLancamentos(s: AppState, t: string, hoje = todayISO()): s
     const sinal = x.type === 'income' ? '+' : x.type === 'expense' ? '−' : ''
     return `• ${quando ? `${quando} · ` : ''}${nome}${cat && cat !== nome ? ` (${cat})` : ''}: ${sinal}${fmtBRL(x.amount)}`
   }
-  const titulo = dia ? `Registrado ${rotuloDia} (${lista.length}):` : periodo ? `${oque === 'lançamento' ? 'Lançamentos' : oque === 'gasto' ? 'Gastos' : 'Entradas'} ${periodo.label} (${lista.length}):` : `Seus últimos ${oque === 'lançamento' ? 'lançamentos' : oque === 'gasto' ? 'gastos' : 'entradas'}:`
+  const corte = limite > 0 ? ` ${abaixo ? 'abaixo' : 'acima'} de ${fmtBRL(limite)}` : ''
+  const titulo = dia ? `Registrado ${rotuloDia}${corte} (${lista.length}):` : periodo ? `${oque === 'lançamento' ? 'Lançamentos' : oque === 'gasto' ? 'Gastos' : 'Entradas'}${corte} ${periodo.label} (${lista.length}):` : `Seus últimos ${oque === 'lançamento' ? 'lançamentos' : oque === 'gasto' ? 'gastos' : 'entradas'}${corte}:`
   if (ultimo) {
     const heading = oque === 'entrada' ? 'Última entrada registrada' : `Último ${oque} registrado`
     return [`${heading}${rotuloDia ? ` ${rotuloDia}` : ''}`, '', linha(mostrados[0])].join('\n')

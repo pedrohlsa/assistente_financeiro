@@ -164,7 +164,10 @@ export const SEMANTICA_CASES: SemanticaCase[] = [
   {
     id: 'sr-01', group: 'residuo', state: autonomo, today: HOJE,
     // p-11: "200 reais" virava texto de busca e o app dizia que não havia gasto.
-    turnos: [{ msg: 'quais foram os 3 maiores gastos acima de 200 reais em agosto tirando obra', forbidReply: [/com "200 reais"/, /não tenho nenhum lançamento/i], expectRemotePlan: true }],
+    // 30/11/2026 (lote BH): o limite é lido no local, com a lista dos 3 maiores.
+    // Em datas em que agosto não tem gasto acima do limite, a ausência é a
+    // resposta certa (regra 63).
+    turnos: [{ msg: 'quais foram os 3 maiores gastos acima de 200 reais em agosto tirando obra', expectPlan: { group: 'description', filter: { excludeCategories: ['obra'] } }, forbidReply: [/com "200 reais"/, /^Total gasto/] }],
   },
   {
     id: 'sr-02', group: 'residuo', state: autonomo, today: HOJE,
@@ -174,7 +177,7 @@ export const SEMANTICA_CASES: SemanticaCase[] = [
   {
     id: 'sr-03', group: 'residuo', state: autonomo, today: HOJE,
     // p-24
-    turnos: [{ msg: 'quais gastos acima de 500 eu fiz desde abril', forbidReply: [/500 eu fiz desde/, /não tenho nenhum lançamento/i], expectRemotePlan: true }],
+    turnos: [{ msg: 'quais gastos acima de 500 eu fiz desde abril', expectPlan: { group: 'description' }, forbidReply: [/500 eu fiz desde/, /^Total gasto/] }],
   },
   {
     id: 'sr-04', group: 'residuo', state: autonomo, today: HOJE,

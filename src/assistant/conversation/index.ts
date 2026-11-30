@@ -110,6 +110,11 @@ export function answerConversation(
     // "Não tenho nenhum lançamento…" começa com "Não" mas não É o veredito.
     if (lead && !/^(?:sim|n[ãa]o)\s*[,.!:—-]/i.test(out.reply)) return { ...out, reply: `${lead}${out.reply}` }
   }
+  // "TEVE ALGUM gasto com pedágio?": existência é sim ou não (regra 57).
+  if (out && plan && q && plan.group === 'none' && !plan.comparePeriod
+    && /^(?:e\s+)?(?:teve|houve|tem)\s+(?:algum|alguma)\s/.test(normalizeName(queryText)) && !/^(?:sim|n[ãa]o)\b/i.test(out.reply)) {
+    return { ...out, reply: `${q.empty || !(q.total > 0) ? 'Não. ' : 'Sim. '}${out.reply}` }
+  }
   const cenario = out?.kind === 'scenario' ? out.focus?.lastScenario : undefined
   if (out && cenario) return { ...out, reply: releCenario(queryText, out.reply, cenario) }
   return out
