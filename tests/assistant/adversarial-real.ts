@@ -15971,6 +15971,26 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && price.response.reply.includes('8,500') && !price.response.reply.includes('2,090')))
   }
 
+  // QB — peso dito por extenso e preço por quilo continuam medidas distintas.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    for (const [i, [message, amount]] of ([
+      ['comprei meio quilo de carne a 40 reais o quilo no mercado', 20],
+      ['comprei um quilo e meio de carne a 39,90 o quilo no Mercado Central', 59.85],
+      ['comprei 1 kg e meio de arroz a 8 reais o quilo no mercado', 12],
+      ['comprei 250 gramas de queijo 30 reais por quilo', 7.50],
+      ['comprei um quilo e 250 gramas de queijo a 58,50 o quilo', 73.13],
+      ['comprei 1 kg de carne e paguei 20 no mercado', 20],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QB-mercado-peso-por-extenso-' + i, { message, response }, amount,
+        response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
+        && a?.kind === 'expense' && a.amount === amount && a.category === 'alimentacao'))
+    }
+  }
+
   return out
 }
 

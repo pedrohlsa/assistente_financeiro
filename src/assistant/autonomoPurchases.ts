@@ -3,7 +3,7 @@ import { cardInvoice, currentInvoice } from '../services/cards'
 import { segment } from './clauses'
 import { brDate } from './dates'
 import { fmtBRL, monthKey, parseMoney } from '../utils/format'
-import { normalizeNumberWords } from './numbers'
+import { normalizeNumberWords, wordsToNumber } from './numbers'
 import { parseFutureMonth, parsePeriod } from './query/period'
 import { normalizeName, sentenceCase } from '../utils/text'
 
@@ -47,8 +47,8 @@ const SPOKEN_DAY = String.raw`(?:hoje|hj|ontem|anteontem)`
 const AMOUNT = String.raw`(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais)?`
 const SHOPPING = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)fiz\s+(?:(?:o|a|as)\s+)?(mercado|feira|compras?)\s+(?:(?:de|por)\s+)?(${AMOUNT})(?=\s|[.!]|$)(.*)$`, 'iu')
 const SHOPPING_PLACE = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)fiz\s+(?:as?\s+)?compras?\s+(.+?)\s+(?:deu|ficou|foi)\s+(${AMOUNT})(?=\s|[.!]|$)(.*)$`, 'iu')
-const WEIGHTED = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)comprei\s+(\d+(?:[.,]\d+)*)\s*(kg|quilo[s]?|g|grama[s]?)\s+d[eo]\s+([\p{L}][\p{L}\p{M}'’ -]*?)(?=\s+(?:a|por|no|na|${SPOKEN_DAY})\s|\s+${SPOKEN_DAY}$|[.!]|$)(.*)$`, 'iu')
-const WEIGHT_PRICE = new RegExp(String.raw`^\s+(a|por)\s+(${AMOUNT})(?:\s+(?:(?:o|por(?:\s+o)?|cada)\s+(kg|quilo[s]?|g|grama[s]?)))?(?=\s|[.!]|$)(.*)$`, 'iu')
+const WEIGHTED = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)comprei\s+(\d+(?:[.,]\d+)*)\s*(kg|quilo[s]?|g|grama[s]?)\s+d[eo]\s+([\p{L}][\p{L}\p{M}'’ -]*?)(?=\s+(?:a|por|e\s+paguei|no|na|${SPOKEN_DAY})\s|\s+${SPOKEN_DAY}$|\s+(?:r\$\s*)?\d|[.!]|$)(.*)$`, 'iu')
+const WEIGHT_PRICE = new RegExp(String.raw`^\s+(?:(a|por|e\s+paguei)\s+)?(${AMOUNT})(?:\s+(?:(?:o|por(?:\s+o)?|cada)\s+(kg|quilo[s]?|g|grama[s]?)))?(?=\s|[.!]|$)(.*)$`, 'iu')
 const UNPRICED_CONTAINERS = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)comprei\s+\d{1,4}\s+(?:caixas?|pacotes?|garrafas?|latas?|sacos?|bandejas?|unidades?)\s+d[eo]\s+([\p{L}][\p{L}\p{M}'’ -]*)[.!]*$`, 'iu')
 const gramUnit = (unit: string) => /^(?:g|gramas?)$/i.test(unit)
 
@@ -97,6 +97,21 @@ function normalizeDatedMarketPair(text: string): string | undefined {
   return `${firstSpend} e gastei ${nextAmount} ${place} ${nextDay}`
 }
 
+const WEIGHT_PURCHASE_LEAD = String.raw`((?:${SPOKEN_DAY}\s+)?comprei\s+)`
+const HALF_KILO = new RegExp(String.raw`^${WEIGHT_PURCHASE_LEAD}meio\s+(?:kg|quilo)(?=\s+d[eo]\s)`, 'iu')
+const KILOS_PLUS_GRAMS = new RegExp(String.raw`^${WEIGHT_PURCHASE_LEAD}(\d{1,4}|[\p{L}\p{M} ]{1,30}?)\s*(?:kg|quilos?)\s+e\s+((?:meio)|\d{1,3}\s*(?:g|gramas?))(?=\s+d[eo]\s)`, 'iu')
+
+function normalizeSpokenWeight(text: string): string {
+  const said = normalizeNumberWords(text).text
+  return said.replace(HALF_KILO, (_whole, lead: string) => `${lead}0,5 kg`)
+    .replace(KILOS_PLUS_GRAMS, (whole, lead: string, kilos: string, tail: string) => {
+      const integer = /^\d+$/.test(kilos) ? Number(kilos) : wordsToNumber(normalizeName(kilos).split(' '))
+      if (integer === null || !Number.isInteger(integer) || integer < 0 || integer > 9999) return whole
+      const grams = /^meio$/i.test(tail) ? '500' : tail.match(/^\d+/)?.[0].padStart(3, '0')
+      return grams ? `${lead}${integer},${grams} kg` : whole
+    })
+}
+
 export function normalizeGrocerySpend(text: string): string {
   if (text.includes('?')) return text
   const said = normalizeNumberWords(text).text
@@ -104,14 +119,17 @@ export function normalizeGrocerySpend(text: string): string {
   if (pair) return pair
   const containers = said.match(UNPRICED_CONTAINERS)
   if (containers) return `${containers[1]}comprei ${containers[2]}`
-  const weight = said.match(WEIGHTED)
+  const weight = normalizeSpokenWeight(text).match(WEIGHTED)
   if (weight) {
     const [, day, quantity, unit, item, tail] = weight
     const price = tail.match(WEIGHT_PRICE)
     if (!price) return `${day}comprei ${item}${tail}`
     const [, preposition, value, billingUnit, rest] = price
     const paid = parseMoney(value.replace(/^r\$\s*|\s+reais$/gi, ''))
-    if (!billingUnit && preposition.toLowerCase() === 'a') return `${day}comprei ${item}${rest}`
+    const connector = normalizeName(preposition)
+    if (connector === 'e paguei' && rest.trim() && !spokenMarketName(rest)
+      && !new RegExp(String.raw`^\s*${SPOKEN_DAY}[.!]*\s*$`, 'iu').test(rest)) return `${day}comprei ${item}${tail}`
+    if (!billingUnit && connector !== 'por' && connector !== 'e paguei') return `${day}comprei ${item}${rest}`
     const total = billingUnit ? weightedPrice(quantity, unit, paid, billingUnit) : paid
     return Number.isFinite(total) && total > 0 ? `${day}gastei ${String(total).replace('.', ',')} de ${item}${rest}` : `${day}comprei ${item}${rest}`
   }
