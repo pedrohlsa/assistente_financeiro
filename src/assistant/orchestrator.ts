@@ -3633,7 +3633,7 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       return { draft: null, keepPending: true, focus: input.focus,
         response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: note } }
     }
-    const rent = readAutonomoRentStatement(input.message, today)
+    const rent = readAutonomoRentStatement(input.state, input.message, today)
     if (rent?.kind === 'receipt') {
       const output = await orchestrate({ ...input, message: rent.message })
       if (!rent.note || !Array.from<AssistantCandidateAction>(output.response.actions).some(candidate => candidate.action.kind === 'income')) return output

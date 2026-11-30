@@ -15777,6 +15777,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QJ — metade ou diferença escutada não usa o total do aluguel como movimento.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring.push({ id: 'qj-bruno', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
+      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+    for (const [i, [message, amount, day, origin]] of ([
+      ['o Bruno pagou a metade do aluguel de 930', 465, today, 'bruno'],
+      ['o Bruno pagou ontem metade de 930 de aluguel', 465, '2026-11-24', 'bruno'],
+      ['a Casa 4 pagou metade do aluguel de 979,98 ontem', 489.99, '2026-11-24', 'casa 4'],
+      ['recebi a diferença do aluguel de 930, só 30', 30, today, undefined],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QJ-aluguel-metade-ou-diferenca-' + i, { message, response }, { amount, day, origin },
+        response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
+        && a?.kind === 'income' && a.amount === amount && a.category === 'aluguel' && (a.date || today) === day
+        && (!origin || normalizeName(a.origin) === origin)))
+    }
+    const { response } = await orchestrate({ state, today, message: 'o Bruno pagou metade do aluguel de 999,99', remoteEnabled: false })
+    out.push(result('QJ-aluguel-metade-centavo-indivisivel', response, 'pergunta o valor exato sem arredondar sozinho',
+      response.mode === 'clarify' && !response.actions.length && /valor.*recebeu/i.test(response.reply)))
+  }
+
   return out
 }
 

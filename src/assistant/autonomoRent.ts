@@ -30,8 +30,10 @@ type RentStatement =
   | { kind: 'question'; property: string; amount: number; dateText: string }
 
 /** Lê o pagamento de um imóvel identificado e separa a parte que segue em aberto. */
-export function readAutonomoRentStatement(text: string, today: string): RentStatement | undefined {
+export function readAutonomoRentStatement(state: AppState, text: string, today: string): RentStatement | undefined {
   const said = normalizeNumberWords(text.trim()).text
+  const part = !said.includes('?') && readRentFractionOrDifference(state, said, today)
+  if (part) return part
   const unpaid = !said.includes('?') && said.match(UNPAID)
   if (unpaid && receiptDateText(said.slice(unpaid[0].length), today) !== undefined) {
     const amount = parseMoney(unpaid[2])
@@ -75,6 +77,35 @@ const NEXT_NAMED_RENT = new RegExp(String.raw`^quando\s+(?:(?:o|a)\s+)?(${RENT_N
 const RENT_DEPOSITED = new RegExp(String.raw`^(?:o\s+)?aluguel\s+d[ao]\s+(${RENT_NAME})\s+(?:ja\s+)?(?:caiu|entrou|pingou)(?:\s+(.*))?$`, 'u')
 const TENANT_PAID = new RegExp(String.raw`^${SUBJECT}(?:ja\s+)?(?:(?:me\s+)?pagou|depositou)(?:\s+(?:o\s+)?aluguel)?(?:\s+(.*))?$`, 'u')
 const NAMED_TENANT_PAID = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:ja\s+)?(?:me\s+)?pagou\s+(?:o\s+)?aluguel(?:\s+(.*))?$`, 'u')
+
+const RENTAL_PROPERTY = new RegExp(String.raw`^${PROPERTY}$`, 'iu')
+const RENT_HALF = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:me\s+)?pagou\s+(?:(hoje|hj|ontem|anteontem)\s+)?(?:a\s+)?metade\s+(?:d[eo]\s+aluguel\s+de|de)\s+${MONEY}(.*)$`, 'iu')
+const RENT_DIFFERENCE = new RegExp(String.raw`^(?:(hoje|hj|ontem|anteontem)\s+)?recebi\s+(?:a\s+)?diferen[çc]a\s+d[eo]\s+aluguel\s+de\s+${MONEY}\s*,\s*(?:s[óo]|apenas|somente)\s+${MONEY}[.!]*$`, 'iu')
+
+function readRentFractionOrDifference(state: AppState, text: string, today: string): RentStatement | undefined {
+  const difference = text.match(RENT_DIFFERENCE)
+  if (difference) {
+    const [, when, stated, paid] = difference
+    if (parseMoney(paid) > 0 && parseMoney(paid) <= parseMoney(stated)) {
+      return { kind: 'receipt', message: `${when ? when + ' ' : ''}recebi ${paid} de aluguel` }
+    }
+    return { kind: 'invalid', note: 'Qual foi o valor que você recebeu de diferença?' }
+  }
+  const half = text.match(RENT_HALF)
+  if (!half || !/\baluguel\b/i.test(text)) return undefined
+  const [, property, before, total, rest] = half
+  const origin = RENTAL_PROPERTY.test(property) ? sentenceCase(property) : rentPayer(state, normalizeName(property))?.origin
+  const tailDate = receiptDateText('aluguel ' + rest.replace(RENT, ' ').trim(), today)
+  if (!origin || tailDate === undefined) return undefined
+  const cents = Math.round(parseMoney(total) * 100)
+  if (cents <= 0 || cents % 2 !== 0) {
+    return { kind: 'invalid', note: 'Qual foi o valor exato que você recebeu? Preciso do valor em centavos para registrar essa parte.' }
+  }
+  const value = (cents / 200).toFixed(2).replace('.', ',')
+  const prefix = before ? before + ' ' : ''
+  const suffix = tailDate ? ' ' + tailDate : ''
+  return { kind: 'receipt', message: `${prefix}recebi ${value} de aluguel do ${origin}${suffix}` }
+}
 
 const RENT_AMOUNT_ARRIVAL = new RegExp(String.raw`^(?:o\s+)?aluguel\s+de\s+${MONEY}\s+d[ao]\s+(${RENT_NAME})\s+(?:ja\s+)?(?:caiu|entrou|pingou)(?:\s+(.*))?$`, 'u')
 const RENT_AMOUNT_PAID = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:ja\s+)?(?:me\s+)?pagou\s+${MONEY}\s+d[eo]\s+aluguel(?:\s+(.*))?$`, 'u')
