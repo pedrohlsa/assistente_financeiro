@@ -1,5 +1,5 @@
 import type { AppState } from '../models/types'
-import { dailyGoal, occurrencesBetween } from '../services/calc'
+import { cashObligationsUntil, dailyGoal, occurrencesBetween } from '../services/calc'
 import { isDriver } from '../services/profile'
 import { addDays, fmtBRL, fmtNum, fromISO, parseMoney, todayISO } from '../utils/format'
 import { normalizeName, weekdayName } from '../utils/text'
@@ -48,6 +48,19 @@ export function answerPerDayTarget(s: AppState, message: string, today = todayIS
   let valor = valorDito ? parseMoney(valorDito[1]) : NaN
   let origem = 'o valor que você disse'
   let cadastrada = false
+  // "Pra pagar AS CONTAS": o total do que vence até o prazo (ou o fim do mês),
+  // pela mesma fonte da resposta "o que vence" (regra 58).
+  if (!(valor > 0) && /\b(?:as|minhas|todas\s+as)\s+contas\b/.test(texto)) {
+    const d = fromISO(today)
+    const ate = limite?.date || addDays(today, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate())
+    const contas = cashObligationsUntil(s, ate, today).filter(o => !o.unconfirmed)
+    const total = Math.round(contas.reduce((a, o) => a + o.amount, 0) * 100) / 100
+    if (!(total > 0)) return `Nada cadastrado vence até ${fromISO(ate).toLocaleDateString('pt-BR')}, então não há conta para dividir. Nada foi registrado.`
+    valor = total
+    origem = `o total das ${contas.length} ${contas.length === 1 ? 'conta' : 'contas'} que vencem até ${fromISO(ate).toLocaleDateString('pt-BR')} em Planejamento, cartões e parcelas`
+    cadastrada = true
+    limite = limite || { date: ate, label: fromISO(ate).toLocaleDateString('pt-BR') }
+  }
   if (!(valor > 0)) {
     // Sem valor na frase: uma conta cadastrada com o nome citado responde.
     const conta = s.recurring.find(r => r.kind !== 'income' && r.active !== false && texto.includes(normalizeName(r.name)))
@@ -82,7 +95,7 @@ export function answerPerDayTarget(s: AppState, message: string, today = todayIS
   const unidade = motorista ? (dias === 1 ? 'dia de trabalho' : 'dias de trabalho') : (dias === 1 ? 'dia' : 'dias')
   return `${fmtBRL(porDia)} por dia: são ${fmtBRL(valor)} em ${dias} ${unidade} até ${limite.label}${contaHoje ? ', contando hoje' : ''}.\n\n`
     + (semPrazo ? 'Você não disse até quando, então contei até o fim do mês. Com outro prazo, diga "até sexta" ou "até dia 10". ' : '')
-    + `Usei ${origem}.${!motorista ? '' : cadastrada ? ' Essa conta já faz parte da meta diária.' : ' É o que precisa sobrar depois dos gastos do dia. Se esse valor não está em Planejamento, ele vem além da meta diária.'} Nada foi registrado.`
+    + `Usei ${origem}.${!motorista ? '' : cadastrada ? (/^o total das/.test(origem) ? ' Essas contas já fazem parte da meta diária.' : ' Essa conta já faz parte da meta diária.') : ' É o que precisa sobrar depois dos gastos do dia. Se esse valor não está em Planejamento, ele vem além da meta diária.'} Nada foi registrado.`
 }
 
 /**

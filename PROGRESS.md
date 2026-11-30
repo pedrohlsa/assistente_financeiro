@@ -8053,3 +8053,10 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 ### "Quantas vezes abasteci" (`BL`)
 
 - "Quantas vezes abasteci esse mês?" e "quantas vezes paguei estacionamento?" contam pela categoria. Antes, a explicação de "quantas vezes eu fiz isso?" interceptava a pergunta e pedia o nome de um lugar. A explicação continua valendo para a proposta na tela (regra 42).
+
+### O que mais pesa, sobra depois de pagar tudo e por dia para as contas (`BM`)
+
+- "O que mais pesa no meu bolso?" e "em que eu mais gasto?" respondem o ranking das categorias de gasto do mês. Antes, a primeira respondia "Participação este mês: 100%", uma resposta sem sentido.
+- "Quanto sobra depois de pagar tudo?" responde o resultado do mês. Antes, a frase inteira virava texto de busca.
+- "Quanto preciso fazer por dia pra pagar as contas?" soma o que vence até o fim do mês (ou até o prazo dito), pela mesma fonte da resposta "o que vence" (`cashObligationsUntil`, regra 58), e divide pelos dias de trabalho. Sem conta cadastrada, diz que nada vence. Antes, pedia o valor.
+- Ficam em aberto: "quanto gastei com o carro e quanto com comida?", duas perguntas numa só com "o carro" como assunto, e "vale a pena alugar carro ou comprar?".

@@ -16,3 +16,5 @@
 | “fiz 300 no feriado” | Registrou hoje, sem perguntar o dia. | O app não conhece feriados; “no feriado” deveria virar pergunta de dia. (Claude, 29/11) |
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “paguei o seguro que vence dia 15, 230” | Registra o pagamento com a data de 15/11 e a descrição “Seguro que vence”. | O “dia 15” é o vencimento, não o dia do pagamento; a data é lida antes do parser. (Claude, 29/11) |
+| “quanto eu gastei com o carro e quanto com comida esse mês?” | Procura o texto “o carro”. | Duas perguntas numa frase, e “o carro” como assunto deveria somar os gastos do veículo. (Claude, 29/11) |
+| “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |

@@ -15443,6 +15443,38 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // BM — o que mais pesa, quanto sobra depois de pagar tudo, por dia para as contas.
+  {
+    const today = '2026-11-25'
+    const st = motoristaRico(today)
+    for (const [i, message] of ['o que mais pesa no meu bolso?', 'em que eu mais gasto?'].entries()) {
+      // A primeira respondia "Participação: 100%".
+      const r = await orchestrate({ state: st, message, today, remoteEnabled: false })
+      out.push(result('BM-mais-pesa-' + i, { message, reply: r.response.reply }, 'ranking das categorias de gasto',
+        /^Combustível, com R\$/.test(r.response.reply) && !/Participação/.test(r.response.reply)))
+    }
+    {
+      // A frase virava texto de busca.
+      const r = await orchestrate({ state: st, message: 'quanto sobra depois de pagar tudo?', today, remoteEnabled: false })
+      out.push(result('BM-sobra-depois-de-pagar', { reply: r.response.reply }, 'resultado do mês', /^Resultado este mês/.test(r.response.reply)))
+    }
+    {
+      // Pedia o valor, com as contas cadastradas na mão.
+      const s = motoristaRico(today)
+      s.recurring = [
+        { id: 'carro', name: 'Aluguel do carro', amount: 600, frequency: 'monthly', dueDay: 28, startDate: '2026-11-28', category: 'aluguel-veiculo', active: true } as any,
+        { id: 'luz', name: 'Luz', amount: 180, frequency: 'monthly', dueDay: 27, startDate: '2026-11-27', category: 'casa', active: true } as any,
+      ]
+      const dias = [0, 1, 2, 3, 4, 5].map(k => addDays(today, k)).filter(d => d <= '2026-11-30' && s.settings.workDays.includes(fromISO(d).getDay())).length
+      const r = await orchestrate({ state: s, message: 'quanto eu preciso fazer por dia pra pagar as contas?', today, remoteEnabled: false })
+      const vazio = await orchestrate({ state: st, message: 'quanto eu preciso fazer por dia pra pagar as contas?', today, remoteEnabled: false })
+      out.push(result('BM-por-dia-contas', { reply: r.response.reply, vazio: vazio.response.reply }, `${fmtBRL(Math.ceil(780 / dias * 100) / 100)} por dia; sem contas, diz que nada vence`,
+        r.response.reply.startsWith(`${fmtBRL(Math.ceil(780 / dias * 100) / 100)} por dia`) && /R\$\s780,00/.test(r.response.reply)
+        && /^Nada cadastrado vence/.test(vazio.response.reply)))
+    }
+  }
+
   return out
 }
 

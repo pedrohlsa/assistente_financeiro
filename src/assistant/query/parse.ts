@@ -134,6 +134,13 @@ export function normalizeQuery(input: string): string {
   // projeção dos próximos meses (que respondia com parcelas futuras).
   t = t.replace(/\b(?:qual|que)\s+(?:foi|era)\s+(?:o\s+)?(?:meu\s+)?mes\s+mais\s+(?:apertado|pesado|dificil|ruim|complicado|puxado)\b/g, 'qual foi meu pior mes')
     .replace(/\b(?:o\s+)?mes\s+mais\s+(?:apertado|pesado|dificil|ruim|complicado|puxado)\s+(?:foi|que\s+(?:eu\s+)?(?:tive|passei))\b/g, 'meu pior mes foi')
+  // "O que mais PESA no meu bolso?", "em que eu mais gasto?": o ranking das
+  // categorias de gasto. A primeira respondia "Participação: 100%".
+  t = t.replace(/^(?:e\s+)?(?:o\s+que|qual\s+coisa|qual\s+gasto)\s+(?:mais\s+)?(?:pesa|pesou|come|comeu|leva|levou)\s+(?:mais\s+)?(?:no|do|o)\s+(?:meu\s+)?(?:bolso|orcamento|dinheiro)\b/, 'onde eu mais gasto')
+    .replace(/^(?:e\s+)?(?:em|com)\s+(?:que|o\s+que)\s+(?:eu\s+)?mais\s+gast(?:o|ei)\b/, 'onde eu mais gasto')
+  // "Quanto SOBRA DEPOIS DE PAGAR TUDO": o resultado do mês (o que entrou menos
+  // o que saiu). A frase inteira virava texto de busca.
+  t = t.replace(/\bsobr(a|ou)\s+depois\s+de\s+pagar\s+(?:tudo|todas\s+as\s+contas|as\s+contas)\b/, 'sobr$1')
   // "FUI MELHOR essa semana OU na passada?": a escolha entre dois períodos é a
   // comparação de resultado (regra 56). Respondia o total gasto da semana.
   t = t.replace(/\b(?:(?:eu\s+)?(?:fui|fiquei|estive|andei)\s+)?(melhor|pior)\s+(?:n?ess[ae]|n?est[ae])\s+(semana|mes|quinzena)\s+ou\s+(?:n[ao]\s+)?(?:a\s+|o\s+)?(?:(?:semana|mes|quinzena)\s+)?(passad[ao]|anterior|retrasad[ao])\b/,
