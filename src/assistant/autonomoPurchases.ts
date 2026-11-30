@@ -2,6 +2,7 @@ import type { AppState } from '../models/types'
 import { cardInvoice, currentInvoice } from '../services/cards'
 import { segment } from './clauses'
 import { brDate } from './dates'
+import { readCardPurchaseDue } from './cardPurchaseDue'
 import { fmtBRL, monthKey, parseMoney } from '../utils/format'
 import { normalizeNumberWords, wordsToNumber } from './numbers'
 import { parseFutureMonth, parsePeriod } from './query/period'
@@ -205,6 +206,25 @@ export function separateMarketCashFromCredit(text: string, names: string[]): str
     || CASH_PAYMENT.test(creditHead) || !INSTALLMENT.test(creditHead)
     || !(CREDIT.test(creditHead) || spokenPurchaseCardName(creditHead, names))) return text
   return `${cash} e passei ${credit}`
+}
+
+const SHORT_CREDIT_COUNT = String.raw`(?:em\s+)?(\d{1,3})\s*(?:x|vezes|parcelas?)`
+
+/** Preço, parcelas, cartão salvo e vencimento bastam no ditado financeiro curto. */
+export function normalizeTelegraphicCardSpend(text: string, names: string[], today: string): string {
+  if (text.includes('?') || !names.length) return text
+  const mention = readCardPurchaseDue(normalizeNumberWords(text).text, today, true)
+  if (!mention || !mention.answer) return text
+  const body = normalizeName(mention.before)
+  for (const name of [...names].sort((a, b) => b.length - a.length)) {
+    const full = escape(normalizeName(name))
+    const alias = /^cartao\s/.test(full) ? full : String.raw`(?:${full}|cartao\s+(?:d[aoe]\s+)?${full})`
+    const value = body.match(new RegExp(String.raw`^(${AMOUNT})\s+${SHORT_CREDIT_COUNT}\s+(?:no|na|pelo|pela)\s+${alias}$`, 'u'))
+    const card = value ? null : body.match(new RegExp(String.raw`^(?:(?:no|na|pelo|pela)\s+)?${alias}\s+(${AMOUNT})(?:\s*,\s*|\s+)${SHORT_CREDIT_COUNT}$`, 'u'))
+    const terms = value || card
+    if (terms) return [`passei ${terms[1]} no ${name} em ${terms[2]}x, primeiro vencimento ${mention.answer}`, mention.after].filter(Boolean).join(' ')
+  }
+  return text
 }
 
 const SHORT_PARTS = /(\bem\s+)([2-9]|[1-9]\d|1[01]\d|120)\s+de\s+(?=(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais)?(?:\s+(?:n[oa]|pel[oa]|com\s+vencimento|vence|o\s+vencimento)\s|[.,;!]|$))/i

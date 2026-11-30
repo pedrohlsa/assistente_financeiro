@@ -15991,6 +15991,32 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QC — ditado curto com cartão cadastrado, preço, parcelas e vencimento.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 5 },
+      { name: 'Nubank', limit: 5000, closingDay: 13, dueDay: 22 },
+    ] })
+    for (const [i, [message, amount, due]] of ([
+      ['no cartão do Léo 120 em 3x, vence dia 10', 120, '2026-12-10'],
+      ['cartão do Léo 120, 3 parcelas, vence dia 10', 120, '2026-12-10'],
+      ['120 em 3 vezes no cartão do Léo, vence sexta', 120, '2026-11-27'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QC-cartao-ditado-sem-verbo-' + i, { message, response }, { amount, due },
+        response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
+        && a?.kind === 'card-purchase' && a.total === amount && a.installments === 3 && a.firstDueDate === due
+        && a.cardName === 'Cartão do Léo' && (a.date || today) === today))
+    }
+    for (const [i, message] of ['120 em 3 vezes no cartão do Léo, vence sexta?', 'cartão da Bia 120 em 3x, vence dia 10'].entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QC-cartao-ditado-sem-verbo-controle-' + i, { message, response }, 'pergunta ou cartão ausente não vira ação',
+        !response.actions.length))
+    }
+  }
+
   return out
 }
 

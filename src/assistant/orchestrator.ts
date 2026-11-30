@@ -39,7 +39,7 @@ import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/cloc
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
-import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicGroceryCard, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
+import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
 import { answerAutonomoRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
@@ -3895,7 +3895,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
   }
   if (caps.profile === 'autonomo') {
     const split = separateMarketCashFromCredit(input.message, caps.cardNames)
-    const purchase = normalizeShortInstallments(normalizeTelegraphicGroceryCard(split, caps.cardNames), caps.cardNames)
+    const shortCard = normalizeTelegraphicCardSpend(split, caps.cardNames, today)
+    const purchase = normalizeShortInstallments(normalizeTelegraphicGroceryCard(shortCard, caps.cardNames), caps.cardNames)
     if (purchase !== input.message) input = { ...input, message: purchase }
   }
   if (!input.draft && (!input.pendingClarification || input.pendingClarification.field === 'reported-total')) {
