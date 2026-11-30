@@ -15711,6 +15711,31 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QG — contagem na lista de compras exige o preço declarado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    for (const [i, [message, amount, day, item]] of ([
+      ['comprei 2 caixas de leite no Mercado Central ontem', 27, '2026-11-24', 'leite'],
+      ['comprei 6 garrafas de água mineral hoje', 32.70, today, 'água mineral'],
+      ['comprei dois pacotes de arroz no supermercado anteontem', 24.90, '2026-11-23', 'arroz'],
+      ['comprei 4 latas de refrigerante no mercado', 18, today, 'refrigerante'],
+    ] as const).entries()) {
+      const first = await orchestrate({ state, today, message, remoteEnabled: false })
+      const second = await orchestrate({ state, today, message: String(amount).replace('.', ','), draft: first.draft, remoteEnabled: false })
+      const a = second.response.actions[0]?.action
+      out.push(result('QG-mercado-quantidade-sem-preco-' + i, { message, first: first.response, second: second.response }, { amount, day, item },
+        first.response.mode === 'clarify' && first.response.clarification.field === 'amount' && !first.response.actions.length
+        && second.response.mode === 'propose_actions' && second.response.actions.length === 1
+        && a?.kind === 'expense' && a.category === 'alimentacao' && a.amount === amount && (a.date || today) === day
+        && a.description?.toLowerCase().includes(item)))
+    }
+    const { response } = await orchestrate({ state, today, message: 'comprei 2 caixas de leite por 28 no mercado', remoteEnabled: false })
+    const a = response.actions[0]?.action
+    out.push(result('QG-mercado-quantidade-com-preco', response, 'mantém os R$ 28 explicitamente informados',
+      response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'expense' && a.amount === 28))
+  }
+
   return out
 }
 

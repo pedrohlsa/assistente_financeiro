@@ -49,11 +49,14 @@ const SHOPPING = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)fiz\s+(?:(?:o|a|a
 const SHOPPING_PLACE = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)fiz\s+(?:as?\s+)?compras?\s+(.+?)\s+(?:deu|ficou|foi)\s+(${AMOUNT})(?=\s|[.!]|$)(.*)$`, 'iu')
 const WEIGHTED = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)comprei\s+(\d+(?:[.,]\d+)?)\s*(kg|quilo[s]?|g|grama[s]?)\s+d[eo]\s+([\p{L}][\p{L}\p{M}'’ -]*?)(?=\s+(?:a|por|no|na|${SPOKEN_DAY})\s|\s+${SPOKEN_DAY}$|[.!]|$)(.*)$`, 'iu')
 const WEIGHT_PRICE = new RegExp(String.raw`^\s+(a|por)\s+(${AMOUNT})(?:\s+(?:(?:o|por(?:\s+o)?|cada)\s+(kg|quilo[s]?|g|grama[s]?)))?(?=\s|[.!]|$)(.*)$`, 'iu')
+const UNPRICED_CONTAINERS = new RegExp(String.raw`^((?:${SPOKEN_DAY}\s+)?)comprei\s+\d{1,4}\s+(?:caixas?|pacotes?|garrafas?|latas?|sacos?|bandejas?|unidades?)\s+d[eo]\s+([\p{L}][\p{L}\p{M}'’ -]*)[.!]*$`, 'iu')
 const gramUnit = (unit: string) => /^(?:g|gramas?)$/i.test(unit)
 
 export function normalizeGrocerySpend(text: string): string {
   if (text.includes('?')) return text
   const said = normalizeNumberWords(text).text
+  const containers = said.match(UNPRICED_CONTAINERS)
+  if (containers) return `${containers[1]}comprei ${containers[2]}`
   const weight = said.match(WEIGHTED)
   if (weight) {
     const [, day, quantity, unit, item, tail] = weight
