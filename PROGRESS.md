@@ -8121,3 +8121,7 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Cartões da mesma instituição podem receber nomes diferentes, como “Riachuelo da Ana” e “Riachuelo da vó”. Nova compra e Assinatura, quando abertas dentro de um cartão, selecionam aquele cartão.
 - As compras continuam vinculadas pelo ID do cartão. O backup completo preserva cartões, compras, parcelas e assinaturas.
 - Chrome a 320 px com dois cartões fictícios do Riachuelo. Compra em 1x, compra em 3x com centavos e assinatura ficaram nos cartões selecionados. As compras apareceram nas faturas corretas. O JSON restaurou os vínculos em outro contexto. O perfil motorista manteve o acesso por Mais.
+
+## Redesign profissional
+
+Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 360 × 780 e 412 × 915, em claro e escuro. A [galeria dos componentes](docs/design/depois/componentes-light-360.jpg) também tem versão escura. Em desenvolvimento, abra /#/dev/componentes. Manrope e Lucide são empacotados para uso offline.

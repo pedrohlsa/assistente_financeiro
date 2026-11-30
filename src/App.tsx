@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react'
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { StoreProvider, useStore } from './store/store'
 import { isBusiness, isDriver } from './services/profile'
 import { syncNotifications } from './services/notifications'
@@ -37,7 +37,10 @@ function StorageWarning() {
   )
 }
 
+const Preview = import.meta.env.DEV ? React.lazy(()=>import('./screens/ComponentPreview')) : null
+
 function Shell() {
+  const location=useLocation()
   const { state } = useStore()
 
   useEffect(() => {
@@ -48,6 +51,8 @@ function Shell() {
   useEffect(() => {
     if (state.settings.onboarded) syncNotifications(state)
   }, [state.recurring, state.settings.notifications, state.settings.onboarded])
+
+  if (Preview && location.pathname==='/dev/componentes') return <React.Suspense fallback={null}><Preview/></React.Suspense>
 
   if (!state.settings.onboarded) return <><StorageWarning /><Onboarding /></>
 
