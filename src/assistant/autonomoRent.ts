@@ -1,4 +1,4 @@
-import type { AppState } from '../models/types'
+import type { AppState, ParsedAction } from '../models/types'
 import { occurrencesBetween } from '../services/calc'
 import { addDays, dateForDayOfMonth, fmtBRL, fromISO, parseMoney, toISO } from '../utils/format'
 import { normalizeName, sentenceCase } from '../utils/text'
@@ -105,6 +105,37 @@ function readRentFractionOrDifference(state: AppState, text: string, today: stri
   const prefix = before ? before + ' ' : ''
   const suffix = tailDate ? ' ' + tailDate : ''
   return { kind: 'receipt', message: `${prefix}recebi ${value} de aluguel do ${origin}${suffix}` }
+}
+
+const RENT_PAIR_RECEIVED = new RegExp(String.raw`^(?:eu\s+)?recebi\s+${MONEY}\s+d[ao]\s+(${RENT_NAME})$`, 'iu')
+const RENT_PAIR_PAID = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:me\s+)?pagou\s+${MONEY}$`, 'iu')
+const RENT_PAIR_PROPERTY = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${PROPERTY})\s+${MONEY}$`, 'iu')
+const RENT_PAIR_AMOUNT = new RegExp(String.raw`^${MONEY}(?:\s+d[ao]\s+(${RENT_NAME}))?$`, 'iu')
+
+function datedRentFragment(state: AppState, text: string, today: string, inherited?: string) {
+  const day = findDate(text, today)
+  if (day?.kind !== 'date' || day.date > today) return undefined
+  const said = (text.slice(0, day.start) + ' ' + text.slice(day.end)).replace(RENT, ' ')
+    .replace(PAYMENT_METHOD, ' ').replace(/\s+/g, ' ').trim()
+  const received = said.match(RENT_PAIR_RECEIVED)
+  const paid = said.match(RENT_PAIR_PAID) || (inherited && said.match(RENT_PAIR_PROPERTY))
+  const hinted = inherited && said.match(RENT_PAIR_AMOUNT)
+  const who = received?.[2] || (paid ? paid[1] : undefined) || (hinted ? hinted[2] : undefined)
+  const amount = parseMoney(received?.[1] || (paid ? paid[2] : '') || (hinted ? hinted[1] : '') || '')
+  const origin = who && (RENTAL_PROPERTY.test(who) ? sentenceCase(who) : rentPayer(state, normalizeName(who))?.origin)
+    || (!who && hinted ? inherited : undefined)
+  return amount > 0 && origin ? { kind: 'income' as const, amount, category: 'aluguel', date: day.date, origin } : undefined
+}
+
+export function readDatedRentPair(state: AppState, text: string, today: string): ParsedAction[] | undefined {
+  if (text.includes('?') || !RENT.test(text)) return undefined
+  const said = normalizeNumberWords(text.trim()).text.replace(/[.!]+$/, '')
+  const parts = said.match(/^(.+?)\s+e\s+(?:mais\s+)?(.+)$/i)
+  if (!parts) return undefined
+  const first = datedRentFragment(state, parts[1], today)
+  if (!first) return undefined
+  const second = datedRentFragment(state, parts[2], today, first.origin)
+  return second ? [first, second] : undefined
 }
 
 const RENT_AMOUNT_ARRIVAL = new RegExp(String.raw`^(?:o\s+)?aluguel\s+de\s+${MONEY}\s+d[ao]\s+(${RENT_NAME})\s+(?:ja\s+)?(?:caiu|entrou|pingou)(?:\s+(.*))?$`, 'u')

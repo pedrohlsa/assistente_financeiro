@@ -15838,6 +15838,28 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && kept.action.total === 240 && kept.action.cardName === 'Nubank' && kept.id === two.response.actions[1]?.id))
   }
 
+  // QL — dois valores de aluguel com dias explícitos não criam casa a partir do valor.
+  {
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring.push({ id: 'ql-bruno', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
+      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+    for (const [i, [today, message, amountA, originA, amountB, originB]] of ([
+      ['2026-11-25', 'o Bruno me pagou 900 de aluguel ontem e 30 hoje', 900, 'bruno', 30, 'bruno'],
+      ['2027-01-01', 'recebi 500 de aluguel da casa 4 ontem e 300 hoje', 500, 'casa 4', 300, 'casa 4'],
+      ['2027-03-01', 'a Casa 4 pagou 400 ontem de aluguel e a Casa 3 550 hoje', 400, 'casa 4', 550, 'casa 3'],
+      ['2026-11-25', 'a Casa 4 pagou 400 de aluguel ontem e a Casa 3 pagou 550 de aluguel hoje', 400, 'casa 4', 550, 'casa 3'],
+      ['2026-11-25', 'recebi 400 da Casa 4 ontem e 300 hoje da Casa 3 de aluguel', 400, 'casa 4', 300, 'casa 3'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action, b = response.actions[1]?.action
+      out.push(result('QL-aluguel-recebeu-dois-dias-' + i, { message, response }, { amountA, originA, amountB, originB },
+        response.mode === 'propose_actions' && response.actions.length === 2 && !response.unresolved.length
+        && a?.kind === 'income' && a.amount === amountA && a.category === 'aluguel' && a.date === addDays(today, -1)
+        && normalizeName(a.origin) === originA && b?.kind === 'income' && b.amount === amountB && b.category === 'aluguel'
+        && b.date === today && normalizeName(b.origin) === originB))
+    }
+  }
+
   return out
 }
 
