@@ -3721,8 +3721,9 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       if (note) nonEvent = { note, end: first.end }
     }
     if (nonEvent) {
-      const { note, end } = nonEvent
-      const rest = input.message.slice(end).replace(/^[\s,;.!]+/, '').replace(/^e\s+(?=\w)/i, '').trim()
+      const { note, end, before } = nonEvent
+      const after = input.message.slice(end).replace(/^[\s,;.!]+/, '').replace(/^e\s+(?=\w)/i, '').trim()
+      const rest = [before, after].filter(Boolean).join('; ')
       if (rest) {
         const output = await orchestrate({ ...input, message: rest })
         return { ...output, response: { ...output.response, reply: note + '\n\n' + output.response.reply } }

@@ -16048,6 +16048,28 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && !absent.response.actions.length && /Casa 12/.test(absent.response.reply) && /sem previsão|não tenho previsão/i.test(absent.response.reply)))
   }
 
+  // QE — cancelamento ou negação no cartão preserva a despesa separada.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 10 },
+    ] })
+    for (const [i, message] of [
+      'comprei coisa no cartão do Léo, 120 em 3x mas foi cancelada',
+      'comprei 120 no cartão do Léo em 3x, mas não aprovou a transação',
+    ].entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('QE-cartao-cancelado-com-sujeito-' + i, { message, response }, 'nenhuma compra pendente de confirmação',
+        response.mode === 'answer' && !response.actions.length && /recus|cancel/i.test(response.reply)))
+    }
+    const { response } = await orchestrate({ state, today,
+      message: 'ontem gastei 40 no Mercado Central, mas não passei 120 no cartão do Léo em 3x', remoteEnabled: false })
+    const a = response.actions[0]?.action
+    out.push(result('QE-cartao-negado-depois-do-mercado', response, 'só o gasto de R$ 40 no Mercado Central em 24/11',
+      response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'expense'
+      && a.amount === 40 && a.date === '2026-11-24' && a.category === 'alimentacao' && normalizeName(a.description) === 'mercado central'))
+  }
+
   return out
 }
 

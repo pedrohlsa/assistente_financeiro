@@ -168,20 +168,33 @@ export function normalizeTelegraphicGroceryCard(text: string, names: string[]): 
 
 const SIMULATED_CARD = /^(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*(?:simulei|fiz\s+(?:uma\s+)?simula[çc][ãa]o)(?![\p{L}])/iu
 const CARD_ATTEMPT = /^(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*(?:passei|parcelei|gastei|comprei|paguei|tentei\s+(?:passar|pagar|comprar))(?![\p{L}])/iu
-const CARD_DECLINE = /(?:,?\s+(?:mas|e|s[óo]\s+que)\s+|,\s*)(?:(?:o\s+)?(cart[ãa]o)\s+)?(?:recusou|n[ãa]o\s+(?:aprovou|passou)|foi\s+recusad[oa])(?=\s*(?:[,;.!?]|$)|\s+e\s+(?:paguei|gastei|passei|comprei|recebi)\b)/iu
+const CARD_DECLINE = /(?:,?\s+(?:mas|e|s[óo]\s+que)\s+|,\s*)(?:(?:o\s+)?(cart[ãa]o)\s+)?(recusou|n[ãa]o\s+(?:aprovou|passou)|foi\s+(?:recusad[oa]|cancelad[oa]))(?:\s+a\s+(?:transa[çc][ãa]o|compra|cobran[çc]a))?(?=\s*(?:[,;.!?]|$)|\s+e\s+(?:paguei|gastei|passei|comprei|recebi)\b)/iu
+
+const DENIED_CARD_AFTER_MARKET = /^(.+?)(?:,\s*|\s+)(?:mas\s+|e\s+)?(n[ãa]o\s+(?:passei|comprei|parcelei|paguei)\s+.+)$/iu
 
 export function isCardDeclineFollowUp(text: string): boolean {
   return /^(?:mas\s+)?(?:(?:o\s+)?cartao\s+)?(?:recusou|nao\s+(?:aprovou|passou)|foi\s+recusad[oa])(?:\s+no\s+cartao)?[.!]*$/.test(normalizeName(text))
 }
 
-export function readUnexecutedCardSpend(text: string, names: string[], today: string): { note: string; end: number } | undefined {
+export function readUnexecutedCardSpend(text: string, names: string[], today: string): { note: string; end: number; before?: string } | undefined {
+  const denied = !text.includes('?') && text.match(DENIED_CARD_AFTER_MARKET)
+  if (denied) {
+    const [, before, after] = denied
+    if (MARKET_FIRST_VERB.test(before) && spokenMarketName(before) && !CREDIT.test(before)
+      && !spokenPurchaseCardName(before, names) && after.split(NEXT_STATEMENT).length === 1
+      && INSTALLMENT.test(after) && (CREDIT.test(after) || spokenPurchaseCardName(after, names))) {
+      return { note: 'A compra negada no cartão ficou fora da proposta.', end: text.length, before }
+    }
+  }
   const attempted = text.match(CARD_DECLINE)
   if (attempted) {
     const lead = text.slice(0, attempted.index)
     if (lead.split(NEXT_STATEMENT).length === 1 && CARD_ATTEMPT.test(lead) && /\d/.test(lead)
       && (attempted[1] || CREDIT.test(lead) || spokenPurchaseCardName(lead, names))) {
-      return { note: 'A tentativa no cartão foi recusada. Se pagou de outro jeito, vale apenas o pagamento que passou.',
-        end: (attempted.index || 0) + attempted[0].length }
+      const note = /cancelad/i.test(attempted[2])
+        ? 'A compra no cartão foi cancelada e ficou fora da proposta.'
+        : 'A tentativa no cartão foi recusada. Se pagou de outro jeito, vale apenas o pagamento que passou.'
+      return { note, end: (attempted.index || 0) + attempted[0].length }
     }
   }
   if (!SIMULATED_CARD.test(text)) return undefined
