@@ -15801,6 +15801,43 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       response.mode === 'clarify' && !response.actions.length && /valor.*recebeu/i.test(response.reply)))
   }
 
+  // QK — uma recusa contada no turno seguinte retira somente a compra que falhou.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo', cards: [
+      { name: 'Cartão do Léo', limit: 5000, closingDay: 2, dueDay: 10 },
+      { name: 'Nubank', limit: 3000, closingDay: 20, dueDay: 27 },
+    ] })
+    const send = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>) => orchestrate({
+      state, today, message, remoteEnabled: false, pending: previous?.response.actions, draft: previous?.draft,
+    })
+    for (const [i, message] of ['não passou', 'mas o cartão recusou', 'foi recusado'].entries()) {
+      const initial = await send('passei 120 em 3x no cartão do Léo e gastei 25 no mercado')
+      const second = await send(message, initial)
+      const other = Array.from<AssistantCandidateAction>(initial.response.actions).find(x => x.action.kind === 'expense')
+      out.push(result('QK-cartao-recusado-em-segundo-turno-' + i, { message, initial: initial.response, second: second.response }, 'retira o cartão e mantém os R$ 25 com o mesmo ID',
+        !!other && initial.response.actions.length === 2 && second.correctedPending?.length === 1
+        && second.correctedPending[0].id === other.id && second.response.actions.length === 1
+        && second.response.actions[0]?.id === other.id && /recus/.test(second.response.reply.toLowerCase())))
+    }
+    const started = await send('ontem passei 80 no cartão do Léo')
+    const stopped = await send('o cartão recusou', started)
+    out.push(result('QK-cartao-recusado-no-rascunho', { started: started.response, stopped: stopped.response }, 'encerra o rascunho sem plano de cartão',
+      started.response.mode === 'clarify' && started.draft?.partial.kind === 'card-purchase'
+      && stopped.response.mode === 'answer' && !stopped.response.actions.length && stopped.draft === null
+      && /recus/.test(stopped.response.reply.toLowerCase())))
+
+    const two = await send('passei 120 em 3x no cartão do Léo e comprei uma cadeira de 240 em 2x no Nubank')
+    const ask = await send('não aprovou', two)
+    const choose = await orchestrate({ state, today, message: 'a de 120', remoteEnabled: false, pending: two.response.actions,
+      pendingClarification: ask.response.mode === 'clarify' ? ask.response.clarification : undefined })
+    const kept = choose.response.actions[0]
+    out.push(result('QK-cartao-recusado-escolhe-entre-dois', { two: two.response, ask: ask.response, choose: choose.response }, 'pergunta qual compra e retira só os R$ 120',
+      two.response.actions.length === 2 && ask.response.mode === 'clarify' && ask.keepPending === true
+      && choose.correctedPending?.length === 1 && choose.response.actions.length === 1 && kept?.action.kind === 'card-purchase'
+      && kept.action.total === 240 && kept.action.cardName === 'Nubank' && kept.id === two.response.actions[1]?.id))
+  }
+
   return out
 }
 

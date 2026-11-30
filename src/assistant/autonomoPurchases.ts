@@ -138,6 +138,10 @@ const SIMULATED_CARD = /^(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*(?:simulei|fiz\s+
 const CARD_ATTEMPT = /^(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*(?:passei|parcelei|gastei|comprei|paguei|tentei\s+(?:passar|pagar|comprar))(?![\p{L}])/iu
 const CARD_DECLINE = /(?:,?\s+(?:mas|e|s[óo]\s+que)\s+|,\s*)(?:(?:o\s+)?(cart[ãa]o)\s+)?(?:recusou|n[ãa]o\s+(?:aprovou|passou)|foi\s+recusad[oa])(?=\s*(?:[,;.!?]|$)|\s+e\s+(?:paguei|gastei|passei|comprei|recebi)\b)/iu
 
+export function isCardDeclineFollowUp(text: string): boolean {
+  return /^(?:mas\s+)?(?:(?:o\s+)?cartao\s+)?(?:recusou|nao\s+(?:aprovou|passou)|foi\s+recusad[oa])(?:\s+no\s+cartao)?[.!]*$/.test(normalizeName(text))
+}
+
 export function readUnexecutedCardSpend(text: string, names: string[], today: string): { note: string; end: number } | undefined {
   const attempted = text.match(CARD_DECLINE)
   if (attempted) {

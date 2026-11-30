@@ -39,7 +39,7 @@ import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/cloc
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
-import { answerNamedCardDue, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicGroceryCard, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
+import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicGroceryCard, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
 import { answerAutonomoRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readRefundableRentDeposit } from './autonomoRent'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
@@ -2949,6 +2949,42 @@ function preparedActionResponse(
   }
 }
 
+function handleDeclinedCardFollowUp(input: OrchestratorInput): OrchestratorOutput | undefined {
+  const choosing = input.pendingClarification?.field === 'card-purchase-declined'
+  if (!choosing && !isCardDeclineFollowUp(input.message)) return undefined
+  const pending = input.pending || []
+  const draft = isDraftFresh(input.draft) && input.draft?.partial.kind === 'card-purchase' ? input.draft : null
+  const choices = pending.flatMap(({ id, action }) => action.kind === 'card-purchase'
+    ? [{ id, total: action.total, card: action.cardName, label: describeAction(action) }] : [])
+  if (draft?.partial.kind === 'card-purchase') {
+    choices.push({ id: draft.id, total: draft.partial.total, card: draft.partial.cardName,
+      label: draft.partial.total ? `Compra em rascunho de ${fmtBRL(draft.partial.total)}` : 'Compra em rascunho' })
+  }
+  if (!choices.length) return undefined
+  const said = normalizeName(input.message).replace(/[.!]+$/, '')
+  const answer = said.replace(/^(?:[ao]\s+)?(?:d[aeo]\s+)?/, '')
+  const amount = choosing ? exactMoneyAnswer(answer) : undefined
+  const matches = choosing ? choices.filter(choice => {
+    const name = normalizeName(choice.card)
+    const short = name.replace(/^cartao\s+(?:d[aoe]\s+)?/, '')
+    return choice.id === said || normalizeName(choice.label) === said || (amount !== undefined && amount === choice.total)
+      || (!!answer && !!name && (answer === name || answer === short))
+  }) : choices
+  if (matches.length !== 1) {
+    if (choosing && !matches.length && amount === undefined && looksPast(input.message)) return undefined
+    const clarification = keepPendingClarification(input, {
+      field: 'card-purchase-declined', question: 'Qual compra no cartão foi recusada? Diga o valor ou o cartão.',
+      options: choices.map(choice => ({ label: choice.label, value: choice.id })),
+    })
+    return { ...clarification, draft }
+  }
+  const [selected] = matches
+  const remaining = pending.filter(candidate => candidate.id !== selected.id)
+  return { ...preparedActionResponse(input.state, { actions: remaining, notes: [], clarification: undefined }, [],
+    'Entendi que o cartão recusou a tentativa. Tirei essa compra da proposta.'),
+    draft: draft && selected.id !== draft.id ? draft : null, focus: input.focus }
+}
+
 // ---------------------------------------------------------------------------
 // Orquestração
 // ---------------------------------------------------------------------------
@@ -3588,6 +3624,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
   const semTotalDito = input.pendingClarification ? input.message : partesDoDia(totalComDoisPontos(input.message))
   if (semTotalDito !== input.message) input = { ...input, message: semTotalDito }
   const caps = buildCapabilities(input.state)
+  const declined = caps.profile === 'autonomo' ? handleDeclinedCardFollowUp(input) : undefined
+  if (declined) return declined
   if (caps.profile === 'autonomo' && !input.draft && !input.pendingClarification) {
     let nonEvent = readUnexecutedCardSpend(input.message, caps.cardNames, today)
     if (!nonEvent && answerUnreceivedRent(input.message)) {
