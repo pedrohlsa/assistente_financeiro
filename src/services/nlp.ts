@@ -2280,7 +2280,7 @@ function parseClause(input: string): ParsedAction[] {
   // no perfil motorista, virava 200 km rodados.
   // "Rodei 8 HORAS" é jornada: o número seguido de hora não é distância (virava
   // 8 km). A trava de dígito impede o recuo que leria "12 horas" como 1 km.
-  const kmM = kmConsumo ? null : text.match(new RegExp(String.raw`\b(?:rodei|andei|dirigi|percorri|consegui\s+rodar)\s*(?:mais\s+)?${NUM}(?![\d.,]|\s*(?:horas?|hrs?|h)\b)\s*(?:${WORK_KM})?`, 'i'))
+  const kmM = kmConsumo ? null : text.match(new RegExp(String.raw`\b(?:rodei|andei|dirigi|percorri|consegui\s+rodar)\s*(?:mais\s+)?${NUM}(?![\d.,]|\s*(?:horas?|hrs?|h|reais?|contos?|corridas?|viagens?|litros?)\b)\s*(?:${WORK_KM})?`, 'i'))
     // "Rodei 8h E 150 KM", "fiz 12 corridas E 40 KM": a distância vem depois
     // da outra medida, com a unidade dita.
     || (/\b(?:rodei|andei|dirigi|percorri)\b|\b\d+\s+(?:corridas|viagens)\b/i.test(text)

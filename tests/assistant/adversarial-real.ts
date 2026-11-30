@@ -15739,6 +15739,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       leap.findIndex(d => d.date === '2028-02-29') % 7 === 2 && jan === '2028-01-01'))
   }
 
+  // BO — distância sem unidade junto do resultado do dia.
+  {
+    const today = '2026-11-25'
+    const cases = [
+      ['rodei 180 e fiz 210', 180, 210, undefined],
+      ['fiz 210 e no fim rodei 180', 180, 210, undefined],
+      ['rodei 180, fiz 210', 180, 210, undefined],
+      ['rodei 180,5 ontem e ganhei 210,50', 180.5, 210.5, '2026-11-24'],
+      ['ontem rodei cento e setenta e fiz duzentos e dez', 170, 210, '2026-11-24'],
+      ['rodei 180 e fiz 180 na 99', 180, 180, undefined],
+    ] as const
+    for (const [i, [message, km, amount, date]] of cases.entries()) {
+      const r = await orchestrate({ state: buildState({ profile: 'driver' }), message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(a => a.action)
+      out.push(result('BO-km-sem-unidade-' + i, { message, response: r.response },
+        { km, amount, date }, r.response.mode === 'propose_actions' && !r.response.unresolved.length && actions.length === 2
+        && actions.some(a => a.kind === 'work' && a.km === km && !a.trips && (!date || a.date === date))
+        && actions.some(a => a.kind === 'income' && a.category === 'corridas' && a.amount === amount && (!date || a.date === date)
+          && (i !== 5 || a.description === '99'))))
+    }
+    for (const [i, [message, trips]] of ([
+      ['rodei 180 reais hoje', 0],
+      ['rodei 12 corridas e fiz 210', 12],
+    ] as const).entries()) {
+      const r = await orchestrate({ state: buildState({ profile: 'driver' }), message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(a => a.action)
+      out.push(result('BO-unidade-declarada-' + i, { message, response: r.response }, 'Unidade dita, sem distância inventada',
+        r.response.mode === 'propose_actions' && !r.response.unresolved.length
+        && !actions.some(a => a.kind === 'work' && a.km)
+        && actions.some(a => a.kind === 'income' && a.amount === (trips ? 210 : 180))
+        && (trips ? actions.some(a => a.kind === 'work' && a.trips === trips) : actions.length === 1)))
+    }
+  }
+
   return out
 }
 

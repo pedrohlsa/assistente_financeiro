@@ -8121,3 +8121,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Cartões da mesma instituição podem receber nomes diferentes, como “Riachuelo da Ana” e “Riachuelo da vó”. Nova compra e Assinatura, quando abertas dentro de um cartão, selecionam aquele cartão.
 - As compras continuam vinculadas pelo ID do cartão. O backup completo preserva cartões, compras, parcelas e assinaturas.
 - Chrome a 320 px com dois cartões fictícios do Riachuelo. Compra em 1x, compra em 3x com centavos e assinatura ficaram nos cartões selecionados. As compras apareceram nas faturas corretas. O JSON restaurou os vínculos em outro contexto. O perfil motorista manteve o acesso por Mais.
+
+### Distância dita sem “km” no fechamento do turno (`BO`)
+
+- “Rodei 180 e fiz 210”, com vírgula ou na ordem inversa, propõe os 180 km e os R$ 210. Antes, a distância sumia ou aparecia também como um valor de dinheiro a esclarecer.
+- O mesmo vale para distância com decimal ou por extenso e quando os dois números são iguais. “Rodei 180 reais” não acrescenta quilometragem, e “rodei 12 corridas” guarda só a contagem de viagens.

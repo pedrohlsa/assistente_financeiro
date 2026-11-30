@@ -1555,7 +1555,8 @@ function unaccountedMoney(clause: AnalyzedClause, today: string): number[] {
     || clause.intent === 'conversation' || clause.intent === 'correction'
     || /\bse\s+eu\b|\b(?:supondo|imagina)\b|%/.test(clause.text)) return []
   const withoutClock = normalizeNumberWords(spokenClock(clause.text).remaining).text.replace(/\s+e\s*$/i, '')
-  const spoken = workDuration(withoutClock).remaining
+  const distance = clause.actions.some(a => a.kind === 'work' && a.km) ? explicitDriverDistance(withoutClock) : withoutClock
+  const spoken = workDuration(distance).remaining
   const normalized = clause.actions.some(isRefundInflow)
     ? spoken.replace(REEMBOLSO_NA_CONTA, '').replace(ORIGINAL_REFUND_PRICE, '$2') : spoken
   if (clause.actions.some(a => a.kind === 'card-payment')) {
@@ -1695,17 +1696,25 @@ function precoPorUnidade(text: string): string {
   return text.replace(/^(\s*(?:eu\s+)?(?:(?:hoje|ontem)\s+)?(?:comprei|paguei|peguei|tomei|comi)\s+(?:[2-9]|[1-9]\d)\s+[a-zà-úç]+(?:\s+de\s+[a-zà-úç]+)?\s+a\s+(?:r\$\s*)?\d+(?:[.,]\d+)?(?:\s*(?:reais|real|conto?s?))?)(?!\s*cada)(?=\s*[.!]?\s*$)/i, '$1 cada')
 }
 
+const DRIVER_DISTANCE_WITHOUT_UNIT = /(\brodei\s+(?:mais\s+)?\d+(?:[.,]\d+)*)(?!\d|[.,]\d)(?=\s*(?:$|[,;.!]|\b(?:e|hoje|hj|ontem|anteontem|dia)\b))/gi
+
+function explicitDriverDistance(text: string): string {
+  return looksLikeQuestion(text) ? text : text.replace(DRIVER_DISTANCE_WITHOUT_UNIT, '$1 km')
+}
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; business?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
 ): MessageAnalysis {
   const today = opts?.today || todayISO()
   // "Meu 13º caiu 1600": o 13 é o NOME do salário extra, não R$ 13,00.
-  const original = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(input.trim(), today)) : input.trim())
+  const normalizedReport = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(input.trim(), today)) : input.trim())
     .replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1'))))))))))))
+  const original = opts?.driver ? explicitDriverDistance(normalizedReport) : normalizedReport
   // Números por extenso viram algarismos ANTES dos regex, para reaproveitar
   // todo o parser já testado em vez de duplicá-lo.
-  const { text: normalized } = normalizeNumberWords(original)
+  const { text: digits } = normalizeNumberWords(original)
+  const normalized = opts?.driver ? explicitDriverDistance(digits) : digits
 
   const originalParts = segment(original, today)
   const normalizedParts = segment(normalized, today)
