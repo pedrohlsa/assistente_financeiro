@@ -377,3 +377,5 @@ button:disabled {
 .bank-card{border-top:8px solid var(--bank-color)}.bank-card h3{display:flex;align-items:center;gap:8px;font-size:var(--subtitle)}.bank-card>div:first-child{padding-bottom:12px;border-bottom:1px solid var(--border)}
 
 .bubble.ai{background:var(--surface);border:1px solid var(--border)}.bubble.user{background:var(--accent);color:var(--accent-contrast)}.chat-money{font-weight:800;font-size:1.08em}.proposal-warning{display:flex;align-items:flex-start;gap:8px;padding:12px;border-radius:var(--radius-sm);background:var(--warning-soft);color:var(--warning);font-weight:650;margin:8px 0}.proposal-warning svg{flex:none}.chat-scroll .chips{flex-shrink:0}
+
+.bottom-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));justify-items:center;background:var(--surface)}.nav-item{min-height:48px;min-width:44px;justify-content:center}.nav-item.active svg{width:44px;height:26px;padding:3px 10px;border-radius:999px;background:var(--accent-soft);fill:var(--accent-soft);color:var(--accent)}.nav-ai[aria-current=page]{outline:3px solid var(--accent);outline-offset:3px}.priority-link,.assistant-shortcut,.home-hero a{text-decoration:none}

@@ -10,7 +10,7 @@
 //
 // A regra é: **a aba marcada é sempre a aba da tela que o roteador renderiza.**
 
-export type NavTabId = '/' | '/movimentacoes' | '/assistente' | '/metas' | '/mais' | '/cartoes'
+export type NavTabId = '/' | '/movimentacoes' | '/assistente' | '/metas' | '/mais' | '/agenda'
 
 /**
  * Rota → aba. Toda rota declarada em `App.tsx` precisa estar aqui; um teste do
@@ -54,6 +54,7 @@ const normalize = (pathname: string): string => {
  */
 export function activeTab(pathname: string, businessMode = false): NavTabId {
   const path = normalize(pathname)
-  if (businessMode && path === '/cartoes') return '/cartoes'
+  if (businessMode && path === '/agenda') return '/agenda'
+  if (businessMode && path === '/metas') return '/mais'
   return ROUTE_TAB[path] ?? FALLBACK_TAB
 }

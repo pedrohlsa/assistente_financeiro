@@ -1,3 +1,4 @@
+import { Banknote, CalendarDays, CarFront, CreditCard, FileText, Fuel, KeyRound, Landmark, Receipt, ShoppingBag, Smartphone, Target, Wallet, Wrench, Zap } from 'lucide-react'
 // Bottom navigation + FAB + Bottom sheet de ações rápidas (seções 4 e 31)
 import React, { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -12,7 +13,6 @@ const tabs = [
   { to: '/', label: 'Início', icon: Icon.home },
   { to: '/movimentacoes', label: 'Movim.', icon: Icon.list },
   { to: '/assistente', label: '', icon: Icon.spark, ai: true },
-  { to: '/cartoes', label: 'Cartões', icon: Icon.card, businessOnly: true },
   { to: '/metas', label: 'Metas', icon: Icon.target },
   { to: '/mais', label: 'Mais', icon: Icon.more },
 ]
@@ -21,13 +21,13 @@ export function BottomNav() {
   const location = useLocation()
   const { state } = useStore()
   const businessMode = isBusiness(state.settings)
-  const visibleTabs = tabs.filter(tab => !tab.businessOnly || businessMode)
+  const visibleTabs = businessMode ? [tabs[0],{to:'/agenda',label:'Agenda',icon:<CalendarDays/>,ai:false},tabs[2],tabs[1],tabs[4]] : tabs
   // Uma decisão só, tomada em `services/navigation.ts`. `NavLink` foi trocado
   // por `Link` de propósito: o `isActive` dele é uma SEGUNDA fonte de verdade,
   // e as telas abertas pela aba "Mais" não têm rota própria na barra.
   const current = activeTab(location.pathname, businessMode)
   return (
-    <nav className="bottom-nav">
+    <nav className="bottom-nav" aria-label="Navegação principal">
       {visibleTabs.map(t => {
         const isActive = current === t.to
         return (
@@ -51,7 +51,7 @@ type SheetKind =
   | 'goal' | 'recurring' | 'income-fixed' | 'saving' | 'budget'
   | 'card' | 'purchase' | 'plan' | 'financed' | 'charge'
 
-interface FabAction { label: string; icon: string; kind: Exclude<SheetKind, null | 'menu'> }
+interface FabAction { label: string; icon: React.ReactNode; kind: Exclude<SheetKind, null | 'menu'> }
 
 /**
  * O + é a ação principal DO CONTEXTO, não um menu global repetido em toda tela.
@@ -59,9 +59,9 @@ interface FabAction { label: string; icon: string; kind: Exclude<SheetKind, null
  */
 function actionsForRoute(path: string, isDriver: boolean): FabAction[] | null {
   const money: FabAction[] = [
-    { label: 'Registro rápido', icon: '⚡', kind: 'quick' },
-    { label: 'Adicionar receita', icon: '💵', kind: 'income' },
-    { label: 'Adicionar despesa', icon: '🧾', kind: 'expense' },
+    { label: 'Registro rápido', icon: <Zap size={20}/>, kind: 'quick' },
+    { label: 'Adicionar receita', icon: <Banknote size={20}/>, kind: 'income' },
+    { label: 'Adicionar despesa', icon: <Receipt size={20}/>, kind: 'expense' },
   ]
 
   if (path === '/') {
@@ -69,41 +69,41 @@ function actionsForRoute(path: string, isDriver: boolean): FabAction[] | null {
       ...money,
       ...(isDriver
         ? [
-            { label: 'Registrar trabalho', icon: '🚗', kind: 'work' as const },
-            { label: 'Abastecimento', icon: '⛽', kind: 'fuel' as const },
-            { label: 'Manutenção', icon: '🔧', kind: 'maintenance' as const },
+            { label: 'Registrar trabalho', icon: <CarFront size={20}/>, kind: 'work' as const },
+            { label: 'Abastecimento', icon: <Fuel size={20}/>, kind: 'fuel' as const },
+            { label: 'Manutenção', icon: <Wrench size={20}/>, kind: 'maintenance' as const },
           ]
         : [
-      { label: 'Entrada recorrente (salário, aluguel…)', icon: '🔑', kind: 'income-fixed' as const },
-            { label: 'Guardar dinheiro', icon: '🏦', kind: 'saving' as const },
+      { label: 'Entrada recorrente (salário, aluguel…)', icon: <KeyRound size={20}/>, kind: 'income-fixed' as const },
+            { label: 'Guardar dinheiro', icon: <Landmark size={20}/>, kind: 'saving' as const },
           ]),
-      { label: 'Conta a pagar', icon: '📄', kind: 'recurring' },
-      { label: 'Nova meta', icon: '🎯', kind: 'goal' },
+      { label: 'Conta a pagar', icon: <FileText size={20}/>, kind: 'recurring' },
+      { label: 'Nova meta', icon: <Target size={20}/>, kind: 'goal' },
     ]
   }
   if (path.startsWith('/movimentacoes')) {
     return [
-      { label: 'Receita', icon: '💵', kind: 'income' },
-      { label: 'Despesa', icon: '🧾', kind: 'expense' },
-      { label: 'Registro rápido', icon: '⚡', kind: 'quick' },
+      { label: 'Receita', icon: <Banknote size={20}/>, kind: 'income' },
+      { label: 'Despesa', icon: <Receipt size={20}/>, kind: 'expense' },
+      { label: 'Registro rápido', icon: <Zap size={20}/>, kind: 'quick' },
     ]
   }
   // Uma ação só: o + abre o formulário direto, sem menu intermediário.
-  if (path.startsWith('/metas')) return [{ label: 'Nova meta', icon: '🎯', kind: 'goal' }]
+  if (path.startsWith('/metas')) return [{ label: 'Nova meta', icon: <Target size={20}/>, kind: 'goal' }]
   if (path.startsWith('/cartoes')) {
     return [
-      { label: 'Nova compra', icon: '🛍️', kind: 'purchase' },
-      { label: 'Novo cartão', icon: '💳', kind: 'card' },
-      { label: 'Novo parcelamento', icon: '🧾', kind: 'plan' },
-      { label: 'Entrada financiada', icon: '💸', kind: 'financed' },
-      { label: 'Nova assinatura', icon: '📱', kind: 'charge' },
+      { label: 'Nova compra', icon: <ShoppingBag size={20}/>, kind: 'purchase' },
+      { label: 'Novo cartão', icon: <CreditCard size={20}/>, kind: 'card' },
+      { label: 'Novo parcelamento', icon: <Receipt size={20}/>, kind: 'plan' },
+      { label: 'Entrada financiada', icon: <Wallet size={20}/>, kind: 'financed' },
+      { label: 'Nova assinatura', icon: <Smartphone size={20}/>, kind: 'charge' },
     ]
   }
   if (path.startsWith('/planejamento')) {
     return [
-      { label: 'Conta a pagar', icon: '📄', kind: 'recurring' },
-      { label: 'Entrada recorrente', icon: '🔑', kind: 'income-fixed' },
-      { label: 'Novo orçamento', icon: '🎯', kind: 'budget' },
+      { label: 'Conta a pagar', icon: <FileText size={20}/>, kind: 'recurring' },
+      { label: 'Entrada recorrente', icon: <KeyRound size={20}/>, kind: 'income-fixed' },
+      { label: 'Novo orçamento', icon: <Target size={20}/>, kind: 'budget' },
     ]
   }
   // Assistente (o + atrapalha o campo de texto), configurações, análises,

@@ -1,3 +1,5 @@
+import { CalendarDays, CarFront, ChevronRight, CreditCard, Download, Radar, Settings, ShieldCheck, Target } from 'lucide-react'
+import { Avatar } from '../components/design'
 // Aba "Mais" — hub de navegação (seção 4). Cada atalho mostra um dado vivo do
 // usuário no lugar de uma descrição fixa: o que vence, a fatura aberta, a
 // próxima troca. Uma lista de nomes genéricos não dizia nada sobre ninguém.
@@ -6,7 +8,7 @@ import { Link } from 'react-router-dom'
 import { useStore } from '../store/store'
 import { cashObligationsUntil, kmCost, monthStats } from '../services/calc'
 import { cardsOverview } from '../services/cards'
-import { isDriver } from '../services/profile'
+import { isBusiness, isDriver } from '../services/profile'
 import { RideOverlayStatus, rideOverlay, rideOverlayAvailable } from '../services/rideOverlay'
 import { addDays, fmtBRL, fmtNum, fromISO, todayISO } from '../utils/format'
 import { useToast } from '../components/ui'
@@ -20,19 +22,7 @@ const PERFIL: Record<string, string> = {
   other: 'Controle pessoal',
 }
 
-const svg = (d: React.ReactNode) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
-)
-const Ic = {
-  calendar: svg(<><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>),
-  card: svg(<><rect x="3" y="5.5" width="18" height="13" rx="3" /><path d="M3 10h18M7 15h4" /></>),
-  car: svg(<><path d="M5 16.5V12l1.6-4.2A2 2 0 0 1 8.5 6.5h7a2 2 0 0 1 1.9 1.3L19 12v4.5" /><path d="M4 12h16v4.5H4z" /><circle cx="7.5" cy="16.5" r="1.6" /><circle cx="16.5" cy="16.5" r="1.6" /></>),
-  gear: svg(<><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>),
-  save: svg(<><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></>),
-  shield: svg(<><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z" /><path d="M9 12l2 2 4-4" /></>),
-  radar: svg(<><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><path d="M12 12l5-5" /></>),
-  chevron: svg(<path d="M9 6l6 6-6 6" />),
-}
+const Ic={calendar:<CalendarDays/>,card:<CreditCard/>,car:<CarFront/>,gear:<Settings/>,save:<Download/>,shield:<ShieldCheck/>,radar:<Radar/>,chevron:<ChevronRight/>}
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 
@@ -109,7 +99,7 @@ export default function More() {
   return (
     <div className="fade-slide more">
       <header className="more-profile">
-        <div className="more-avatar" aria-hidden="true">{(nome || 'V').charAt(0).toUpperCase()}</div>
+        <Avatar name={nome || 'Você'}/>
         <div className="grow">
           <h1>{nome || 'Você'}</h1>
           <p className="tiny">{PERFIL[state.settings.profile] || 'Controle pessoal'} · dados só neste aparelho{state.settings.demo ? ' · demonstração' : ''}</p>
@@ -144,6 +134,7 @@ export default function More() {
           <span className="more-tile-title">Cartões e parcelas</span>
           <span className="more-tile-live">{cartao}</span>
         </Link>
+        {isBusiness(state.settings) && <Link to="/metas" className="card tappable more-tile"><span className="more-ic"><Target/></span><span className="more-tile-title">Metas</span><span className="more-tile-live">{state.goals.length} objetivo(s) cadastrado(s)</span></Link>}
         {driver && (
           <Link to="/veiculo" className="card tappable more-tile more-tile-wide">
             <span className="more-ic">{Ic.car}</span>

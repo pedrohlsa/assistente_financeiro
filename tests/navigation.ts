@@ -30,12 +30,15 @@ export function runNavigationTests(): number {
     assert.equal(activeTab('/metas'), '/metas')
   })
 
-  check('Cartões tem aba própria apenas em Negócio próprio', () => {
-    assert.equal(activeTab('/cartoes', true), '/cartoes')
-    assert.equal(activeTab('/CARTOES/', true), '/cartoes')
+  // A barra do salão tem cinco destinos. Agenda passa a ser diária, cartões e metas abrem por Mais.
+  check('Agenda tem aba própria no negócio e cartões e metas ficam em Mais', () => {
+    assert.equal(activeTab('/cartoes', true), '/mais')
+    assert.equal(activeTab('/CARTOES/', true), '/mais')
+    assert.equal(activeTab('/metas',true),'/mais')
+    assert.equal(activeTab('/agenda',false),'/')
     assert.equal(activeTab('/cartoes'), '/mais')
     assert.equal(activeTab('/cartoes/fatura', true), '/')
-    assert.equal(activeTab('/agenda', true), '/')
+    assert.equal(activeTab('/agenda', true), '/agenda')
   })
 
   // --- 3. Rota desconhecida cai na aba que a rota coringa RENDERIZA -------

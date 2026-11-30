@@ -8171,3 +8171,8 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Destaca o custo por km e identifica a vida útil das manutenções
 
 - veiculo · [antes](docs/design/antes/veiculo-light-360.jpg) · [depois](docs/design/depois/veiculo-light-360.jpg)
+
+### Mantém cinco abas e dá acesso diário à agenda do negócio
+
+- mais · [antes](docs/design/antes/mais-light-360.jpg) · [depois](docs/design/depois/mais-light-360.jpg)
+- formulario · [antes](docs/design/antes/formulario-light-360.jpg) · [depois](docs/design/depois/formulario-light-360.jpg)
