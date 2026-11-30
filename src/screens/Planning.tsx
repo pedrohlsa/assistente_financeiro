@@ -21,6 +21,7 @@ export default function Planning() {
   const [incomeOpen, setIncomeOpen] = useState(false)
   const [budgetOpen, setBudgetOpen] = useState(false)
   const [recurringTab, setRecurringTab] = useState<'expense' | 'income'>('expense')
+  const [budgetRemoval,setBudgetRemoval]=useState<string>()
   const [removing, setRemoving] = useState<RecurringExpense | null>(null)
 
   const bills = useMemo(() => upcomingBills(state, 30), [state])
@@ -34,7 +35,7 @@ export default function Planning() {
   return (
     <div className="fade-slide">
       <div className="page-header">
-        <button className="back-btn" onClick={() => navigate(-1)}>‹</button>
+        <button className="back-btn" aria-label="Voltar" onClick={() => navigate(-1)}>‹</button>
         <h1>Planejamento</h1>
       </div>
 
@@ -145,7 +146,7 @@ export default function Planning() {
                 </div>
                 <p className="tiny" style={{ margin: '4px 0 8px' }}>{fmtBRL(used)} de {fmtBRL(b.limit)} por mês</p>
                 <Progress pct={pct} tone={pct >= 100 ? 'danger' : pct >= 70 ? 'warn' : undefined} />
-                <button className="link tiny" style={{ marginTop: 8 }} onClick={() => dispatch({ type: 'removeBudget', id: b.id })}>Remover</button>
+                <button className="link tiny" style={{ marginTop: 8 }} onClick={()=>setBudgetRemoval(b.id)}>Remover</button>
               </div>
             )
           })}
@@ -155,6 +156,7 @@ export default function Planning() {
       <Sheet open={billOpen} onClose={() => setBillOpen(false)} title="Nova conta a pagar"><RecurringForm onDone={() => setBillOpen(false)} defaultKind="expense" lockKind /></Sheet>
       <Sheet open={incomeOpen} onClose={() => setIncomeOpen(false)} title="Nova entrada recorrente"><RecurringForm onDone={() => setIncomeOpen(false)} defaultKind="income" lockKind /></Sheet>
       <Sheet open={budgetOpen} onClose={() => setBudgetOpen(false)} title="Novo orçamento"><BudgetForm onDone={() => setBudgetOpen(false)} /></Sheet>
+      <ConfirmDialog open={!!budgetRemoval} title="Excluir orçamento?" onClose={()=>setBudgetRemoval(undefined)} actions={[{label:'Excluir orçamento',tone:'danger',onClick:()=>{if(budgetRemoval)dispatch({type:'removeBudget',id:budgetRemoval});setBudgetRemoval(undefined)}}]}/>
       <ConfirmDialog
         open={!!removing}
         onClose={() => setRemoving(null)}

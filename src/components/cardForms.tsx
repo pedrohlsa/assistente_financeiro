@@ -21,7 +21,7 @@ import { currentBalance } from '../services/calc'
 import { isBusiness } from '../services/profile'
 import { sentenceCase } from '../utils/text'
 
-import { isEntryCategoryVisible } from '../data/categories'
+import { isProfileChoice, initialCategory } from '../data/categories'
 
 const CARD_COLORS = ['#6C5CE7', '#0984E3', '#00B894', '#E17055', '#D63031', '#2D3436']
 
@@ -93,7 +93,7 @@ export function CardForm({ onDone, card: initialCard }: { onDone: () => void; ca
       toast({ text: 'Cartão atualizado.' })
     } else {
       dispatch({ type: 'addCard', card: { id: uid(), ...patch, createdAt: todayISO() } })
-      toast({ text: 'Cartão cadastrado. 💳' })
+      toast({ text: 'Cartão cadastrado.' })
     }
     setAskDuplicate(false)
     onDone()
@@ -131,26 +131,26 @@ export function CardForm({ onDone, card: initialCard }: { onDone: () => void; ca
       </p>
       <div className="form-grid">
         <div className="field full"><label>Nome do cartão</label>
-          <input className="input" autoFocus placeholder={isBusiness(state.settings) ? "Ex.: Riachuelo da Ana, Riachuelo da vó" : "ex.: Nubank, Cartão do banco X"} value={name} onChange={e => setName(e.target.value)} />
+          <input aria-label="Nome do cartão" className="input" autoFocus placeholder={isBusiness(state.settings) ? "Ex.: Riachuelo da Ana, Riachuelo da vó" : "ex.: Nubank, Cartão do banco X"} value={name} onChange={e => setName(e.target.value)} />
         </div>
         <div className="field"><label>Instituição (opcional)</label>
-          <input className="input" placeholder="ex.: Nu, Inter" value={institution} onChange={e => setInstitution(e.target.value)} />
+          <input aria-label="Instituição (opcional)" className="input" placeholder="ex.: Nu, Inter" value={institution} onChange={e => setInstitution(e.target.value)} />
         </div>
         <div className="field"><label>Final (4 dígitos, opcional)</label>
-          <input className="input" inputMode="numeric" maxLength={4} placeholder="1234" value={last4} onChange={e => setLast4(e.target.value)} />
+          <input aria-label="Final (4 dígitos, opcional)" className="input" inputMode="numeric" maxLength={4} placeholder="1234" value={last4} onChange={e => setLast4(e.target.value)} />
         </div>
         <div className="field"><label>Limite total (R$)</label>
-          <MoneyInput value={limit} onChange={setLimit} />
+          <MoneyInput aria-label="Limite total (R$)" value={limit} onChange={setLimit} />
         </div>
         <div className="field"><label>Fatura atual em aberto (opcional)</label>
-          <MoneyInput value={initial} onChange={setInitial} />
+          <MoneyInput aria-label="Fatura atual em aberto (opcional)" value={initial} onChange={setInitial} />
         </div>
         <div className="field"><label>Dia do fechamento</label>
-          <input className="input" inputMode="numeric" maxLength={2} value={closingDay} onChange={e => setClosingDay(e.target.value)} />
+          <input aria-label="Dia do fechamento" className="input" inputMode="numeric" maxLength={2} value={closingDay} onChange={e => setClosingDay(e.target.value)} />
           {closingError && <span className="tiny" style={{ color: 'var(--danger)' }}>{closingError}</span>}
         </div>
         <div className="field"><label>Dia do vencimento</label>
-          <input className="input" inputMode="numeric" maxLength={2} placeholder={dueSuggested ? String(dueSuggested) : ''} value={dueDay} onChange={e => setDueDay(e.target.value)} />
+          <input aria-label="Dia do vencimento" className="input" inputMode="numeric" maxLength={2} placeholder={dueSuggested ? String(dueSuggested) : ''} value={dueDay} onChange={e => setDueDay(e.target.value)} />
           {dueError
             ? <span className="tiny" style={{ color: 'var(--danger)' }}>{dueError}</span>
             : <span className="tiny">
@@ -173,7 +173,7 @@ export function CardForm({ onDone, card: initialCard }: { onDone: () => void; ca
           </div>
         </div>
         <div className="field full"><label>Observações (opcional)</label>
-          <input className="input" value={notes} onChange={e => setNotes(e.target.value)} />
+          <input aria-label="Observações (opcional)" className="input" value={notes} onChange={e => setNotes(e.target.value)} />
         </div>
       </div>
       <button className="btn btn-primary btn-block" disabled={!valid} onClick={save}>
@@ -260,11 +260,11 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
   const [total, setTotal] = useState('')
   const [count, setCount] = useState('1')
   const [purchaseDate, setPurchaseDate] = useState(todayISO())
-  const [category, setCategory] = useState('compras')
+  const [category, setCategory] = useState(()=>initialCategory(state.categories,state.settings,'expense','compras'))
   const [origin, setOrigin] = useState('')
   const [interest, setInterest] = useState('')
   const [note, setNote] = useState('')
-  const [customFirstDue, setCustomFirstDue] = useState('')
+  const [customFirstDue, setCustomFirstDue] = useState<string>()
 
   const card = cardById(state, cardId)
   const today = todayISO()
@@ -275,12 +275,13 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
   const interestV = parseMoney(interest) || 0
   const financedV = round2(principalV + interestV)
   const n = clampCount(count)
-  const firstDue = customFirstDue || (dateValid ? suggestedFirstDueDate(card, purchaseDate) : '')
+  const [invalidDue,setInvalidDue]=useState(false)
+  const firstDue = customFirstDue ?? (dateValid ? suggestedFirstDueDate(card, purchaseDate) : '')
   const preview = dateValid && financedV > 0 && n ? simulatePurchase(financedV, n, firstDue) : null
   const amounts = financedV > 0 && n ? splitInstallmentAmounts(financedV, n) : []
 
-  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isEntryCategoryVisible(c, state.settings))
-  const valid = principalV > 0 && n !== null && dateValid
+  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isProfileChoice(c, state.settings))
+  const valid = principalV > 0 && n !== null && dateValid && !!firstDue && !invalidDue
 
   const save = () => {
     if (!valid || !validPaymentDate(purchaseDate)) return
@@ -314,13 +315,13 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
       )}
       <div className="form-grid">
         <div className="field full"><label>O que você comprou?</label>
-          <input className="input" autoFocus placeholder="ex.: computador, geladeira" value={description} onChange={e => setDescription(e.target.value)} />
+          <input aria-label="O que você comprou?" className="input" autoFocus placeholder="ex.: computador, geladeira" value={description} onChange={e => setDescription(e.target.value)} />
         </div>
         <div className="field"><label>Valor da compra (R$)</label>
-          <MoneyInput value={total} onChange={setTotal} />
+          <MoneyInput aria-label="Valor da compra (R$)" value={total} onChange={setTotal} />
         </div>
         <div className="field"><label>Juros ou acréscimo total (opcional)</label>
-          <MoneyInput value={interest} onChange={setInterest} />
+          <MoneyInput aria-label="Juros ou acréscimo total (opcional)" value={interest} onChange={setInterest} />
           <span className="tiny">Valor adicional cobrado além do preço da compra.</span>
         </div>
         <InstallmentCount count={count} setCount={setCount} />
@@ -335,16 +336,16 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
           {!dateValid && <p className="tiny muted">Informe uma data válida até hoje.</p>}
         </div>
         <div className="field"><label>1º vencimento</label>
-          <DateField label="Primeiro vencimento" value={firstDue} onChange={setCustomFirstDue} />
+          <DateField label="Primeiro vencimento" value={firstDue} onChange={setCustomFirstDue} onInvalidChange={setInvalidDue} />
         </div>
         <div className="field full"><label>Categoria</label>
           <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...cats.map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
         </div>
         <div className="field full"><label>Estabelecimento (opcional)</label>
-          <input className="input" value={origin} onChange={e => setOrigin(e.target.value)} />
+          <input aria-label="Estabelecimento (opcional)" className="input" value={origin} onChange={e => setOrigin(e.target.value)} />
         </div>
         <div className="field full"><label>Observação (opcional)</label>
-          <input className="input" value={note} onChange={e => setNote(e.target.value)} />
+          <input aria-label="Observação (opcional)" className="input" value={note} onChange={e => setNote(e.target.value)} />
         </div>
       </div>
 
@@ -388,7 +389,7 @@ export function FinancedInflowForm({ onDone }: { onDone: () => void }) {
   const [source, setSource] = useState('')
   const [note, setNote] = useState('')
   const [confirmed, setConfirmed] = useState(false)
-  const [customFirstDue, setCustomFirstDue] = useState('')
+  const [customFirstDue, setCustomFirstDue] = useState<string>()
 
   const card = cardById(state, cardId)
   const today = todayISO()
@@ -397,9 +398,10 @@ export function FinancedInflowForm({ onDone }: { onDone: () => void }) {
   const receivedV = parseMoney(received) || 0
   const cost = Math.max(chargedV - receivedV, 0)
   const n = clampCount(count) ?? 1
-  const firstDue = customFirstDue || (dateValid ? suggestedFirstDueDate(card, date) : '')
+  const [invalidDue,setInvalidDue]=useState(false)
+  const firstDue = customFirstDue ?? (dateValid ? suggestedFirstDueDate(card, date) : '')
   const amounts = chargedV > 0 ? splitInstallmentAmounts(chargedV, n) : []
-  const valid = chargedV > 0 && receivedV > 0 && receivedV <= chargedV && confirmed && clampCount(count) !== null && dateValid
+  const valid = chargedV > 0 && receivedV > 0 && receivedV <= chargedV && confirmed && clampCount(count) !== null && dateValid && !!firstDue && !invalidDue
 
   const save = () => {
     const at = todayISO()
@@ -449,10 +451,10 @@ export function FinancedInflowForm({ onDone }: { onDone: () => void }) {
           </div>
         )}
         <div className="field"><label>Valor cobrado no cartão (R$)</label>
-          <MoneyInput autoFocus value={charged} onChange={setCharged} />
+          <MoneyInput aria-label="Valor cobrado no cartão (R$)" autoFocus value={charged} onChange={setCharged} />
         </div>
         <div className="field"><label>Valor líquido recebido (R$)</label>
-          <MoneyInput value={received} onChange={setReceived} />
+          <MoneyInput aria-label="Valor líquido recebido (R$)" value={received} onChange={setReceived} />
         </div>
         <InstallmentCount count={count} setCount={setCount} />
         <div className="field full"><label htmlFor="financed-inflow-date">Data da operação</label>
@@ -461,13 +463,13 @@ export function FinancedInflowForm({ onDone }: { onDone: () => void }) {
           {!dateValid && <p className="tiny muted">Informe uma data válida até hoje.</p>}
         </div>
         <div className="field full"><label>1º vencimento</label>
-          <DateField label="Primeiro vencimento" value={firstDue} onChange={setCustomFirstDue} />
+          <DateField label="Primeiro vencimento" value={firstDue} onChange={setCustomFirstDue} onInvalidChange={setInvalidDue} />
         </div>
         <div className="field full"><label>Pessoa ou estabelecimento (opcional)</label>
-          <input className="input" value={source} onChange={e => setSource(e.target.value)} />
+          <input aria-label="Pessoa ou estabelecimento (opcional)" className="input" value={source} onChange={e => setSource(e.target.value)} />
         </div>
         <div className="field full"><label>Observação (opcional)</label>
-          <input className="input" value={note} onChange={e => setNote(e.target.value)} />
+          <input aria-label="Observação (opcional)" className="input" value={note} onChange={e => setNote(e.target.value)} />
         </div>
       </div>
 
@@ -514,7 +516,7 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
   const [count, setCount] = useState('12')
   const [alreadyPaid, setAlreadyPaid] = useState('0')
   const [firstDue, setFirstDue] = useState(todayISO())
-  const [category, setCategory] = useState('outros-out')
+  const [category, setCategory] = useState(()=>initialCategory(state.categories,state.settings,'expense','outros-out'))
   const [source, setSource] = useState('')
   const [interest, setInterest] = useState('')
   const [note, setNote] = useState('')
@@ -528,7 +530,7 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
   const n = countOk ?? 1
   const paidCount = Math.min(Math.max(parseInt(alreadyPaid, 10) || 0, 0), n)
   const amounts = financedV > 0 && countOk ? splitInstallmentAmounts(financedV, n) : []
-  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isEntryCategoryVisible(c, state.settings))
+  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isProfileChoice(c, state.settings))
   const valid = principalV > 0 && !!description.trim() && countOk !== null && validPaymentDate(firstDue, firstDue)
 
   const save = () => {
@@ -561,18 +563,18 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
       <p className="tiny">Empréstimo, carnê, acordo de dívida, crediário, imposto parcelado ou compra dividida com alguém.</p>
       <div className="form-grid">
         <div className="field full"><label>Descrição</label>
-          <input className="input" autoFocus placeholder="ex.: empréstimo, acordo, carnê da loja" value={description} onChange={e => setDescription(e.target.value)} />
+          <input aria-label="Descrição" className="input" autoFocus placeholder="ex.: empréstimo, acordo, carnê da loja" value={description} onChange={e => setDescription(e.target.value)} />
         </div>
         <div className="field"><label>Valor total (R$)</label>
-          <MoneyInput value={total} onChange={setTotal} />
+          <MoneyInput aria-label="Valor total (R$)" value={total} onChange={setTotal} />
         </div>
         <div className="field"><label>Juros ou acréscimo total (opcional)</label>
-          <MoneyInput value={interest} onChange={setInterest} />
+          <MoneyInput aria-label="Juros ou acréscimo total (opcional)" value={interest} onChange={setInterest} />
           <span className="tiny">Valor adicional cobrado além do valor original.</span>
         </div>
         <InstallmentCount count={count} setCount={setCount} />
         <div className="field"><label>Parcelas já pagas</label>
-          <input className="input" inputMode="numeric" value={alreadyPaid} onChange={e => setAlreadyPaid(e.target.value.replace(/\D/g, ''))} />
+          <input aria-label="Parcelas já pagas" className="input" inputMode="numeric" value={alreadyPaid} onChange={e => setAlreadyPaid(e.target.value.replace(/\D/g, ''))} />
           <span className="tiny">O histórico será marcado como pago com data em branco.</span>
         </div>
         <div className="field"><label>1º vencimento</label>
@@ -582,10 +584,10 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
           <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...cats.map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
         </div>
         <div className="field full"><label>Credor / origem (opcional)</label>
-          <input className="input" value={source} onChange={e => setSource(e.target.value)} />
+          <input aria-label="Credor / origem (opcional)" className="input" value={source} onChange={e => setSource(e.target.value)} />
         </div>
         <div className="field full"><label>Observação (opcional)</label>
-          <input className="input" value={note} onChange={e => setNote(e.target.value)} />
+          <input aria-label="Observação (opcional)" className="input" value={note} onChange={e => setNote(e.target.value)} />
         </div>
       </div>
       {amounts.length > 0 && (
@@ -637,7 +639,7 @@ export function CardPaymentForm({ onDone, card, referenceMonth }: { onDone: () =
         settledInstallmentIds: settleIds },
       settleInstallmentIds: settleIds,
     })
-    toast({ text: fullyPaid ? 'Fatura quitada. ✅' : `Pagamento parcial de ${fmtBRL(v)} registrado.` })
+    toast({ text: fullyPaid ? 'Fatura quitada.' : `Pagamento parcial de ${fmtBRL(v)} registrado.` })
     onDone()
   }
 
@@ -661,14 +663,14 @@ export function CardPaymentForm({ onDone, card, referenceMonth }: { onDone: () =
       </p>}
       <div className="form-grid">
         <div className="field"><label>Valor pago (R$)</label>
-          <MoneyInput autoFocus value={amount} onChange={setAmount} />
+          <MoneyInput aria-label="Valor pago (R$)" autoFocus value={amount} onChange={setAmount} />
         </div>
         <div className="field"><label>Data do pagamento</label>
           <DateField label="Data" max={todayISO()} value={date} onChange={setDate} />
           {!dateValid && <span className="tiny">Informe a data em que o pagamento já aconteceu, até hoje.</span>}
         </div>
         <div className="field full"><label>Observação (opcional)</label>
-          <input className="input" value={note} onChange={e => setNote(e.target.value)} />
+          <input aria-label="Observação (opcional)" className="input" value={note} onChange={e => setNote(e.target.value)} />
         </div>
       </div>
       <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
@@ -701,16 +703,18 @@ export function CardChargeForm({ onDone, charge, defaultCardId }: {
   const [cardId, setCardId] = useState(charge?.cardId || defaultCardId || cards[0]?.id || '')
   const [description, setDescription] = useState(charge?.description || '')
   const [amount, setAmount] = useState(charge ? String(charge.amount) : '')
-  const [category, setCategory] = useState(charge?.categoryId || 'assinaturas')
+  const [category, setCategory] = useState(()=>charge?.categoryId || initialCategory(state.categories,state.settings,'expense','assinaturas'))
   const [frequency, setFrequency] = useState<RecurringCardCharge['frequency']>(charge?.frequency || 'monthly')
   const [nextDate, setNextDate] = useState(charge?.nextDate || todayISO())
   const [endDate, setEndDate] = useState(charge?.endDate || '')
 
+  const [invalidEnd,setInvalidEnd]=useState(false)
+  const datesValid=!!nextDate && !invalidEnd && (!endDate || endDate>=nextDate)
   const v = parseMoney(amount) || 0
-  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isEntryCategoryVisible(c, state.settings))
+  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isProfileChoice(c, state.settings))
 
   const save = () => {
-    if (!(v > 0) || !description.trim() || !cardId) return
+    if (!datesValid || !(v > 0) || !description.trim() || !cardId) return
     const patch = {
       cardId, description: sentenceCase(description), amount: v, categoryId: category,
       frequency, nextDate, endDate: endDate || undefined,
@@ -733,10 +737,10 @@ export function CardChargeForm({ onDone, charge, defaultCardId }: {
       </p>
       <div className="form-grid">
         <div className="field full"><label>Descrição</label>
-          <input className="input" autoFocus placeholder="ex.: Netflix, academia" value={description} onChange={e => setDescription(e.target.value)} />
+          <input aria-label="Descrição" className="input" autoFocus placeholder="ex.: Netflix, academia" value={description} onChange={e => setDescription(e.target.value)} />
         </div>
         <div className="field"><label>Valor (R$)</label>
-          <MoneyInput value={amount} onChange={setAmount} />
+          <MoneyInput aria-label="Valor (R$)" value={amount} onChange={setAmount} />
         </div>
         <div className="field"><label>Cartão</label>
           <Picker label="Cartão" value={cardId} onChange={v=>setCardId(v)} options={[...cards.map(c=>({value:c.id,label:c.name}))]}/>
@@ -751,10 +755,10 @@ export function CardChargeForm({ onDone, charge, defaultCardId }: {
           <DateField label="Próxima cobrança" value={nextDate} onChange={setNextDate} />
         </div>
         <div className="field"><label>Data final (opcional)</label>
-          <DateField label="Data final" value={endDate} onChange={setEndDate} />
+          <DateField label="Data final" min={nextDate} onInvalidChange={setInvalidEnd} value={endDate} onChange={setEndDate} />
         </div>
       </div>
-      <button className="btn btn-primary btn-block" disabled={!(v > 0) || !description.trim() || !cardId} onClick={save}>
+      <button className="btn btn-primary btn-block" disabled={!datesValid || !(v > 0) || !description.trim() || !cardId} onClick={save}>
         {charge ? 'Salvar' : 'Cadastrar assinatura'}
       </button>
     </div>

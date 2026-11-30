@@ -30,9 +30,9 @@ export default function RideAnalyzer() {
       <div className="card">
         <div className="form-grid">
           <div className="field"><label htmlFor="ride-amount">Valor da corrida (R$)</label><MoneyInput id="ride-amount" value={value} onChange={setValue} placeholder="28,00" /></div>
-          <div className="field"><label>Km até o passageiro</label><input className="input" inputMode="decimal" value={pickup} onChange={e => setPickup(e.target.value)} placeholder="2" /></div>
-          <div className="field"><label>Km da corrida</label><input className="input" inputMode="decimal" value={ride} onChange={e => setRide(e.target.value)} placeholder="12,4" /></div>
-          <div className="field"><label>Tempo estimado (min)</label><input className="input" inputMode="numeric" value={minutes} onChange={e => setMinutes(e.target.value)} placeholder="opcional" /></div>
+          <div className="field"><label>Km até o passageiro</label><input aria-label="Km até o passageiro" className="input" inputMode="decimal" value={pickup} onChange={e => setPickup(e.target.value)} placeholder="2" /></div>
+          <div className="field"><label>Km da corrida</label><input aria-label="Km da corrida" className="input" inputMode="decimal" value={ride} onChange={e => setRide(e.target.value)} placeholder="12,4" /></div>
+          <div className="field"><label>Tempo estimado (min)</label><input aria-label="Tempo estimado (min)" className="input" inputMode="numeric" value={minutes} onChange={e => setMinutes(e.target.value)} placeholder="opcional" /></div>
         </div>
       </div>
 

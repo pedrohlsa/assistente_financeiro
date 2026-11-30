@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { stateForGoalDisplay } from '../src/services/displayTarget'
 import { parseNaturalFull } from '../src/services/nlp'
 import { askAssistant } from '../src/services/ai'
 import { currentBalance, kmCost } from '../src/services/calc'
@@ -8,6 +9,26 @@ import { DEFAULT_CATEGORIES } from '../src/data/categories'
 import { runNavigationTests } from '../tests/navigation'
 import { createDeferredSave } from '../src/store/persistence'
 import { hydrateForTest, reducer } from '../src/store/store'
+
+// Uma agenda concluída não é receita. Uma confirmação repetida registra um único recebimento.
+{
+  const initial=hydrateForTest({settings:{profile:'negocio'},businessClients:[{id:'a',name:'Ana'}]})
+  assert.equal(initial.settings.monthlyProfitTarget,0)
+  const old=hydrateForTest({settings:{onboarded:true,monthlyProfitTarget:4500}})
+  assert.equal(stateForGoalDisplay(old).settings.monthlyProfitTarget,0)
+  assert.equal(old.settings.monthlyProfitTarget,4500)
+  const confirmed=reducer(old,{type:'settings',patch:{monthlyProfitTarget:4500}})
+  assert.equal(stateForGoalDisplay(confirmed).settings.monthlyProfitTarget,4500)
+  const appointment={id:'hora',clientId:'a',date:'2026-01-15',service:'Cílios',price:180.5,status:'completed' as const}
+  const done=reducer(initial,{type:'saveBusinessAppointment',appointment})
+  assert.equal(done.transactions.length,0)
+  const tx:Transaction={id:'tx',type:'income',category:'atendimentos',date:appointment.date,amount:180.5,businessAppointmentId:'hora',businessClientId:'a'}
+  const paid=reducer(done,{type:'addTx',tx})
+  assert.equal(paid.transactions.length,1)
+  assert.equal(reducer(paid,{type:'addTx',tx:{...tx,id:'retry'}}),paid)
+  assert.equal(reducer(done,{type:'addTx',tx:{...tx,businessClientId:'outra'}}),done)
+  assert.equal(hydrateForTest(JSON.parse(JSON.stringify(paid))).transactions[0].businessClientId,'a')
+}
 
 const state = (): AppState => ({
   settings: {

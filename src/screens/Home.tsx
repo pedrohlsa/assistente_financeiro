@@ -1,7 +1,8 @@
+import { stateForGoalDisplay } from '../services/displayTarget'
 // Tela inicial / "Hoje" (seções 5, 6, 7, 15, 18, 40, 41)
 import React, { useMemo, useState } from 'react'
 import { Banknote, CalendarDays, ChartNoAxesColumn, CreditCard, Receipt, Sparkles, Target } from 'lucide-react'
-import { StatTile } from '../components/design'
+import { CountedMoney, StatTile } from '../components/design'
 import { Link, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
 import { dailyGoal, generateInsights, notifications, todayStats, weekStats, avgDailyProfit, kmCost, periodStats, balanceOutlook, balanceOutlookText, currentBalance, monthStats, forecast30, upcomingIncomes, monthlySavingGoal, upcomingBills, monthForecast } from '../services/calc'
@@ -27,7 +28,8 @@ const ALL_CARDS: { id: string; label: string; value: (s: any, ts: any, kc: any) 
 ]
 
 export default function Home() {
-  const { state, dispatch } = useStore()
+  const { state: savedState, dispatch } = useStore()
+  const state=useMemo(()=>stateForGoalDisplay(savedState),[savedState])
   const navigate = useNavigate()
   const [metric, setMetric] = useState<'result' | 'gross'>('result')
   const [customizing, setCustomizing] = useState(false)
@@ -63,7 +65,7 @@ export default function Home() {
     return Math.max(count, 1)
   }, [state.settings.workDays])
   const cadenceFactor = cadence === 'daily' ? 1 : cadence === 'weekly' ? Math.max(state.settings.workDays.length, 1) : monthlyWorkDays
-  const hasTarget = state.settings.monthlyProfitTarget > 0
+  const hasTarget = state.settings.monthlyProfitTarget > 0 && (!isDriver || state.settings.workDays.length>0)
   const cadenceGoal = hasTarget ? goal.total * cadenceFactor : 0
   const cadenceLabel = cadence === 'daily' ? 'hoje' : cadence === 'weekly' ? 'nos últimos 7 dias' : 'neste mês'
   const pct = cadenceGoal > 0 ? Math.round((cadenceStats.profit / cadenceGoal) * 100) : 0
@@ -128,9 +130,9 @@ export default function Home() {
         {state.settings.demo && <span className="badge warn">demo</span>}
       </div>
       <section className="home-hero">
-        {isDriver ? <><StatTile label={'Meta '+cadenceLabel} value={hasTarget?fmtBRL(cadenceGoal):'Defina seu objetivo'}/>{hasTarget && <p>Faltam <strong>{fmtBRL(Math.max(0,cadenceGoal-cadenceStats.profit))}</strong> em lucro realizado.</p>}</> :
-          msg.profitGoal ? <><StatTile label="Lucro do salão no mês" value={fmtBRL(msg.profitGoal.realized)}/><Link to="/agenda"><CalendarDays size={17}/>{appointments.length} atendimento{appointments.length===1?'':'s'} hoje</Link></>:
-          <StatTile label={sobra>=0?'Sobra do mês':'Déficit do mês'} value={fmtBRL(Math.abs(sobra))} change={hasTarget?'Meta mensal para guardar · '+fmtBRL(msg.target):undefined}/>}
+        {isDriver ? <><StatTile label={'Meta '+cadenceLabel} value={hasTarget?<CountedMoney amount={cadenceGoal}/>:state.settings.monthlyProfitTarget>0?'Defina seus dias de trabalho':'Defina seu objetivo'}/>{hasTarget && <p>Faltam <strong>{fmtBRL(Math.max(0,cadenceGoal-cadenceStats.profit))}</strong> em lucro realizado.</p>}</> :
+          msg.profitGoal ? <><StatTile label="Lucro do salão no mês" value={<CountedMoney amount={msg.profitGoal.realized}/>}/><Link to="/agenda"><CalendarDays size={17}/>{appointments.length} atendimento{appointments.length===1?'':'s'} hoje</Link></>:
+          <StatTile label={sobra>=0?'Sobra do mês':'Déficit do mês'} value={<CountedMoney amount={Math.abs(sobra)}/>} change={hasTarget?'Meta mensal para guardar · '+fmtBRL(msg.target):undefined}/>}
         {!hasTarget && <Link to="/config"><Target size={16}/>{isDriver?'Configurar objetivo':'Defina seu objetivo'}</Link>}
       </section>
       {priorityLink && <Link className="priority-link" to={priorityLink[0]}><CreditCard size={18}/><span>{priorityLink[1]}</span>→</Link>}
@@ -175,7 +177,7 @@ export default function Home() {
 
       {!hasData && !msg.profitGoal && (
         <div className="card">
-          <EmptyState emoji="🍃" text="Seu financeiro está quietinho por aqui." cta="Adicionar primeira movimentação" onCta={() => navigate('/assistente')} />
+          <EmptyState scene="movimentos" text="Seu financeiro está quietinho por aqui." cta="Adicionar primeira movimentação" onCta={() => navigate('/assistente')} />
           {/* Dados de demonstração são ferramenta de desenvolvimento — nunca
               aparecem na experiência normal do usuário final. */}
           {import.meta.env.DEV && (
@@ -377,14 +379,14 @@ export default function Home() {
               <div><div className="tiny">Meta do período</div><div className="mono-num" style={{ fontWeight: 700 }}>{fmtBRL(cadenceGoal)}</div></div>
             </div>
 
-            <>{hasTarget && <><Progress pct={pct} tone={pct < 40 ? 'warn' : undefined} />
+            {hasTarget && <><Progress pct={pct} tone={pct < 40 ? 'warn' : undefined} />
             <div className="spread" style={{ marginTop: 8 }}>
               <span className="small muted">{Math.min(pct, 999)}% da meta atingida</span>
               <span className="small" style={{ fontWeight: 650 }}>
                 {pct >= 100 ? 'Meta batida!' : `Faltam ${fmtBRL(Math.max(cadenceGoal - cadenceStats.profit, 0))}`}
               </span>
             </div>
-            </>}</>
+            </>}
             <p className="tiny" style={{ marginTop: 8 }}>Contas previstas ainda não pagas não entram neste resultado; elas aparecem no planejamento.</p>
             {hasTarget && pct < 100 && cadence === 'daily' && cadenceStats.hours > 0.5 && cadenceStats.profit > 0 && (
               <p className="tiny" style={{ marginTop: 8 }}>

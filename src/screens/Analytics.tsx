@@ -1,3 +1,4 @@
+import { stateForGoalDisplay } from '../services/displayTarget'
 import { CategoryIcon } from '../components/CategoryIcon'
 import { isDriver as driverProfile } from '../services/profile'
 // Análises, relatórios, comparativos e exportação (seções 14, 28, 29)
@@ -18,7 +19,8 @@ import { Money, useToast } from '../components/ui'
 type Tab = 'day' | 'week' | 'month' | 'year'
 
 export default function Analytics() {
-  const { state } = useStore()
+  const { state: savedState } = useStore()
+  const state=useMemo(()=>stateForGoalDisplay(savedState),[savedState])
   const navigate = useNavigate()
   const toast = useToast()
   const businessMode = isBusiness(state.settings)

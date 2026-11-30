@@ -1,3 +1,4 @@
+import { stateForGoalDisplay } from '../services/displayTarget'
 // Metas: meta diária inteligente, metas de compra, déficits (seções 16, 17, 18)
 import React, { useMemo, useState } from 'react'
 import { useStore } from '../store/store'
@@ -6,7 +7,7 @@ import {
   GOAL_CADENCE_DAYS, GOAL_CADENCE_LABEL, GOAL_CADENCE_SUFFIX, GoalCadence, goalCadenceOf, isDriver,
 } from '../services/profile'
 import { addDays, fmtBRL, fromISO, parseMoney, todayISO } from '../utils/format'
-import { EmptyState, MoneyInput, Progress, Sheet, useToast } from '../components/ui'
+import { ConfirmDialog, EmptyState, MoneyInput, Progress, Sheet, useToast } from '../components/ui'
 import { BusinessProfitGoal } from '../components/BusinessHome'
 import { GoalForm } from '../components/forms'
 import { Link } from 'react-router-dom'
@@ -14,9 +15,11 @@ import { isBusiness } from '../services/profile'
 import { FinancialGoal } from '../models/types'
 
 function GoalCard({ g }: { g: FinancialGoal }) {
-  const { state, dispatch } = useStore()
+  const { state: savedState, dispatch } = useStore()
+  const state=useMemo(()=>stateForGoalDisplay(savedState),[savedState])
   const toast = useToast()
   const [editing, setEditing] = useState(false)
+  const [removing,setRemoving]=useState(false)
   const [depositing, setDepositing] = useState(false)
   const [deposit, setDeposit] = useState('')
 
@@ -31,7 +34,7 @@ function GoalCard({ g }: { g: FinancialGoal }) {
 
   // previsão e viabilidade (seção 17)
   const forecast = useMemo(() => {
-    if (remaining <= 0) return { text: 'Concluída! 🎉', ok: true }
+    if (remaining <= 0) return { text: 'Concluída!', ok: true }
     if (!g.deadline) {
       if (avg > 0) {
         const days = Math.ceil(remaining / (avg * 0.3))
@@ -64,7 +67,7 @@ function GoalCard({ g }: { g: FinancialGoal }) {
     if (!v) return
     const saved = g.saved + v
     dispatch({ type: 'updateGoal', id: g.id, patch: { saved, done: saved >= g.target } })
-    toast({ text: saved >= g.target ? `Meta "${g.name}" concluída! 🎉` : `${fmtBRL(v)} guardados para ${g.name}.` })
+    toast({ text: saved >= g.target ? `Meta "${g.name}" concluída!` : `${fmtBRL(v)} guardados para ${g.name}.` })
     setDeposit(''); setDepositing(false)
   }
 
@@ -97,16 +100,17 @@ function GoalCard({ g }: { g: FinancialGoal }) {
       )}
       {!forecast.ok && (forecast as any).suggestion && (
         <button className="btn btn-soft btn-sm" style={{ marginTop: 8 }}
-          onClick={() => { dispatch({ type: 'updateGoal', id: g.id, patch: { deadline: (forecast as any).suggestion } }); toast({ text: 'Prazo ajustado. 👍' }) }}>
+          onClick={() => { dispatch({ type: 'updateGoal', id: g.id, patch: { deadline: (forecast as any).suggestion } }); toast({ text: 'Prazo ajustado.' }) }}>
           Aceitar sugestão
         </button>
       )}
       <div className="row" style={{ marginTop: 12, gap: 8 }}>
         {!g.done && <button className="btn btn-primary btn-sm" onClick={() => setDepositing(true)}>Guardar dinheiro</button>}
         <button className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>Editar</button>
-        <button className="btn btn-ghost btn-sm" style={{ color: 'var(--negative)' }} onClick={() => dispatch({ type: 'removeGoal', id: g.id })}>Excluir</button>
+        <button className="btn btn-ghost btn-sm" style={{ color: 'var(--negative)' }} onClick={()=>setRemoving(true)}>Excluir</button>
       </div>
 
+      <ConfirmDialog open={removing} title={'Excluir '+g.name+'?'} onClose={()=>setRemoving(false)} actions={[{label:'Excluir objetivo',tone:'danger',onClick:()=>dispatch({type:'removeGoal',id:g.id})}]}/>
       <Sheet open={depositing} onClose={() => setDepositing(false)} title={`Guardar para ${g.name}`}>
         <div className="stack">
           <MoneyInput autoFocus value={deposit} onChange={setDeposit} style={{ fontSize: '1.4rem', fontWeight: 700, textAlign: 'center' }} onKeyDown={e => e.key === 'Enter' && doDeposit()} />
@@ -121,7 +125,8 @@ function GoalCard({ g }: { g: FinancialGoal }) {
 }
 
 export default function Goals() {
-  const { state, dispatch } = useStore()
+  const { state: savedState, dispatch } = useStore()
+  const state=useMemo(()=>stateForGoalDisplay(savedState),[savedState])
   const [creating, setCreating] = useState(false)
   const goal = useMemo(() => dailyGoal(state), [state])
   const msg = useMemo(() => monthlySavingGoal(state), [state])
@@ -147,9 +152,9 @@ export default function Goals() {
         <button className="btn btn-soft btn-sm" onClick={() => setCreating(true)}>+ Nova meta</button>
       </div>
 
-      {state.settings.monthlyProfitTarget<=0 && <Link className="btn btn-soft btn-block" to="/config">Defina seu objetivo</Link>}
+      {(state.settings.monthlyProfitTarget<=0 || (driverMode&&!state.settings.workDays.length)) && <Link className="btn btn-soft btn-block" to="/config">{state.settings.monthlyProfitTarget>0?'Defina seus dias de trabalho':'Defina seu objetivo'}</Link>}
       {/* META DIÁRIA (seção 16) — só motorista */}
-      {driverMode && state.settings.monthlyProfitTarget > 0 && (
+      {driverMode && state.settings.workDays.length>0 && state.settings.monthlyProfitTarget > 0 && (
         <div className="card">
           <h3 className="muted">Sua meta {cadenceTitle}</h3>
           <div className="big-number" style={{ margin: '4px 0 10px' }}>{fmtBRL(goal.total * goalFactor)}</div>

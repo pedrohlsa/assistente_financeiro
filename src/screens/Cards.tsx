@@ -54,7 +54,7 @@ export default function Cards() {
   return (
     <div className="fade-slide">
       <div className="page-header">
-        <button className="back-btn" onClick={() => navigate(-1)}>‹</button>
+        <button className="back-btn" aria-label="Voltar" onClick={() => navigate(-1)}>‹</button>
         <h1>Cartões e parcelamentos</h1>
       </div>
 
@@ -485,6 +485,7 @@ function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>;
   const stateRef = useRef(state)
   stateRef.current = state
   const toast = useToast()
+  const [finalDelete,setFinalDelete]=useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [legacyReceiptId, setLegacyReceiptId] = useState('')
   const [confirmAction, setConfirmAction] = useState<'settle' | 'cancel-future' | null>(null)
@@ -715,11 +716,7 @@ function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>;
                   : removal?.allowed === false && removal.message}
               </p>
               <div className="suggestion-row">
-                <button className="btn btn-danger-soft btn-sm" disabled={removal?.allowed !== true} onClick={() => {
-                  if (checkPlanRemoval(stateRef.current, plan, legacyReceiptId).allowed === false) return
-                  dispatch({ type: 'removePlan', id: plan.id, legacyReceiptId: legacyReceiptId || undefined })
-                  toast({ text: 'Parcelamento excluído.' })
-                }}>Excluir tudo</button>
+                <button className="btn btn-danger-soft btn-sm" disabled={removal?.allowed !== true} onClick={()=>setFinalDelete(true)}>Excluir tudo</button>
                 {cancellable > 0 && <button className="btn btn-soft btn-sm" onClick={cancelFuture}>Só cancelar futuras</button>}
                 <button className="chip" onClick={() => setConfirmDelete(false)}>Voltar</button>
               </div>
@@ -727,6 +724,13 @@ function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>;
           )}
         </>
       )}
+      <ConfirmDialog open={finalDelete} title="Excluir o parcelamento e seus lançamentos vinculados?" onClose={()=>setFinalDelete(false)} actions={[{label:'Excluir definitivamente',tone:'danger',onClick:()=>{
+        setFinalDelete(false)
+
+                  if (checkPlanRemoval(stateRef.current, plan, legacyReceiptId).allowed === false) return
+                  dispatch({ type: 'removePlan', id: plan.id, legacyReceiptId: legacyReceiptId || undefined })
+                  toast({ text: 'Parcelamento excluído.' })
+                }}]}/>
       <ConfirmDialog
         open={confirmAction === 'settle'}
         onClose={() => setConfirmAction(null)}
@@ -839,7 +843,7 @@ function ProjectionsTab() {
                 )}
                 {m.tight && (
                   <p className="tiny" style={{ marginTop: 6, color: 'var(--warning)' }}>
-                    ⚠ Mês mais apertado: as obrigações previstas passam das entradas previstas.
+                    Mês mais apertado: as obrigações previstas passam das entradas previstas.
                   </p>
                 )}
               </div>

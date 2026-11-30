@@ -57,7 +57,8 @@ export function DateField({
   }
   const first = fromISO(month + '-01')
   function shift(n: number) {
-    setMonth(toISO(new Date(first.getFullYear(), first.getMonth() + n, 1)).slice(0, 7))
+    const next = toISO(new Date(first.getFullYear(), first.getMonth() + n, 1))
+    if (isCalendarDate(next)) setMonth(next.slice(0, 7))
   }
   const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()
   const isoFor = (n: number) => month + '-' + String(n).padStart(2, '0')
@@ -100,7 +101,7 @@ export function DateField({
           Confira a data e o período permitido.
         </small>
       )}
-      <Sheet open={open} onClose={() => setOpen(false)} title={label}>
+      <Sheet calendar open={open} onClose={() => setOpen(false)} title={label}>
         <div className="calendar-heading">
           <button type="button" aria-label="Mês anterior" onClick={() => shift(-1)}>
             <ChevronLeft />

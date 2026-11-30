@@ -8184,3 +8184,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Aplica o campo monetário e a leitura visual à análise de corrida
 
 - corrida · [antes](docs/design/antes/corrida-light-360.jpg) · [depois](docs/design/depois/corrida-light-360.jpg)
+
+### Verificação final do redesign
+
+[Comparativos nos dois temas](docs/design/README.md) · [Portões, regras de dados, tamanho do build e limites verificados](docs/design/ENTREGA.md).

@@ -10,7 +10,7 @@ import { addDays, fromISO, nowPaymentTime, parseMoney, todayISO, uid, fmtBRL } f
 import { describeRecurrence, occurrencesBetween } from '../services/calc'
 import { validPaymentDate } from '../services/cards'
 import { sentenceCase } from '../utils/text'
-import { guessCategory, isEntryCategoryVisible } from '../data/categories'
+import { guessCategory, isProfileChoice, initialCategory } from '../data/categories'
 import { defaultIncomeCategory, isBusiness, isDriver } from '../services/profile'
 
 const PAYMENTS = ['Dinheiro', 'Pix', 'Débito', 'Crédito', 'Outro']
@@ -30,9 +30,9 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
   const [note, setNote] = useState('')
   const [showMore, setShowMore] = useState(false)
 
-  const cats = state.categories.filter(c => c.type === type && !c.archived && isEntryCategoryVisible(c, state.settings))
+  const cats = state.categories.filter(c => c.type === type && !c.archived && isProfileChoice(c, state.settings))
   const guess = description ? guessCategory(description, type) : undefined
-  const suggested = !businessMode || cats.some(c => c.id === guess) ? guess : undefined
+  const suggested = cats.some(c => c.id === guess) ? guess : undefined
   const today = todayISO()
   const dateValid = validPaymentDate(date, today)
 
@@ -41,7 +41,7 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
     if (!(v > 0) || !validPaymentDate(date)) return
     const tx: Transaction = {
       id: uid(), type, amount: v,
-      category: category || suggested || (type === 'income' ? (businessMode ? defaultIncomeCategory(state.settings) : 'outros-in') : 'outros-out'),
+      category: category || suggested || initialCategory(state.categories,state.settings,type,type==='income'?defaultIncomeCategory(state.settings):'outros-out'),
       description: description || undefined, origin: origin || undefined,
       date, time: date === todayISO() ? nowPaymentTime() : undefined, paymentMethod: payment, note: note || undefined, source: 'manual',
       profileAtCreation: state.settings.profile,
@@ -59,13 +59,13 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
       </div>
       <div className="field">
         <label>Valor (R$)</label>
-        <MoneyInput autoFocus value={amount} onChange={setAmount} style={{ fontSize: '1.4rem', fontWeight: 700 }} />
+        <MoneyInput aria-label="Valor (R$)" autoFocus value={amount} onChange={setAmount} style={{ fontSize: '1.4rem', fontWeight: 700 }} />
       </div>
       <div className="field">
         <label>Descrição {suggested && !category && <span className="tiny">→ sugestão: {state.categories.find(c => c.id === suggested)?.name}</span>}</label>
         <input className="input" placeholder={type === 'income'
-          ? (driverMode ? 'ex.: corridas da tarde' : 'ex.: aluguel casa 1, salário')
-          : (driverMode ? 'ex.: gasolina posto Shell' : 'ex.: mercado, farmácia')} value={description} onChange={e => setDescription(e.target.value)} />
+          ? (businessMode?'Ex.: extensão de cílios':driverMode ? 'Ex.: corridas da tarde' : 'Ex.: aluguel ou salário')
+          : (businessMode?'Ex.: cola para cílios':driverMode ? 'Ex.: gasolina no posto' : 'Ex.: mercado ou farmácia')} value={description} onChange={e => setDescription(e.target.value)} />
       </div>
       <div className="field">
         <label>Categoria</label>
@@ -79,7 +79,7 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
       </div>
       <div className="field">
         <label>Origem / fonte (opcional)</label>
-        <input className="input" placeholder={type === 'income' ? 'ex.: Casa 1, Cliente João, Empresa X' : 'ex.: Casa 1'} value={origin} onChange={e => setOrigin(e.target.value)} />
+        <input aria-label="Origem / fonte (opcional)" className="input" placeholder={type === 'income' ? 'ex.: Casa 1, Cliente João, Empresa X' : 'ex.: Casa 1'} value={origin} onChange={e => setOrigin(e.target.value)} />
       </div>
       {!showMore && <button className="link" onClick={() => setShowMore(true)}>+ data, pagamento e observação</button>}
       {showMore && (
@@ -93,7 +93,7 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
           <div className="field"><label>Pagamento</label>
             <Picker label="Pagamento" value={payment} onChange={v=>setPayment(v)} options={[...PAYMENTS.map(p=>({value:p,label:p}))]}/>
           </div>
-          <div className="field full"><label>Observação</label><input className="input" value={note} onChange={e => setNote(e.target.value)} /></div>
+          <div className="field full"><label>Observação</label><input aria-label="Observação" className="input" value={note} onChange={e => setNote(e.target.value)} /></div>
         </div>
       )}
       <button className="btn btn-primary btn-block" disabled={!(parseMoney(amount) > 0) || !dateValid} onClick={save}>Salvar</button>
@@ -120,10 +120,10 @@ export function WorkForm({ onDone }: { onDone: () => void }) {
   return (
     <div className="stack">
       <div className="form-grid">
-        <div className="field"><label>KM rodados</label><input className="input" inputMode="decimal" value={km} onChange={e => setKm(e.target.value)} placeholder="0" /></div>
-        <div className="field"><label>Viagens</label><input className="input" inputMode="numeric" value={trips} onChange={e => setTrips(e.target.value)} placeholder="0" /></div>
-        <div className="field"><label>Horas trabalhadas</label><input className="input" inputMode="decimal" value={hours} onChange={e => setHours(e.target.value)} placeholder="0" /></div>
-        <div className="field"><label>Faturamento (opcional)</label><MoneyInput value={earned} onChange={setEarned} /></div>
+        <div className="field"><label>KM rodados</label><input aria-label="KM rodados" className="input" inputMode="decimal" value={km} onChange={e => setKm(e.target.value)} placeholder="0" /></div>
+        <div className="field"><label>Viagens</label><input aria-label="Viagens" className="input" inputMode="numeric" value={trips} onChange={e => setTrips(e.target.value)} placeholder="0" /></div>
+        <div className="field"><label>Horas trabalhadas</label><input aria-label="Horas trabalhadas" className="input" inputMode="decimal" value={hours} onChange={e => setHours(e.target.value)} placeholder="0" /></div>
+        <div className="field"><label>Faturamento (opcional)</label><MoneyInput aria-label="Faturamento (opcional)" value={earned} onChange={setEarned} /></div>
       </div>
       <button className="btn btn-primary btn-block" onClick={save}>Salvar</button>
     </div>
@@ -170,14 +170,14 @@ export function FuelForm({ onDone }: { onDone: () => void }) {
   return (
     <div className="stack">
       <div className="form-grid">
-        <div className="field"><label>Preço por litro (R$)</label><MoneyInput autoFocus value={price} onChange={setPrice} placeholder="4,99" /></div>
-        <div className="field"><label>Valor pago (R$)</label><MoneyInput value={amount} onChange={setAmount} placeholder="200,00" /></div>
-        <div className="field"><label>Litros</label><input className="input" inputMode="decimal" value={liters} onChange={e => setLiters(e.target.value)} placeholder="41" /></div>
-        <div className="field"><label>KM atual (hodômetro)</label><input className="input" inputMode="numeric" value={odometer} onChange={e => setOdometer(e.target.value)} placeholder="222000" /></div>
+        <div className="field"><label>Preço por litro (R$)</label><MoneyInput aria-label="Preço por litro (R$)" autoFocus value={price} onChange={setPrice} placeholder="4,99" /></div>
+        <div className="field"><label>Valor pago (R$)</label><MoneyInput aria-label="Valor pago (R$)" value={amount} onChange={setAmount} placeholder="200,00" /></div>
+        <div className="field"><label>Litros</label><input aria-label="Litros" className="input" inputMode="decimal" value={liters} onChange={e => setLiters(e.target.value)} placeholder="41" /></div>
+        <div className="field"><label>KM atual (hodômetro)</label><input aria-label="KM atual (hodômetro)" className="input" inputMode="numeric" value={odometer} onChange={e => setOdometer(e.target.value)} placeholder="222000" /></div>
         <div className="field"><label>Combustível</label>
           <Picker label="Combustível" value={fuelType} onChange={v=>setFuelType(v)} options={[{value:'Gasolina',label:'Gasolina'},{value:'Etanol',label:'Etanol'},{value:'Diesel',label:'Diesel'},{value:'GNV',label:'GNV'}]}/>
         </div>
-        <div className="field full"><label>Posto</label><input className="input" value={station} onChange={e => setStation(e.target.value)} placeholder="ex.: BR (opcional)" /></div>
+        <div className="field full"><label>Posto</label><input aria-label="Posto" className="input" value={station} onChange={e => setStation(e.target.value)} placeholder="ex.: BR (opcional)" /></div>
       </div>
       {(a > 0 || l > 0 || ppl > 0) && (
         <div className="card" style={{ padding: '10px 14px', background: 'var(--accent-soft)', borderColor: 'transparent' }}>
@@ -228,9 +228,9 @@ export function MaintenanceForm({ onDone }: { onDone: () => void }) {
         ))}</div>
       </div>
       <div className="form-grid">
-        <div className="field"><label>Custo (R$)</label><MoneyInput autoFocus value={cost} onChange={setCost} /></div>
-        <div className="field"><label>KM da instalação</label><input className="input" inputMode="numeric" value={km} onChange={e => setKm(e.target.value)} /></div>
-        <div className="field full"><label>Vida útil (km, opcional)</label><input className="input" inputMode="numeric" value={life} onChange={e => setLife(e.target.value)} placeholder="Consulte o fabricante ou seu mecânico" /></div>
+        <div className="field"><label>Custo (R$)</label><MoneyInput aria-label="Custo (R$)" autoFocus value={cost} onChange={setCost} /></div>
+        <div className="field"><label>KM da instalação</label><input aria-label="KM da instalação" className="input" inputMode="numeric" value={km} onChange={e => setKm(e.target.value)} /></div>
+        <div className="field full"><label>Vida útil (km, opcional)</label><input aria-label="Vida útil (km, opcional)" className="input" inputMode="numeric" value={life} onChange={e => setLife(e.target.value)} placeholder="Consulte o fabricante ou seu mecânico" /></div>
       </div>
       <p className="tiny">Se deixar a vida útil em branco, a manutenção será salva no histórico, mas o app não projetará a próxima troca nem quanto reservar.</p>
       <button className="btn btn-primary btn-block" disabled={!parseMoney(cost)} onClick={save}>Salvar</button>
@@ -259,10 +259,10 @@ export function GoalForm({ onDone, goal }: { onDone: () => void; goal?: Financia
       toast({ text: `Meta "${duplicate.name}" atualizada.` })
     } else if (goal) {
       dispatch({ type: 'updateGoal', id: goal.id, patch: { ...patch, name: name.trim() } })
-      toast({ text: 'Meta salva. 🎯' })
+      toast({ text: 'Meta salva.' })
     } else {
       dispatch({ type: 'addGoal', g: { id: uid(), name: name.trim(), ...patch, createdAt: todayISO() } })
-      toast({ text: 'Meta salva. 🎯' })
+      toast({ text: 'Meta salva.' })
     }
     setAskDuplicate(false)
     onDone()
@@ -277,10 +277,10 @@ export function GoalForm({ onDone, goal }: { onDone: () => void; goal?: Financia
 
   return (
     <div className="stack">
-      <div className="field"><label>O que você quer?</label><input className="input" autoFocus placeholder="ex.: iPhone, viagem, reserva" value={name} onChange={e => setName(e.target.value)} /></div>
+      <div className="field"><label>O que você quer?</label><input aria-label="O que você quer?" className="input" autoFocus placeholder="ex.: iPhone, viagem, reserva" value={name} onChange={e => setName(e.target.value)} /></div>
       <div className="form-grid">
-        <div className="field"><label>Valor total (R$)</label><MoneyInput value={target} onChange={setTarget} /></div>
-        <div className="field"><label>Já guardado (R$)</label><MoneyInput value={saved} onChange={setSaved} /></div>
+        <div className="field"><label>Valor total (R$)</label><MoneyInput aria-label="Valor total (R$)" value={target} onChange={setTarget} /></div>
+        <div className="field"><label>Já guardado (R$)</label><MoneyInput aria-label="Já guardado (R$)" value={saved} onChange={setSaved} /></div>
         <div className="field full"><label>Prazo desejado (opcional)</label><DateField label="Prazo desejado" value={deadline} onChange={setDeadline} onInvalidChange={setInvalidDeadline}/></div>
       </div>
       {duplicate && !askDuplicate && (
@@ -334,13 +334,13 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
   const [startDate, setStartDate] = useState(todayISO())
   const [endDate, setEndDate] = useState('')
   const [noEnd, setNoEnd] = useState(true)
-  const [category, setCategory] = useState(defaultKind === 'income' ? 'salario' : 'casa')
+  const [category, setCategory] = useState(()=>initialCategory(state.categories,state.settings,defaultKind || 'expense',defaultKind==='income'?'salario':'casa'))
   const [askReceived, setAskReceived] = useState(false)
 
-  const catList = state.categories.filter(c => c.type === kind && !c.archived && isEntryCategoryVisible(c, state.settings))
+  const catList = state.categories.filter(c => c.type === kind && !c.archived && isProfileChoice(c, state.settings))
   const switchKind = (k: 'income' | 'expense') => {
     setKind(k)
-    setCategory(k === 'income' ? 'salario' : 'casa')
+    setCategory(initialCategory(state.categories,state.settings,k,k==='income'?'salario':'casa'))
   }
 
   const isCustom = freqId === 'custom'
@@ -372,7 +372,7 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
     })
   }, [startDate, interval, unit, intervalOk, category, kind])
 
-  const valid = !!name.trim() && !!parseMoney(amount) && !!startDate && intervalOk
+  const valid = !!name.trim() && parseMoney(amount)>0 && !!startDate && intervalOk && (noEnd || (!!endDate && endDate>=startDate))
   // A primeira ocorrência já chegou? Aí faz sentido perguntar se já foi recebida.
   const firstAlreadyDue = startDate <= today
 
@@ -441,8 +441,8 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
           : 'Conta a pagar é uma despesa que se repete, como aluguel, internet ou assinatura. Cadastrar não desconta o saldo até você confirmar o pagamento.'}
       </p>
       <div className="form-grid">
-        <div className="field full"><label>Nome</label><input className="input" autoFocus placeholder={kind === 'income' ? 'ex.: Salário, Aluguel casa 1' : 'ex.: Aluguel, Internet, Netflix'} value={name} onChange={e => setName(e.target.value)} /></div>
-        <div className="field"><label>Valor (R$)</label><MoneyInput value={amount} onChange={setAmount} /></div>
+        <div className="field full"><label>Nome</label><input aria-label="Nome" className="input" autoFocus placeholder={kind === 'income' ? 'ex.: Salário, Aluguel casa 1' : 'ex.: Aluguel, Internet, Netflix'} value={name} onChange={e => setName(e.target.value)} /></div>
+        <div className="field"><label>Valor (R$)</label><MoneyInput aria-label="Valor (R$)" value={amount} onChange={setAmount} /></div>
         <div className="field"><label>Categoria</label>
           <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...catList.map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
         </div>
@@ -471,7 +471,7 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
             <span className="tiny">Sem data final (repete indefinidamente)</span>
           </label>
           {!noEnd && (
-            <DateField label="Data final" value={endDate} onChange={setEndDate} />
+            <DateField label="Data final" min={startDate} value={endDate} onChange={setEndDate} />
           )}
         </div>
       </div>
@@ -509,7 +509,7 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
 export function BudgetForm({ onDone }: { onDone: () => void }) {
   const { state, dispatch } = useStore()
   const toast = useToast()
-  const [category, setCategory] = useState('alimentacao')
+  const [category, setCategory] = useState(()=>initialCategory(state.categories,state.settings,'expense','alimentacao'))
   const [limit, setLimit] = useState('')
   const save = () => {
     const v = parseMoney(limit)
@@ -521,9 +521,9 @@ export function BudgetForm({ onDone }: { onDone: () => void }) {
   return (
     <div className="stack">
       <div className="field"><label>Categoria</label>
-        <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...state.categories.filter(c => c.type === 'expense' && !c.archived && isEntryCategoryVisible(c, state.settings)).map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
+        <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...state.categories.filter(c => c.type === 'expense' && !c.archived && isProfileChoice(c, state.settings)).map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
       </div>
-      <div className="field"><label>Limite mensal (R$)</label><MoneyInput autoFocus value={limit} onChange={setLimit} /></div>
+      <div className="field"><label>Limite mensal (R$)</label><MoneyInput aria-label="Limite mensal (R$)" autoFocus value={limit} onChange={setLimit} /></div>
       <button className="btn btn-primary btn-block" disabled={!parseMoney(limit)} onClick={save}>Salvar</button>
     </div>
   )
@@ -547,7 +547,7 @@ export function SavingForm({ onDone }: { onDone: () => void }) {
         source: 'manual', profileAtCreation: state.settings.profile,
       },
     })
-    toast({ text: `${fmtBRL(v)} guardados. 🏦` })
+    toast({ text: `${fmtBRL(v)} guardados.` })
     onDone()
   }
 
@@ -559,11 +559,11 @@ export function SavingForm({ onDone }: { onDone: () => void }) {
       </p>
       <div className="field">
         <label>Valor guardado (R$)</label>
-        <MoneyInput autoFocus value={amount} onChange={setAmount} style={{ fontSize: '1.4rem', fontWeight: 700 }} />
+        <MoneyInput aria-label="Valor guardado (R$)" autoFocus value={amount} onChange={setAmount} style={{ fontSize: '1.4rem', fontWeight: 700 }} />
       </div>
       <div className="field">
         <label>Onde guardou (opcional)</label>
-        <input className="input" placeholder="ex.: poupança, CDB, cofrinho" value={description} onChange={e => setDescription(e.target.value)} />
+        <input aria-label="Onde guardou (opcional)" className="input" placeholder="ex.: poupança, CDB, cofrinho" value={description} onChange={e => setDescription(e.target.value)} />
       </div>
       <button className="btn btn-primary btn-block" disabled={!parseMoney(amount)} onClick={save}>Registrar</button>
     </div>
@@ -580,7 +580,7 @@ export function QuickAdd({ onDone }: { onDone: () => void }) {
 
   const save = () => {
     const v = parseMoney(value)
-    if (!v) return
+    if (!(v>0) || (mode==='trips'&&!Number.isInteger(v))) return
     if (mode === 'income' || mode === 'expense') {
       const tx: Transaction = { id: uid(), type: mode, amount: v, category: mode === 'income' ? defaultIncomeCategory(state.settings) : 'outros-out', date: todayISO(), time: nowPaymentTime(), source: 'quick' }
       dispatch({ type: 'addTx', tx })
@@ -603,8 +603,8 @@ export function QuickAdd({ onDone }: { onDone: () => void }) {
         {driverMode && <button className={`chip ${mode === 'km' ? 'active' : ''}`} onClick={() => setMode('km')}>KM</button>}
         {driverMode && <button className={`chip ${mode === 'trips' ? 'active' : ''}`} onClick={() => setMode('trips')}>Viagens</button>}
       </div>
-      <input className="input" inputMode="decimal" autoFocus placeholder={mode === 'km' ? 'quilômetros' : mode === 'trips' ? 'nº de viagens' : '0,00'} value={value} onChange={e => setValue(e.target.value)} style={{ fontSize: '1.6rem', fontWeight: 750, textAlign: 'center' }} onKeyDown={e => e.key === 'Enter' && save()} />
-      <button className="btn btn-primary btn-block" disabled={!parseMoney(value)} onClick={save}>Registrar</button>
+      {mode==='income'||mode==='expense'?<MoneyInput aria-label="Valor" autoFocus value={value} onChange={setValue} onKeyDown={e=>e.key==='Enter'&&save()}/>:<input className="input" aria-label={mode==='km'?'Quilômetros':'Viagens'} inputMode={mode==='km'?'decimal':'numeric'} value={value} onChange={e=>setValue(e.target.value)} onKeyDown={e=>e.key==='Enter'&&save()}/>}
+      <button className="btn btn-primary btn-block" disabled={!(parseMoney(value)>0)||(mode==='trips'&&!Number.isInteger(parseMoney(value)))} onClick={save}>Registrar</button>
     </div>
   )
 }

@@ -39,7 +39,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       {toast && (
         <div className="toast" role="status">
-          <span>{toast.text}</span>
+          {/registrad|salv[oa]|concluíd|guardad|quitad/i.test(toast.text) && <span className="success-mark" aria-hidden="true"><Illustration scene="sucesso"/></span>}<span>{toast.text}</span>
           {toast.undo && (
             <button
               onClick={() => {
@@ -65,6 +65,7 @@ export function Sheet({
   footer,
   loading = false,
   role = 'dialog',
+  calendar = false,
 }: {
   open: boolean
   onClose: () => void
@@ -72,6 +73,7 @@ export function Sheet({
   title?: string
   footer?: React.ReactNode
   loading?: boolean
+  calendar?: boolean
   role?: 'dialog' | 'alertdialog'
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -82,6 +84,8 @@ export function Sheet({
     if (!open || !ref.current) return
     const node = ref.current
     const previous = document.activeElement as HTMLElement | null
+    const previewTheme=previous?.closest<HTMLElement>('.preview[data-theme]')?.dataset.theme
+    if(previewTheme && node.parentElement)node.parentElement.dataset.theme=previewTheme
     node.focus()
     const onKey = (e: KeyboardEvent) => {
       const layers = document.querySelectorAll('.sheet-layer')
@@ -120,7 +124,7 @@ export function Sheet({
       <div
         ref={ref}
         tabIndex={-1}
-        className="sheet"
+        className={calendar?'sheet calendar-sheet':'sheet'}
         role={role}
         aria-modal="true"
         aria-busy={loading}
@@ -241,7 +245,6 @@ export function EmptyState({
   onCta,
 }: {
   scene?: Scene
-  emoji?: string
   text: string
   cta?: string
   onCta?: () => void

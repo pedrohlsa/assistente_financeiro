@@ -425,6 +425,7 @@ export interface Settings {
   priority: string
   onboarded: boolean
   demo: boolean
+  monthlyTargetConfirmed?: boolean
   monthlyProfitTarget: number // objetivo de lucro mensal
   safetyMarginPct: number
   workDays: number[] // 0-6 (dom-sáb)

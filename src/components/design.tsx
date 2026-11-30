@@ -1,5 +1,6 @@
+import { fmtBRL } from '../utils/format'
 // Controles de composição compartilhados pelas telas e pela prévia de desenvolvimento.
-import React, { useId, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { ProfileId, PROFILE_LABEL } from '../services/profile'
 import { artwork, Scene } from '../assets/illustrations'
@@ -90,6 +91,38 @@ export function ChipRow({ label, children }: { label: string; children: React.Re
     <div role="group" aria-label={label} className="chips">
       {children}
     </div>
+  )
+}
+/** Anima a primeira apresentação. Leitores de tela recebem apenas o valor definitivo. */
+export function CountedMoney({ amount }: { amount: number }) {
+  const node = useRef<HTMLSpanElement>(null)
+  const initial = useRef(amount)
+  useEffect(() => {
+    const el = node.current
+    if (
+      !el ||
+      amount !== initial.current ||
+      !Number.isFinite(initial.current) ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return
+    const start = performance.now()
+    let frame = 0
+    const tick = (now: number) => {
+      const ratio = Math.min(1, (now - start) / 360)
+      el.textContent = fmtBRL(initial.current * (1 - (1 - ratio) ** 3))
+      if (ratio < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [amount])
+  return (
+    <>
+      <span className="visually-hidden">{fmtBRL(amount)}</span>
+      <span ref={node} className="counted-value" aria-hidden="true">
+        {fmtBRL(amount)}
+      </span>
+    </>
   )
 }
 export function StatTile({

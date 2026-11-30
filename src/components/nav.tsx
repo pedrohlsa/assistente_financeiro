@@ -4,7 +4,7 @@ import React, { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
 import { activeTab } from '../services/navigation'
-import { isBusiness } from '../services/profile'
+import { isBusiness, isDriver } from '../services/profile'
 import { Icon, Sheet } from './ui'
 import { TransactionForm, WorkForm, FuelForm, MaintenanceForm, GoalForm, RecurringForm, QuickAdd, SavingForm, BudgetForm } from './forms'
 import { CardChargeForm, CardForm, FinancedInflowForm, PurchaseForm, StandalonePlanForm } from './cardForms'
@@ -119,9 +119,8 @@ export function Fab() {
   const location = useLocation()
   const close = () => setSheet(null)
   const holdTimer = React.useRef<any>(null)
-  const isDriver = state.settings.profile === 'driver'
 
-  const actions = actionsForRoute(location.pathname, isDriver)
+  const actions = actionsForRoute(location.pathname, isDriver(state.settings))
   if (!actions) return null
   const single = actions.length === 1 ? actions[0] : null
 

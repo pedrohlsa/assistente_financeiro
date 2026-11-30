@@ -234,7 +234,7 @@ export function reducer(s: AppState, a: Action): AppState {
       const balanceAsOf = stamp?.includes('T')
         ? `${stamp.slice(0, 11)}${nextCashEventTime(s, stamp.slice(0, 10), stamp.slice(11))}`
         : stamp
-      const settings = { ...s.settings, ...a.patch, ...(stamp ? { balanceAsOf } : {}) }
+      const settings = { ...s.settings, ...a.patch, ...(a.patch.monthlyProfitTarget !== undefined ? {monthlyTargetConfirmed:true} : {}), ...(stamp ? { balanceAsOf } : {}) }
       const categories = a.patch.profile && isBusiness(settings) ? mergeDefaultCategories(s.categories, settings) : s.categories
       return { ...s, settings, categories }
     }
@@ -252,7 +252,7 @@ export function reducer(s: AppState, a: Action): AppState {
       if (a.tx.businessAppointmentId) {
         const appointment=s.businessAppointments?.find(x=>x.id===a.tx.businessAppointmentId)
         if (!isBusiness(s.settings) || appointment?.status!=='completed' ||
-          appointment.clientId!==a.tx.businessClientId || a.tx.type!=='income' ||
+          appointment.clientId!==a.tx.businessClientId || a.tx.type!=='income' || !Number.isFinite(a.tx.amount) || a.tx.amount<=0 ||
           s.transactions.some(t=>t.businessAppointmentId===appointment.id)) return s
       }
       if (!validPaymentDate(a.tx.date)) return s
@@ -275,7 +275,7 @@ export function reducer(s: AppState, a: Action): AppState {
       return { ...s, transactions, recurring }
     }
     case 'restoreTx': {
-      if (s.transactions.some(t => t.id === a.tx.id)) return s
+      if (s.transactions.some(t => t.id === a.tx.id || (a.tx.businessAppointmentId && t.businessAppointmentId===a.tx.businessAppointmentId))) return s
       const link = a.occurrence
       const rec = link && s.recurring.find(r => r.id === link.recurringId)
       if (link && (rec?.occurrences?.some(o => o.date === link.date)
@@ -360,7 +360,7 @@ export function reducer(s: AppState, a: Action): AppState {
         const added = savedObjects<T>(inc).filter(x => typeof x.id === 'string' && x.id.trim() && !seen.has(x.id))
         return added.length ? [...cur, ...added] : cur
       }
-      const settings = { ...s.settings, ...a.state.settings, workPreferences:normalizeWorkPreferences(a.state.settings?.workPreferences ?? s.settings.workPreferences), profile: normalizeProfile(a.state.settings?.profile ?? s.settings.profile) }
+      const settings = { ...s.settings, ...a.state.settings, ...(a.state.settings?.monthlyProfitTarget!==undefined?{monthlyTargetConfirmed:a.state.settings.monthlyTargetConfirmed===true}:{}), workPreferences:normalizeWorkPreferences(a.state.settings?.workPreferences ?? s.settings.workPreferences), profile: normalizeProfile(a.state.settings?.profile ?? s.settings.profile) }
       const categories = byId(s.categories, a.state.categories)
       return {
         ...s,

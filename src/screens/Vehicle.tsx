@@ -55,7 +55,7 @@ export default function VehicleScreen() {
   return (
     <div className="fade-slide">
       <div className="page-header">
-        <button className="back-btn" onClick={() => navigate(-1)}>‹</button>
+        <button className="back-btn" aria-label="Voltar" onClick={() => navigate(-1)}>‹</button>
         <h1>Meu veículo</h1>
       </div>
 
@@ -65,11 +65,11 @@ export default function VehicleScreen() {
         <div className="card">
           <h3 style={{ marginBottom: 12 }}>{state.vehicle ? 'Editar veículo' : 'Cadastrar veículo'}</h3>
           <div className="form-grid">
-            <div className="field"><label>Marca</label><input className="input" value={brand} onChange={e => setBrand(e.target.value)} placeholder="Chevrolet" /></div>
-            <div className="field"><label>Modelo</label><input className="input" value={model} onChange={e => setModel(e.target.value)} placeholder="Onix" /></div>
-            <div className="field"><label>Ano</label><input className="input" inputMode="numeric" value={year} onChange={e => setYear(e.target.value)} placeholder="2021" /></div>
-            <div className="field"><label>Hodômetro atual</label><input className="input" inputMode="numeric" value={odo} onChange={e => setOdo(e.target.value)} placeholder="80000" /></div>
-            <div className="field full"><label>Média de km por dia (opcional)</label><input className="input" inputMode="decimal" value={averageDailyKm} onChange={e => setAverageDailyKm(e.target.value)} placeholder="ex.: 180" /></div>
+            <div className="field"><label>Marca</label><input aria-label="Marca" className="input" value={brand} onChange={e => setBrand(e.target.value)} placeholder="Chevrolet" /></div>
+            <div className="field"><label>Modelo</label><input aria-label="Modelo" className="input" value={model} onChange={e => setModel(e.target.value)} placeholder="Onix" /></div>
+            <div className="field"><label>Ano</label><input aria-label="Ano" className="input" inputMode="numeric" value={year} onChange={e => setYear(e.target.value)} placeholder="2021" /></div>
+            <div className="field"><label>Hodômetro atual</label><input aria-label="Hodômetro atual" className="input" inputMode="numeric" value={odo} onChange={e => setOdo(e.target.value)} placeholder="80000" /></div>
+            <div className="field full"><label>Média de km por dia (opcional)</label><input aria-label="Média de km por dia (opcional)" className="input" inputMode="decimal" value={averageDailyKm} onChange={e => setAverageDailyKm(e.target.value)} placeholder="ex.: 180" /></div>
           </div>
           <p className="tiny" style={{ marginTop: 10 }}>O hodômetro fica no cadastro do carro e nunca entra como “km trabalhados”. A média diária serve apenas para estimar quando uma manutenção pode chegar.</p>
           <button className="btn btn-primary btn-block" style={{ marginTop: 14 }} onClick={saveVehicle} disabled={!model}>Salvar</button>

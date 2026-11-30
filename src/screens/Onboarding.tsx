@@ -40,7 +40,7 @@ export default function Onboarding() {
   const hasValue = parseMoney(goalValue) > 0
   // Vazio dos dois lados = pular. Só um preenchido = incompleto, não conclui em silêncio.
   const goalState: 'empty' | 'complete' | 'partial' =
-    !hasName && !hasValue ? 'empty' : hasName && hasValue ? 'complete' : 'partial'
+    !hasName && !goalValue.trim() && !goalDeadline ? 'empty' : hasName && hasValue ? 'complete' : 'partial'
 
   const finish = () => {
     if (goalState === 'partial' || invalidDeadline || !targetValid) return
@@ -259,7 +259,7 @@ export default function Onboarding() {
             <div className="form-grid">
               <div className="field">
                 <label>O que?</label>
-                <input
+                <input aria-label="O que?"
                   className="input"
                   placeholder="ex.: iPhone"
                   value={goalName}
@@ -268,7 +268,7 @@ export default function Onboarding() {
               </div>
               <div className="field">
                 <label>Valor (R$)</label>
-                <MoneyInput value={goalValue} onChange={setGoalValue} />
+                <MoneyInput aria-label="Valor (R$)" value={goalValue} onChange={setGoalValue} />
               </div>
               <div className="field full">
                 <label>Prazo desejado (opcional)</label>

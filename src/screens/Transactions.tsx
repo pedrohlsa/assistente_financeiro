@@ -1,10 +1,10 @@
 // Histórico com timeline, filtros e busca global (seções 13 e 30)
 import React, { useMemo, useState } from 'react'
 import { useStore } from '../store/store'
-import { BUSINESS_CATEGORIES, isBusiness, isDriver, PROFILE_LABEL } from '../services/profile'
+import { PROFILE_LABEL } from '../services/profile'
 import { transactionOccurrence } from '../services/calc'
 import { financingForTransaction } from '../services/cards'
-import { catById, isEntryCategoryVisible } from '../data/categories'
+import { catById, isProfileChoice } from '../data/categories'
 import { addDays, fmtBRL, fmtDateLong, fromISO, isCalendarDate, todayISO } from '../utils/format'
 import { sentenceCase } from '../utils/text'
 import { ConfirmDialog, EmptyState, Money, Sheet, useToast } from '../components/ui'
@@ -24,14 +24,6 @@ const PERIODS = [
   { id: 'custom', label: 'Personalizado' },
 ]
 
-/**
- * Categorias muito específicas do motorista. Elas NUNCA são removidas — o
- * histórico continua intacto e um autônomo pode ter feito uma corrida. Elas só
- * saem dos filtros principais dos outros perfis, aparecendo em "Mais categorias"
- * ou automaticamente quando existe movimentação delas no período.
- */
-const DRIVER_CATEGORIES = ['corridas', 'combustivel', 'manutencao', 'estacionamento', 'pedagio', 'aluguel-veiculo']
-
 const SOURCE_LABEL: Record<string, string> = {
   manual: 'Formulário', ai: 'Assistente', voice: 'Voz', quick: 'Registro rápido',
   demo: 'Demonstração', recurring: 'Conta recorrente',
@@ -46,7 +38,6 @@ export default function Transactions() {
   const { state, dispatch } = useStore()
   const toast = useToast()
   const navigate = useNavigate()
-  const driverMode = isDriver(state.settings)
   const [period, setPeriod] = useState('7d')
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
@@ -91,12 +82,8 @@ export default function Transactions() {
       .sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')))
   }, [inPeriod, category, query, state.categories])
 
-  const visibleCats = state.categories.filter(c => {
-    if (c.archived) return false
-    if (c.custom) return true
-    if (isBusiness(state.settings)) return Object.values(BUSINESS_CATEGORIES).some(id => id === c.id)
-    return isEntryCategoryVisible(c,state.settings) && (driverMode || !DRIVER_CATEGORIES.includes(c.id))
-  })
+  const visibleCats = state.categories.filter(c=>isProfileChoice(c,state.settings))
+
   const groups = useMemo(() => {
     const map = new Map<string, typeof filtered>()
     filtered.forEach(t => {
@@ -128,7 +115,7 @@ export default function Transactions() {
 
       {groups.length === 0 && (
         <div className="card">
-          <EmptyState emoji="🍃" text="Nenhuma movimentação neste filtro." cta="Falar com o assistente" onCta={() => navigate('/assistente')} />
+          <EmptyState scene="movimentos" text="Nenhuma movimentação neste filtro." cta="Falar com o assistente" onCta={() => navigate('/assistente')} />
         </div>
       )}
 

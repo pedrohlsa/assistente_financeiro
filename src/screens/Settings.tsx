@@ -1,3 +1,4 @@
+import { stateForGoalDisplay } from '../services/displayTarget'
 import { Moon, Sun } from 'lucide-react'
 import { Avatar, Chip, ChipRow, Picker, ProfileCard } from '../components/design'
 // Configurações (seções 34, 35, 36 — backup/exportação/privacidade)
@@ -16,7 +17,7 @@ export default function SettingsScreen() {
   const { state, dispatch } = useStore()
   const toast = useToast()
   const navigate = useNavigate()
-  const s = state.settings
+  const s = stateForGoalDisplay(state).settings
   const driverMode = isDriver(s)
   const businessMode = isBusiness(s)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -82,7 +83,7 @@ export default function SettingsScreen() {
   return (
     <div className="fade-slide">
       <div className="page-header">
-        <button className="back-btn" onClick={() => navigate(-1)}>‹</button>
+        <button className="back-btn" aria-label="Voltar" onClick={() => navigate(-1)}>‹</button>
         <h1>Configurações</h1>
       </div>
 
@@ -92,8 +93,8 @@ export default function SettingsScreen() {
           <ProfileCard profile={s.profile} selected onClick={()=>setChangingProfile(v=>!v)}/>
           {changingProfile && PROFILE_OPTIONS.filter(p=>p!==s.profile).map(p=><ProfileCard key={p} profile={p} selected={false} onClick={()=>{dispatch({type:'settings',patch:{profile:p}});setChangingProfile(false)}}/>)}
         </div>
-        <div className="field"><label>Seu nome</label>
-          <input className="input" value={s.name} onChange={e => dispatch({ type: 'settings', patch: { name: e.target.value } })} /></div>
+        <div className="field"><label htmlFor="account-name">Seu nome</label>
+          <input id="account-name" className="input" value={s.name} onChange={e => dispatch({ type: 'settings', patch: { name: e.target.value } })} /></div>
         <div className="field"><label>Tema</label>
           <Picker label="Tema" value={s.theme==='dark'?'dark':'light'} onChange={t=>dispatch({type:'settings',patch:{theme:t==='dark'?'dark':'light'}})} options={[{value:'light',label:'Claro',icon:<Sun size={16}/>},{value:'dark',label:'Escuro',icon:<Moon size={16}/>}]} />
 
@@ -103,6 +104,7 @@ export default function SettingsScreen() {
         </div>
       </div>
 
+      {s!==state.settings && <p className="card small">O cadastro antigo sugeria um objetivo automaticamente. Informe aqui quanto quer guardar ou ganhar por mês.</p>}
       <section className="card stack"><h3>Trabalho</h3>
         {driverMode?<><div className="field"><label>Veículo</label><Picker label="Veículo" value={prefs.vehicle||''} options={['Próprio','Financiado','Alugado'].map(v=>({label:v,value:v}))} onChange={vehicle=>dispatch({type:'settings',patch:{workPreferences:{...prefs,vehicle}}})}/></div>
         <div className="field"><label>Seguro</label><Picker label="Seguro" value={prefs.insurance||''} options={['Sim','Não'].map(v=>({label:v,value:v}))} onChange={insurance=>dispatch({type:'settings',patch:{workPreferences:{...prefs,insurance}}})}/></div>
@@ -114,9 +116,9 @@ export default function SettingsScreen() {
         <div className="card stack">
           <h3>Meta e trabalho</h3>
           <div className="field"><label>Objetivo de lucro mensal (R$)</label>
-            <SettingsMoney key={s.monthlyProfitTarget} value={s.monthlyProfitTarget} onSave={v=>dispatch({type:'settings',patch:{monthlyProfitTarget:v}})}/></div>
+            <SettingsMoney aria-label="Objetivo de lucro mensal (R$)" key={s.monthlyProfitTarget} value={s.monthlyProfitTarget} onSave={v=>dispatch({type:'settings',patch:{monthlyProfitTarget:v}})}/></div>
           <div className="field"><label>Margem de segurança (%)</label>
-            <input className="input" inputMode="numeric" defaultValue={String(s.safetyMarginPct)} onBlur={e => dispatch({ type: 'settings', patch: { safetyMarginPct: num(e.target.value, s.safetyMarginPct) } })} /></div>
+            <input aria-label="Margem de segurança (%)" className="input" inputMode="numeric" defaultValue={String(s.safetyMarginPct)} onBlur={e => dispatch({ type: 'settings', patch: { safetyMarginPct: num(e.target.value, s.safetyMarginPct) } })} /></div>
           <div className="field"><label>Dias em que você trabalha</label>
             <div className="chips">
               {WD.map((d, i) => (
@@ -133,9 +135,9 @@ export default function SettingsScreen() {
         <div className="card stack">
           <h3>Planejamento mensal</h3>
           <div className="field"><label>Quanto deseja guardar por mês (R$)</label>
-            <SettingsMoney key={s.monthlyProfitTarget} value={s.monthlyProfitTarget} onSave={v=>dispatch({type:'settings',patch:{monthlyProfitTarget:v}})}/></div>
+            <SettingsMoney aria-label="Quanto deseja guardar por mês (R$)" key={s.monthlyProfitTarget} value={s.monthlyProfitTarget} onSave={v=>dispatch({type:'settings',patch:{monthlyProfitTarget:v}})}/></div>
           <div className="field"><label>Margem de segurança (%)</label>
-            <input className="input" inputMode="numeric" defaultValue={String(s.safetyMarginPct)} onBlur={e => dispatch({ type: 'settings', patch: { safetyMarginPct: num(e.target.value, s.safetyMarginPct) } })} /></div>
+            <input aria-label="Margem de segurança (%)" className="input" inputMode="numeric" defaultValue={String(s.safetyMarginPct)} onBlur={e => dispatch({ type: 'settings', patch: { safetyMarginPct: num(e.target.value, s.safetyMarginPct) } })} /></div>
           <p className="tiny">Usado na previsão do mês e no card "Meta mensal para guardar" da tela inicial.</p>
         </div>
       )}
@@ -154,7 +156,7 @@ export default function SettingsScreen() {
           </div>
           {s.ask99Fee && (
             <div className="field"><label>Valor da taxa de saque (R$)</label>
-              <SettingsMoney key={s.platform99Fee} value={s.platform99Fee} onSave={v=>dispatch({type:'settings',patch:{platform99Fee:v}})}/></div>
+              <SettingsMoney aria-label="Valor da taxa de saque (R$)" key={s.platform99Fee} value={s.platform99Fee} onSave={v=>dispatch({type:'settings',patch:{platform99Fee:v}})}/></div>
           )}
         </div>
       )}
@@ -164,15 +166,15 @@ export default function SettingsScreen() {
           <h3>Custos do veículo</h3>
           <div className="form-grid">
             <div className="field"><label>Preço combustível manual (R$/L)</label>
-              <SettingsMoney key={s.fuelPricePerLiter} value={s.fuelPricePerLiter} onSave={v=>dispatch({type:'settings',patch:{fuelPricePerLiter:v}})}/></div>
+              <SettingsMoney aria-label="Preço combustível manual (R$/L)" key={s.fuelPricePerLiter} value={s.fuelPricePerLiter} onSave={v=>dispatch({type:'settings',patch:{fuelPricePerLiter:v}})}/></div>
             <div className="field"><label>Consumo manual (km/L)</label>
-              <input className="input" inputMode="decimal" defaultValue={s.kmPerLiter || ''} placeholder="0" onBlur={e => dispatch({ type: 'settings', patch: { kmPerLiter: num(e.target.value, 0) } })} /></div>
+              <input aria-label="Consumo manual (km/L)" className="input" inputMode="decimal" defaultValue={s.kmPerLiter || ''} placeholder="0" onBlur={e => dispatch({ type: 'settings', patch: { kmPerLiter: num(e.target.value, 0) } })} /></div>
             <div className="field"><label>Custos fixos mensais (R$)</label>
-              <SettingsMoney key={s.fixedMonthlyCosts} value={s.fixedMonthlyCosts} onSave={v=>dispatch({type:'settings',patch:{fixedMonthlyCosts:v}})}/></div>
+              <SettingsMoney aria-label="Custos fixos mensais (R$)" key={s.fixedMonthlyCosts} value={s.fixedMonthlyCosts} onSave={v=>dispatch({type:'settings',patch:{fixedMonthlyCosts:v}})}/></div>
             <div className="field"><label>Mínimo por km (R$)</label>
-              <SettingsMoney key={s.minPerKm} value={s.minPerKm} onSave={v=>dispatch({type:'settings',patch:{minPerKm:v}})}/></div>
+              <SettingsMoney aria-label="Mínimo por km (R$)" key={s.minPerKm} value={s.minPerKm} onSave={v=>dispatch({type:'settings',patch:{minPerKm:v}})}/></div>
             <div className="field"><label>Confortável por km (R$)</label>
-              <SettingsMoney key={s.comfortPerKm} value={s.comfortPerKm} onSave={v=>dispatch({type:'settings',patch:{comfortPerKm:v}})}/></div>
+              <SettingsMoney aria-label="Confortável por km (R$)" key={s.comfortPerKm} value={s.comfortPerKm} onSave={v=>dispatch({type:'settings',patch:{comfortPerKm:v}})}/></div>
           </div>
           <p className="tiny">Tudo começa zerado. Abastecimentos com valor, litros e hodômetro formam as médias reais; os campos manuais servem apenas como referência quando ainda não há histórico.</p>
         </div>
@@ -403,7 +405,7 @@ function BusinessTargetField({ label, value, onSave }: { label: string; value: n
   )
 }
 
-function SettingsMoney({value,onSave}:{value:number;onSave:(n:number)=>void}) {
+function SettingsMoney({value,onSave,'aria-label':label}:{value:number;onSave:(n:number)=>void;'aria-label'?:string}) {
   const [text,setText]=useState(value?String(value):'')
-  return <MoneyInput value={text} onChange={setText} onBlur={e=>{const n=e.target.value.trim()?parseMoney(e.target.value):0;if(Number.isFinite(n)&&n>=0)onSave(n);else setText(String(value))}}/>
+  return <MoneyInput aria-label={label} value={text} onChange={setText} onBlur={e=>{const n=e.target.value.trim()?parseMoney(e.target.value):0;if(Number.isFinite(n)&&n>=0){if(n!==value)onSave(n)}else setText(String(value))}}/>
 }

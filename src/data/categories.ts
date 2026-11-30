@@ -1,5 +1,5 @@
 import { Category, Settings } from '../models/types'
-import { BUSINESS_CATEGORIES, isBusiness, isDrivingExpense, RIDE_INCOME_CATEGORIES } from '../services/profile'
+import { BUSINESS_CATEGORIES, isBusiness, isDriver, isDrivingExpense, RIDE_INCOME_CATEGORIES } from '../services/profile'
 
 export const DEFAULT_CATEGORIES: Category[] = [
   // Receitas
@@ -54,6 +54,21 @@ export const usableCategories = (cats: Category[]): Category[] =>
 export function isEntryCategoryVisible(category: Category, settings: Settings): boolean {
   if (isBusiness(settings)) return !isDrivingExpense(category.id) && !RIDE_INCOME_CATEGORIES.includes(category.id)
   return !Object.values(BUSINESS_CATEGORIES).some(id => id === category.id)
+}
+
+/** Opções dos formulários e filtros. A consulta do histórico continua independente. */
+export function isProfileChoice(category: Category, settings: Settings): boolean {
+  if (category.archived) return false
+  if (category.custom) return true
+  if (isBusiness(settings)) return Object.values(BUSINESS_CATEGORIES).some(id => id === category.id)
+  return isEntryCategoryVisible(category, settings) &&
+    (isDriver(settings) || (!isDrivingExpense(category.id) && !RIDE_INCOME_CATEGORIES.includes(category.id)))
+}
+
+/** Mantém o valor inicial do seletor entre as opções disponíveis deste perfil. */
+export function initialCategory(cats: Category[], settings:Settings, type:Category['type'], preferred:string):string {
+  const choices=cats.filter(c=>c.type===type && isProfileChoice(c,settings))
+  return choices.find(c=>c.id===preferred)?.id ?? choices[0]?.id ?? ''
 }
 
 /**
