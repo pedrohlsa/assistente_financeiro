@@ -16017,6 +16017,37 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QD — consulta de aluguel em aberto compara previsão e recebimento do imóvel certo.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring = [
+      { id: 'qd-casa-3', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930, frequency: 'monthly',
+        dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true,
+        occurrences: [{ date: '2026-11-20', status: 'confirmed', amount: 913.33, txId: 'qd-casa3-parcial' }] },
+      { id: 'qd-casa-4', name: 'Aluguel da Casa 4', amount: 800, frequency: 'monthly',
+        dueDay: 21, startDate: '2026-01-21', category: 'aluguel', kind: 'income', active: true,
+        occurrences: [{ date: '2026-11-21', status: 'confirmed', amount: 800, txId: 'qd-casa4-total' }] },
+    ]
+    state.transactions = [
+      { id: 'qd-casa3-parcial', type: 'income', amount: 913.33, category: 'aluguel', origin: 'Bruno',
+        date: '2026-11-24', recurringId: 'qd-casa-3', occurrenceDate: '2026-11-20' },
+      { id: 'qd-casa4-total', type: 'income', amount: 800, category: 'aluguel', origin: 'Casa 4',
+        date: '2026-11-21', recurringId: 'qd-casa-4', occurrenceDate: '2026-11-21' },
+    ]
+    const send = (message: string) => orchestrate({ state, today, message, remoteEnabled: false })
+    const partial = await send('quanto ainda falta a Casa 3 pagar do aluguel?')
+    const covered = await send('quanto falta a Casa 4 pagar de aluguel?')
+    const absent = await send('quanto falta a Casa 12 pagar de aluguel?')
+    out.push(result('QD-aluguel-quanto-falta-valor-vinculado', partial.response, 'previsão 930, recebido 913,33 e diferença de 16,67',
+      partial.response.mode === 'answer' && !partial.response.actions.length && /Casa 3/.test(partial.response.reply)
+      && [930, 913.33, 16.67].every(amount => partial.response.reply.includes(fmtBRL(amount)))
+      && /diferença|previst/i.test(partial.response.reply) && !partial.response.reply.includes(fmtBRL(800))))
+    out.push(result('QD-aluguel-quanto-falta-coberto-ou-sem-previsao', { covered: covered.response, absent: absent.response }, 'Casa 4 coberta; Casa 12 sem previsão',
+      !covered.response.actions.length && /Casa 4/.test(covered.response.reply) && /cobre|quitad/.test(covered.response.reply)
+      && !absent.response.actions.length && /Casa 12/.test(absent.response.reply) && /sem previsão|não tenho previsão/i.test(absent.response.reply)))
+  }
+
   return out
 }
 

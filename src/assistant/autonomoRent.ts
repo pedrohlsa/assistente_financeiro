@@ -185,6 +185,42 @@ export function answerRentAmountQuestion(state: AppState, rent: RentAmountQuesti
     : `Não encontrei recebimento de ${fmtBRL(rent.amount)} de ${label} ${when}.`
 }
 
+const RENT_BALANCE_QUERY = new RegExp(String.raw`^quanto\s+(?:ainda\s+)?falta\s+(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:me\s+)?pagar\s+(?:(?:d[eo]|o)\s+)?aluguel(?:\s+(?:n?este|n?esse)\s+mes)?$`, 'u')
+
+/** A diferença é em relação ao planejado; um valor menor pode refletir ajuste. */
+export function answerRemainingRent(state: AppState, text: string, today: string): string | undefined {
+  const match = normalizeName(text).replace(/[?!.]+$/, '').match(RENT_BALANCE_QUERY)
+  if (!match) return undefined
+  const property = match[1]
+  const label = sentenceCase(property)
+  const monthStart = today.slice(0, 7) + '-01'
+  const current = fromISO(today)
+  const monthEnd = toISO(new Date(current.getFullYear(), current.getMonth() + 1, 0))
+  const { planned } = rentalPlans(state, property)
+  const active = planned.filter(item => item.active !== false)
+  if (!active.length) return `Não tenho previsão cadastrada para ${label}.`
+  const expected = active.flatMap(item => occurrencesBetween(item, monthStart, monthEnd).flatMap(date => {
+    const occurrence = item.occurrences?.find(entry => entry.date === date)
+    return occurrence?.status === 'skipped' ? [] : [{ item, date, occurrence }]
+  }))
+  if (!expected.length) return `${label} está sem vencimento previsto neste mês.`
+
+  let forecast = 0
+  let received = 0
+  for (const { item, date, occurrence } of expected) {
+    forecast += Math.round(item.amount * 100)
+    const payments = state.transactions.filter(tx => tx.type === 'income' && tx.category === 'aluguel'
+      && (tx.id === occurrence?.txId || (tx.recurringId === item.id && tx.occurrenceDate === date)))
+    received += payments.reduce((sum, tx) => tx.date <= today ? sum + Math.round(tx.amount * 100) : sum, 0)
+    if (!payments.length && occurrence?.status === 'confirmed' && occurrence.amount !== undefined && date <= today) {
+      received += Math.round(occurrence.amount * 100)
+    }
+  }
+  const summary = `${label} neste mês. Previsto: ${fmtBRL(forecast / 100)}. Recebimentos vinculados: ${fmtBRL(received / 100)}.`
+  if (received >= forecast) return summary + ' O valor recebido cobre a previsão.'
+  return summary + ` Diferença para a previsão: ${fmtBRL((forecast - received) / 100)}. Esse é o valor pela previsão cadastrada.`
+}
+
 /** Consulta só a origem identificada, usando a data do próprio turno. */
 export function answerAutonomoRent(state: AppState, text: string, today: string): string | undefined {
   const said = normalizeName(text).replace(/[?!.]+$/, '')
