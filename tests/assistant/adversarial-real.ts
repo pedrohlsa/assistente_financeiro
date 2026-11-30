@@ -16155,6 +16155,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QJ — peso da embalagem, contagem e valor pago são campos diferentes.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    for (const [i, [message, total]] of ([
+      ['comprei dois pacotes de 500g de arroz por 20 no mercado', 20],
+      ['comprei 2 pacotes com 500g de arroz por 28 no mercado', 28],
+      ['comprei 3 pacotes de 500 g de arroz por 8,90 cada no Mercado Central', 26.70],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QJ-mercado-pacote-com-peso-e-preco-' + i, { message, response }, total,
+        response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
+        && a?.kind === 'expense' && a.amount === total && a.category === 'alimentacao' && /arroz/i.test(a.description || '')))
+    }
+    const missing = await orchestrate({ state, today, message: 'comprei 2 pacotes de 500 g de arroz no mercado ontem', remoteEnabled: false })
+    const confirmed = await orchestrate({ state, today, message: '30 reais', draft: missing.draft, remoteEnabled: false })
+    const a = confirmed.response.actions[0]?.action
+    out.push(result('QJ-mercado-pacote-peso-sem-preco', { missing: missing.response, confirmed: confirmed.response },
+      'pergunta o preço real e guarda arroz e ontem no rascunho',
+      missing.response.mode === 'clarify' && missing.response.clarification.field === 'amount' && !missing.response.actions.length
+      && a?.kind === 'expense' && a.amount === 30 && a.date === '2026-11-24' && /arroz/i.test(a.description || '')))
+  }
+
   return out
 }
 

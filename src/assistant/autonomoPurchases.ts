@@ -140,11 +140,30 @@ function normalizeWeightedBasket(text: string): string | undefined {
   return normalizeWeightedItem(text)
 }
 
+const PACKAGED_GROCERY = new RegExp(String.raw`^${WEIGHT_PURCHASE_LEAD}(\d{1,4}|[\p{L}\p{M} ]{1,30}?)\s+(?:pacotes?|caixas?|sacos?|bandejas?|latas?)\s+(?:de|com)\s+\d+(?:[.,]\d+)*\s*(?:kg|quilos?|gramas?|g)\s+d[eo]\s+([\p{L}][\p{L}\p{M}'’ -]*?)(?=\s+(?:a|por|no|na|${SPOKEN_DAY})\s|\s+${SPOKEN_DAY}$|[.!]|$)(.*)$`, 'iu')
+const PACKAGE_PRICE = new RegExp(String.raw`^\s+(?:a|por)\s+(${AMOUNT})(?:\s+(cada(?:\s+um[a]?)?|por\s+(?:pacote|caixa|saco|lata)))?(?=\s|[.!]|$)(.*)$`, 'iu')
+
+function normalizePackagedGrocery(text: string): string | undefined {
+  const item = text.match(PACKAGED_GROCERY)
+  if (!item) return undefined
+  const [, lead, countText, product, tail] = item
+  const count = /^\d+$/.test(countText) ? Number(countText) : wordsToNumber(normalizeName(countText).split(' '))
+  if (!count || !Number.isInteger(count) || count > 9999) return undefined
+  const price = tail.match(PACKAGE_PRICE)
+  if (!price) return `${lead}${product}${tail}`
+  const amount = parseMoney(price[1])
+  if (!(amount > 0)) return undefined
+  const total = (price[2] ? Math.round(amount * 100) * count / 100 : amount)
+  return `${lead.replace(/comprei\s+$/i, 'gastei ')}${String(total).replace('.', ',')} de ${product}${price[3]}`
+}
+
 export function normalizeGrocerySpend(text: string): string {
   if (text.includes('?')) return text
   const said = normalizeNumberWords(text).text
   const pair = normalizeDatedMarketPair(said)
   if (pair) return pair
+  const packageSpend = normalizePackagedGrocery(said)
+  if (packageSpend) return packageSpend
   const containers = said.match(UNPRICED_CONTAINERS)
   if (containers) return `${containers[1]}comprei ${containers[2]}`
   const weight = normalizeWeightedBasket(text)
