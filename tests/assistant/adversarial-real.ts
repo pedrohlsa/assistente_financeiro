@@ -16089,6 +16089,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QG — número no nome conhecido do mercado não é um segundo valor.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'autonomo' })
+    state.transactions = [
+      { id: 'qg-mercado-2', type: 'expense', category: 'alimentacao', amount: 25, date: '2026-11-17', description: 'Mercado Central 2' },
+      { id: 'qg-mercado-20', type: 'expense', category: 'alimentacao', amount: 85, date: '2026-11-17', description: 'Mercado Central 20' },
+    ]
+    for (const [i, [message, amount, store, date]] of ([
+      ['gastei 48 no Mercado Central 2 ontem', 48, 'Mercado Central 2', '2026-11-24'],
+      ['ontem paguei 62,50 no mercado central 20', 62.50, 'Mercado Central 20', '2026-11-24'],
+      ['gastei no Mercado Central 2 55 hoje', 55, 'Mercado Central 2', today],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const a = response.actions[0]?.action
+      out.push(result('QG-mercado-numero-do-estabelecimento-' + i, { message, response }, { amount, store, date },
+        response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
+        && a?.kind === 'expense' && a.amount === amount && a.date === date && a.description === store && a.category === 'alimentacao'))
+    }
+    const { response } = await orchestrate({ state, today, message: 'gastei 48 no Mercado Central 7 ontem', remoteEnabled: false })
+    out.push(result('QG-mercado-numero-desconhecido-continua-ambiguo', response, 'pede confirmação do 7 quando o estabelecimento não é conhecido',
+      response.mode === 'clarify' && response.reply.includes(fmtBRL(7))))
+  }
+
   return out
 }
 

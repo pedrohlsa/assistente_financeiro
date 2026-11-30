@@ -39,7 +39,7 @@ import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/cloc
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
-import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
+import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
 import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
@@ -3765,6 +3765,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       return { draft: null, keepPending: true, focus: input.focus,
         response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: note } }
     }
+    const market = readNumberedMarketExpense(input.state, input.message, today)
+    if (market) return proposeDatedActions(input, [market], caps, today)
     const rentPair = readDatedRentPair(input.state, input.message, today)
     if (rentPair) return proposeDatedActions(input, rentPair, caps, today)
     const rent = readAutonomoRentStatement(input.state, input.message, today)

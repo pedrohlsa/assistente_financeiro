@@ -1,7 +1,7 @@
-import type { AppState } from '../models/types'
+import type { AppState, ParsedAction } from '../models/types'
 import { cardInvoice, currentInvoice } from '../services/cards'
 import { segment } from './clauses'
-import { brDate } from './dates'
+import { brDate, findDate } from './dates'
 import { readCardPurchaseDue } from './cardPurchaseDue'
 import { fmtBRL, monthKey, parseMoney } from '../utils/format'
 import { normalizeNumberWords, wordsToNumber } from './numbers'
@@ -219,6 +219,35 @@ export function separateMarketCashFromCredit(text: string, names: string[]): str
     || CASH_PAYMENT.test(creditHead) || !INSTALLMENT.test(creditHead)
     || !(CREDIT.test(creditHead) || spokenPurchaseCardName(creditHead, names))) return text
   return `${cash} e passei ${credit}`
+}
+
+const NUMBERED_MARKET = String.raw`${MARKET_WORD}(?![\p{L}])[\p{L}\p{M}\d'’ -]*?`
+const NUMBERED_SPEND_START = String.raw`^(?:(${SPOKEN_DAY})\s+)?(?:gastei|paguei)\s+`
+const NUMBERED_MARKET_AT = String.raw`n[ao]\s+(${NUMBERED_MARKET})`
+const NUMBERED_AMOUNT_FIRST = new RegExp(String.raw`${NUMBERED_SPEND_START}(${AMOUNT})\s+${NUMBERED_MARKET_AT}(?:\s+(${SPOKEN_DAY}))?[.!]*$`, 'iu')
+const NUMBERED_MARKET_FIRST = new RegExp(String.raw`${NUMBERED_SPEND_START}${NUMBERED_MARKET_AT}\s+(${AMOUNT})(?:\s+(${SPOKEN_DAY}))?[.!]*$`, 'iu')
+
+/** Só resolve o número como nome se o estabelecimento já estiver no histórico. */
+export function readNumberedMarketExpense(state: AppState, text: string, today: string): ParsedAction | undefined {
+  const amountFirst = text.match(NUMBERED_AMOUNT_FIRST)
+  const marketFirst = amountFirst ? null : text.match(NUMBERED_MARKET_FIRST)
+  const found = amountFirst || marketFirst
+  if (!found) return undefined
+  const label = normalizeName(amountFirst ? found[3] : found[2])
+  if (!/\d/.test(label)) return undefined
+  const recorded = state.transactions.find(tx => tx.type === 'expense' && tx.category === 'alimentacao'
+    && normalizeName(tx.description) === label)
+  if (!recorded) return undefined
+  const amount = parseMoney(amountFirst ? found[2] : found[3])
+  if (!(amount > 0)) return undefined
+  const before = found[1] ? findDate(found[1], today) : undefined
+  const after = found[4] ? findDate(found[4], today) : undefined
+  const beforeDate = before?.kind === 'date' ? before.date : undefined
+  const afterDate = after?.kind === 'date' ? after.date : undefined
+  if ((found[1] && !beforeDate) || (found[4] && !afterDate)) return undefined
+  if (beforeDate && afterDate && beforeDate !== afterDate) return undefined
+  return { kind: 'expense', amount, description: recorded.description, category: 'alimentacao',
+    date: beforeDate || afterDate || today }
 }
 
 const SHORT_CREDIT_COUNT = String.raw`(?:em\s+)?(\d{1,3})\s*(?:x|vezes|parcelas?)`
