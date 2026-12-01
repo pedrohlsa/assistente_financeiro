@@ -16336,6 +16336,32 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
 
   }
 
+  // GAJ — "no da volta" retoma o pedágio declarado na ida.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, outAmount, backAmount, date, backDate]] of ([
+      ['gastei dezesseis e oitenta no pedágio da ida e doze e vinte no da volta', 16.8, 12.2, undefined],
+      ['paguei 11,25 no pedágio da ida e 8,10 no da volta', 11.25, 8.1, undefined],
+      ['gastei 15 no pedágio de ida e 8 no da volta ontem', 15, 8, '2026-11-24'],
+      ['hoje gastei 16,80 no pedágio da ida e 12,20 no da volta', 16.8, 12.2, today],
+      ['paguei 13,40 no pedágio da ida e 9,55 na volta', 13.4, 9.55, undefined],
+      ['paguei 25 no pedágio da ida e 16 no de volta', 25, 16, undefined],
+      ['ontem paguei 25 no pedágio da ida e hoje 16 no da volta', 25, 16, '2026-11-24', today],
+      ['paguei 11 no pedágio da ida e só 8 no da volta', 11, 8, undefined],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      out.push(result('GAJ-pedagio-volta-' + i, { message, response: r.response },
+        'Preserva os dois gastos de pedágio, com ida e volta nas descrições',
+        r.response.mode === 'propose_actions' && actions.length === 2
+        && actions.some(a => a.kind === 'expense' && a.amount === outAmount && a.category === 'pedagio'
+          && a.description === 'Pedágio da ida' && a.date === date)
+        && actions.some(a => a.kind === 'expense' && a.amount === backAmount && a.category === 'pedagio'
+          && a.description === 'Pedágio da volta' && a.date === (backDate ?? date))))
+    }
+  }
+
   return out
 }
 

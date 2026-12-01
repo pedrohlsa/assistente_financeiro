@@ -14,8 +14,7 @@
 | “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
-| “Gastei dezesseis e oitenta no pedágio da ida e doze e vinte no da volta” | A ida foi classificada como Pedágio e a volta caiu em Outros. | A frase precisa recuperar o pedágio para o segundo valor e manter ida e volta distintas. |
-
+| “Fechei essa semana com 1.830,75 e 57 corridas” | Propôs 57 viagens sem detalhar o período. | O tratamento de “fechei a semana” precisa abranger “essa semana”, “esse mês” e variações próximas. |
 
 ## Negócio próprio
 

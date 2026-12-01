@@ -32,7 +32,7 @@ import { buildRemoteConversation } from './conversation/remoteContext'
 import type { RemoteConversationContext, RemoteTurnRelation } from './conversation/remoteContext'
 import { buildTurnPlan, hasBlock } from './semantic/turn'
 import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readDriverPeriodReport, readPricedRideGroups, readPricedRideQuestion, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
-import { readRoadReport } from './semantic/roadReport'
+import { readRoadReport, readRoundTripTolls } from './semantic/roadReport'
 import { formatValue } from './query/answer'
 import type { FactUnit } from './query/types'
 import { parseTypedPairs } from './semantic/pairs'
@@ -2073,6 +2073,8 @@ function keepActionsAwaitingClarification(input: OrchestratorInput, result: Orch
 }
 
 function prepareRoadReport(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
+  const tolls = readRoundTripTolls(input.message, today)
+  if (tolls) return proposeDatedActions(input, tolls, caps, today)
   const report = readRoadReport(input.message, today)
   if (!report) return undefined
   const { income, cost, alternative, payer, futureLabel } = report

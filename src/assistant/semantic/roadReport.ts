@@ -79,6 +79,26 @@ function charge(text: string, passenger: boolean) {
   return { amount, second, category, description, payer, explicit: !!paid }
 }
 
+const OUTBOUND_TOLL = new RegExp(String.raw`^${PAID}\s+${MONEY}\s+(?:no|de|em|com)\s+pedagio\s+d[ae]\s+ida$`)
+const RETURN_TOLL = new RegExp(String.raw`^(?:${PAID}\s+)?(?:so\s+)?${MONEY}\s+(?:no\s+d[ae]|na)\s+volta$`)
+
+export function readRoundTripTolls(message: string, today: string): Cost[] | undefined {
+  if (!/\bped[aá]gio\b/i.test(message) || !/\bvolta\b/i.test(message) || message.includes('?')) return undefined
+  const text = normalizeName(normalizeNumberWords(message).text).replace(/[.!]+$/, '').trim()
+  const parts = text.split(/[,;]\s+(?:e\s+)?|\s+e\s+/)
+  if (parts.length !== 2) return undefined
+  const [outbound, returning] = parts.map(part => dateAndBody(part, today))
+  if (!outbound || !returning || outbound.date?.kind === 'future' || returning.date?.kind === 'future') return undefined
+
+  const fareOut = parseMoney(outbound.text.match(OUTBOUND_TOLL)?.groups?.amount)
+  const fareBack = parseMoney(returning.text.match(RETURN_TOLL)?.groups?.amount)
+  if (!(fareOut > 0 && fareBack > 0)) return undefined
+  return [
+    { kind: 'expense', category: 'pedagio', description: 'Pedágio da ida', amount: fareOut, date: outbound.date?.date ?? returning.date?.date },
+    { kind: 'expense', category: 'pedagio', description: 'Pedágio da volta', amount: fareBack, date: returning.date?.date ?? outbound.date?.date },
+  ]
+}
+
 export function readRoadReport(message: string, today: string): RoadReport | undefined {
   if (!ROAD_KEYWORD.test(message) || message.includes('?')) return undefined
   const text = normalizeName(normalizeNumberWords(message).text).replace(/[.!]+$/, '').trim()

@@ -8220,3 +8220,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Deu 240 hj, 7h20 e 185 km” conserva R$ 240, 7h20 e 185 km na data dita. Antes, a quilometragem podia sumir e 7 e 20 apareciam como dinheiro sem explicação.
 - A regra conserva a receita e a distância quando a duração precisa ser corrigida. Um número igual para reais e km continua representando dois dados distintos.
 - Uma sondagem avulsa passou em 120 ditados com horários de 7h00 a 7h59, ganho com centavos, distância decimal e duas formas de indicar o dia.
+
+### Pedágio da ida e da volta (`GAJ`)
+
+- “Gastei dezesseis e oitenta no pedágio da ida e doze e vinte no da volta” propõe duas despesas de pedágio, uma para cada trecho. Antes, a volta podia cair em Outros ou ficar descrita como pedágio da ida.
+- Quando o motorista diz um dia para a ida e outro para a volta, a proposta conserva as duas datas e os respectivos valores.
+- Uma sondagem avulsa passou em 48 combinações de valor e data, com verificação das duas despesas após confirmar.
