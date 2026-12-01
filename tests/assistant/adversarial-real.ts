@@ -16835,6 +16835,28 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && [incomplete, legs, route].every(turn => !turn.response.actions.length)))
   }
 
+  // GBA — a ênfase em uma única plataforma não separa o nome da receita.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, app, date, km]] of ([
+      ['só na 99 fiz 65,50', 65.5, '99', undefined, undefined],
+      ['ontem só na 99 fiz 145,75', 145.75, '99', '2026-11-24', undefined],
+      ['apenas na 99 ganhei 180,60 hoje', 180.6, '99', today, undefined],
+      ['rodei hoje 150 km e só na 99 fiz 160,75', 160.75, '99', today, 150],
+      ['só na Uber fiz 65,50', 65.5, 'Uber', undefined, undefined],
+      ['eu só no inDrive recebi 75,55', 75.55, 'inDrive', undefined, undefined],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      out.push(result('GBA-ganho-em-uma-plataforma-' + i, { message, response: r.response },
+        'Conserva a origem, o dia e a quilometragem dita à parte',
+        r.response.mode === 'propose_actions' && !r.response.unresolved.length && actions.length === (km === undefined ? 1 : 2)
+        && actions.some(a => a.kind === 'income' && a.amount === amount && a.description === app && a.date === date)
+        && (km === undefined || actions.some(a => a.kind === 'work' && a.km === km && a.date === date))))
+    }
+  }
+
   return out
 }
 

@@ -10,7 +10,7 @@ import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
-import { alternateBalances, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
+import { alternateBalances, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, readIncomePlatformPrefix, looksRecurring, parseBusinessEntry, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
 import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel, readPaidBillReference } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
@@ -741,7 +741,7 @@ export function segment(text: string, today = todayISO(), driver?: boolean): { t
   for (const m of text.matchAll(/\s+(?=(?:ganhei|recebi|gastei|paguei|fiz|furando|furou|furei|tocou)\b)/gi)) {
     const prefix = text.slice(0, m.index || 0)
     const fragment = prefix.slice(Math.max(...[...cuts].filter(cut => cut <= prefix.length)))
-    if (driver && INCOME_PLATFORM_PREFIX.test(fragment + text.slice(m.index))) continue
+    if (driver && readIncomePlatformPrefix(fragment + text.slice(m.index), driver)) continue
     const date = /^(?:\s*(?:em|no|na)\s+)?\s*(?:dia\s+\d|\d{1,4}[/-])/i.test(fragment) ? findDate(fragment, today) : null
     const onlyDate = date && /^\s*(?:(?:em|no|na)\s*)?$/i.test(fragment.slice(0, date.start))
       && /^[\s,]*$/.test(fragment.slice(date.end))
@@ -858,7 +858,7 @@ export function segment(text: string, today = todayISO(), driver?: boolean): { t
     const right = text.slice(after).split(/[!?;]|,(?!\d)|\s+e\s+/i)[0]
     if (PIX_REQUEST.test(left) && PIX_CONTEXT_HEAD.test(right)) push(after)
     if (!looksPast(left) || looksLikeQuestion(left) || looksNegated(left)) continue
-    const platformPrefix = right.match(INCOME_PLATFORM_PREFIX)
+    const platformPrefix = readIncomePlatformPrefix(right, driver)
     if (driver && platformPrefix) cuts.delete(after + platformPrefix[0].length)
     if (cashPair(normalizeNumberWords(right).text) || platformPrefix
       || /^(?:o\s+)?(?:sal[áa]rio|freela|freelance|comiss[ãa]o)\s+(?:entrou|caiu|pingou)\s+(?:r\$\s*)?\d/i.test(right)
@@ -2234,7 +2234,7 @@ export function analyzeMessage(
       // Receita com origem própria ("da Casa 2") não é corrida só porque a
       // frase cita Uber em outra parte. Vale para todo perfil; só o motorista
       // tem viagem implícita a descontar.
-      const namesReceiptOutsidePlatform = a.kind === 'income' && next.origin && INCOME_PLATFORM_PREFIX.test(comando) && !a.description
+      const namesReceiptOutsidePlatform = a.kind === 'income' && next.origin && readIncomePlatformPrefix(comando, opts?.driver) && !a.description
       if (a.kind === 'income' && a.category === 'corridas' && !hasRidePlatform
         && (!RIDE_REFERENCE.test(incomeText) || namesReceiptOutsidePlatform)
         && (next.origin || (opts?.driver && NON_RIDE_RECEIPT.test(incomeText)))) {

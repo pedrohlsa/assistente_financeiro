@@ -8320,3 +8320,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Depois de “corrida de 35 por 12 km, compensa?”, “só 3 pra pegar e 9 até lá” pede a unidade. Antes, a resposta caía na ajuda e perdia a oferta.
 - A resposta curta em quilômetros ou minutos retoma a análise. O assistente também aceita a unidade dita nos dois trechos e preserva o valor original da oferta.
 - Em 72 conversas avulsas, os dois trechos conservaram suas medidas após a resposta da unidade, e a oferta ficou sem lançamento.
+
+### Plataforma em frases com “só”, “apenas” ou “somente” (`GBA`)
+
+- “Só na 99 fiz 65,50” prepara R$ 65,50 de receita da 99. Antes, podia separar a plataforma do ganho ou deixar a origem em branco.
+- As mesmas formas mantêm dias explícitos e preservam outros dados da mensagem, como a quilometragem.
+- Em 108 confirmações simuladas, a receita manteve o aplicativo e o dia, inclusive em ditados com “hj” e quilometragem.

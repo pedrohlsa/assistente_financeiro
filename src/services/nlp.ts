@@ -339,8 +339,8 @@ function aparelhoComprado(texto: string, actions: ParsedAction[]): ParsedAction[
     ? { ...a, category: 'compras' } : a)
 }
 
-function splitClauses(input: string): string[] {
-  const platformLead = input.match(INCOME_PLATFORM_PREFIX)?.[0] || ''
+function splitClauses(input: string, driver?: boolean): string[] {
+  const platformLead = readIncomePlatformPrefix(input, driver)?.[0] || ''
   const marked = input.slice(platformLead.length)
     .toLowerCase()
     .replace(new RegExp(String.raw`[\s,;]+(?:${CONNECTOR})?(?:e\s+)?(?=(?:${COMMAND_VERBS.join('|')})\b)`, 'g'), '\n')
@@ -638,7 +638,7 @@ export function parseNatural(input: string, driver?: boolean): ParsedAction[] {
   // Cláusula que é só a palavra de pergunta volta para a seguinte: cortada no
   // verbo, "quanto | paguei de fatura" deixava a segunda metade sem o que a faz
   // pergunta, e ela virava pagamento de fatura (regra 33).
-  const clauses = splitClauses(input).reduce<string[]>((acc, c) => {
+  const clauses = splitClauses(input, driver).reduce<string[]>((acc, c) => {
     const anterior = acc[acc.length - 1]
     if (anterior !== undefined && SO_PALAVRA_DE_PERGUNTA.test(anterior)) acc[acc.length - 1] = `${anterior} ${c}`
     else acc.push(c)
@@ -943,12 +943,16 @@ export const RIDE_CONDITIONAL = /^(?:eu\s+)?(?:tiraria|ganharia|receberia|render
 export const NEXT_RIDE_DISTANCE = /^\s*(?:a\s+)?outra(?=\s+(?:de|por)\s+[^.;!?]*\d\s*(?:kms?|quil[oô]metros?)\b)/i
 
 const APP_DE_CORRIDA = String.raw`(?:uber|99|in\s*drive[r]?)`
-export const INCOME_PLATFORM_PREFIX = new RegExp(
-  // "A UBER caiu 820", "o REPASSE DA 99 caiu 650": a plataforma como sujeito
-  // ou dona do repasse. Só "na/da Uber" era reconhecido, e o repasse semanal
-  // entrava sem app — fora da divisão por plataforma.
-  String.raw`^\s*(?:(?:hoje|ontem|anteontem|eu|j[áa])\s+){0,3}(?:n[ao]\s+|pel[ao]\s+|d[ao]\s+|[ao]\s+|(?:o\s+)?(?:repasse|pagamento|saldo|dep[óo]sito|pix|semanal)(?:\s+semanal|\s+da\s+semana(?:\s+passada)?)?\s+d[ao]\s+|(?=(?:uber|in\s*driver?)\s))(${APP_DE_CORRIDA})\s+(?:(?:hoje|ontem|anteontem|eu|j[áa])\s+){0,3}(?=(?:me\s+)?(?:fiz|ganhei|recebi|faturei|entrou|caiu|pingou|depositou|pagou|enviou|mandou|transferiu|repassou)\b)`, 'i',
-)
+// "A UBER caiu 820", "o REPASSE DA 99 caiu 650": a plataforma como sujeito
+// ou dona do repasse. Só "na/da Uber" era reconhecido, e o repasse semanal
+// entrava sem app — fora da divisão por plataforma.
+const APP_INCOME_SOURCE = String.raw`(?:n[ao]\s+|pel[ao]\s+|d[ao]\s+|[ao]\s+|(?:o\s+)?(?:repasse|pagamento|saldo|dep[óo]sito|pix|semanal)(?:\s+semanal|\s+da\s+semana(?:\s+passada)?)?\s+d[ao]\s+|(?=(?:uber|in\s*driver?)\s))(${APP_DE_CORRIDA})\s+(?:(?:hoje|ontem|anteontem|eu|j[áa])\s+){0,3}(?=(?:me\s+)?(?:fiz|ganhei|recebi|faturei|entrou|caiu|pingou|depositou|pagou|enviou|mandou|transferiu|repassou)\b)`
+const INCOME_PLATFORM_PREFIX = new RegExp(String.raw`^\s*(?:(?:hoje|ontem|anteontem|eu|j[áa])\s+){0,3}${APP_INCOME_SOURCE}`, 'i')
+const DRIVER_INCOME_PLATFORM_PREFIX = new RegExp(String.raw`^\s*(?:(?:hoje|hj|ontem|anteontem|eu|j[áa]|s[óo]|apenas|somente)\s+){0,4}${APP_INCOME_SOURCE}`, 'i')
+
+export function readIncomePlatformPrefix(input: string, driver?: boolean) {
+  return input.match(driver ? DRIVER_INCOME_PLATFORM_PREFIX : INCOME_PLATFORM_PREFIX)
+}
 const DISTINCT_INCOME_SOURCE = /^\s*d[aoe]\s+(?!(?:pix|dinheiro|transfer[eê]ncia|corridas?|semana|quinzena|m[eê]s|dia|hoje|ontem|repasse)\b)\p{L}/iu
 const AVISO_DE_CORRIDA = String.raw`(?:oferta|chamada|proposta|solicita[çc][ãa]o)`
 const UMA_OFERTA = String.raw`(?:(?:uma|a|outra|nova|essa|esta)\s+)?`
@@ -1895,7 +1899,7 @@ function parseClause(input: string, driver?: boolean): ParsedAction[] {
       String.raw`(?:\b(?:ganhei|recebi|faturei|lucrei|entrou|caiu|cairam|pingou|fiz|me\s+(?:deu|deram|mandou|mandaram)|(?<=\b(?:uber|99|indrive)\s+(?:me\s+)?)(?:enviou|mandou|transferiu|repassou|depositou))\s*(?:mais\s+)?(?:(?:uns|umas|uns\s+de|cerca\s+de|quase|aproximadamente|tipo)\s+)?|\bmais\s+)(?:r\$)?\s*${NUM}\s*${MOEDA}?(?:\s+(?:(?:d[ao]|de|n[ao]|pel[ao]|via|em|numa?|uma)\s+){0,2}(${APP_DE_CORRIDA}|corrida(?:\s+privada)?)\b)?`,
       'gi',
     )
-    const prefixPlatform = text.match(INCOME_PLATFORM_PREFIX)
+    const prefixPlatform = readIncomePlatformPrefix(text, driver)
     for (const inc of text.matchAll(incRe)) {
       const at = inc.index || 0
       const tail = text.slice(at)

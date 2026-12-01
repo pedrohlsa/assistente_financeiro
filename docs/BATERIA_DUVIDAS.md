@@ -10,7 +10,7 @@
 | “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
-| “só na 99 fiz 65,50” | Propôs a receita sem plataforma e deixou “só na 99” em aberto. | O marcador de ênfase deve preservar a origem do ganho. |
+| “quanto fiz na Uber essa semana e na 99 semana passada?” | Consultou a semana passada para as duas plataformas. | Ler a janela de cada aplicativo na mesma pergunta. |
 
 ## Negócio próprio
 
