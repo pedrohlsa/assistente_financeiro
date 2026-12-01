@@ -8332,3 +8332,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Quanto fiz na Uber essa semana e na 99 semana passada?” soma a receita de cada plataforma no período correspondente. Antes, as duas podiam usar a semana passada.
 - O mesmo vale para meses e para uma consulta que combina um dia com uma semana. A linha informa quando não há receita registrada para o aplicativo no período.
 - Uma sondagem de 96 consultas variou os aplicativos, os períodos e a ausência de receitas. Todos os totais foram conferidos contra o histórico simulado.
+
+### Gorjeta ou bônus ainda prometido (`GBC`)
+
+- “Fiz 40 na Uber e o passageiro falou que vai mandar 5 de gorjeta amanhã” conserva a receita de R$ 40 e explica que a gorjeta está pendente. Antes, amanhã podia ficar ligado à corrida paga.
+- Promessas de gorjeta e avisos de bônus ficam sem proposta de receita até o recebimento ser informado.
+- Nas 48 confirmações simuladas, foi salva apenas a receita já recebida, com a data e o aplicativo informados.

@@ -581,6 +581,8 @@ const STILL_TO_PAY = String.raw`ainda\s+vou\s+(?:ter\s+(?:de|que)\s+)?(?:pagar|g
 const DRIVER_PAYMENT_PLAN = new RegExp('^' + STILL_TO_PAY, 'i')
 const FUTURE_RECEIPT_START = String.raw`(?:ainda\s+)?(?:s[óo]\s+)?(?:vou\s+receber|recebo)\s+(?:r\$\s*)?\d`
 const DRIVER_RECEIPT_PLAN = new RegExp('^' + FUTURE_RECEIPT_START, 'i')
+const DRIVER_EXTRA_PROMISE = /^(?=(?:[^.!?;]|\.(?=\d))*\b(?:gorjeta|b[oô]nus)\b)(?:(?:[ao]\s+)?(?:passageir[oa]|uber|99|in\s*drive[r]?)\s+(?:prometeu\s+|(?:falou|disse|avisou)\s+que\s+(?:(?:vai|ia)\s+(?:me\s+)?(?:mandar|pagar|enviar|depositar|dar)|(?:me\s+)?(?:manda|paga|envia|deposita))\s+)|talvez\s+(?:caia|entre)\s+)/i
+
 
 /** Pedido de apagar um lançamento salvo — o assistente não apaga por conversa. */
 export const PEDE_APAGAR = /^\s*(?:por\s+favor\s+)?(?:apaga|apague|apagar|exclui|exclua|excluir|deleta|delete|deletar|remove|remova|remover)\s+(?:o|a|os|as|esse|essa|aquele|aquela|meu|minha)?\s*(?:gasto|despesa|lancamento|lançamento|receita|entrada|registro)s?\b/i
@@ -659,12 +661,11 @@ export function segment(text: string, today = todayISO(), driver?: boolean): { t
     push((m.index || 0) + m[0].length)
   }
   if (driver) {
-    for (const m of text.matchAll(new RegExp(String.raw`(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?=${STILL_TO_PAY})`, 'gi'))) {
-      push(m.index + m[0].length)
-    }
-    for (const m of text.matchAll(new RegExp(String.raw`(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?=${FUTURE_RECEIPT_START})`, 'gi'))) {
+    for (const m of text.matchAll(/(?:[,;]\s*(?:e\s+)?|\s+e\s+)/gi)) {
       const after = m.index + m[0].length
-      if (findAllDates(text.slice(after).split(/[;?!]/)[0], today).some(date => date.kind === 'future')) push(after)
+      const tail = text.slice(after)
+      if (DRIVER_PAYMENT_PLAN.test(tail) || DRIVER_EXTRA_PROMISE.test(tail)
+        || (DRIVER_RECEIPT_PLAN.test(tail) && findAllDates(tail.split(/[;?!]/)[0], today).some(date => date.kind === 'future'))) push(after)
     }
   }
   // Uma baixa anterior continua válida quando a segunda parte é negada.
@@ -1831,6 +1832,7 @@ export function analyzeMessage(
         || (/\b(?:pix|transferi|mandei|enviei)\b/i.test(part.text) && OWN_ACCOUNTS.test(part.text)))
     const receiptMention = RECIPIENT_OF_PAYMENT.test(part.text) || /\brecebi\b[^.;!?]*\bpix\b/i.test(part.text)
     const standalonePending = /^(?:o\s+)?(?:pix|dinheiro|pagamento)\s+/i.test(part.text) && PAYMENT_NOT_RECEIVED.test(part.text)
+    const promisedExtra = opts?.driver && !isQuestion && !negated && DRIVER_EXTRA_PROMISE.test(part.text)
     const paymentPending = standalonePending || PAYMENT_DENIED.test(part.text) || SOURCE_NOT_PAID.test(part.text) || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
       || (/\b(?:mas|por[ée]m|s[oó]\s+que)\s*$/i.test(part.text) && PAYMENT_NOT_RECEIVED.test(following))))
     const businessPayment = opts?.business && !isQuestion && !negated
@@ -1846,6 +1848,7 @@ export function analyzeMessage(
         ? 'O valor voltou pelo cartão. Confira se aparece como crédito na fatura do banco.'
       : UNIT_SALE_PENDING.test(part.text) ? 'Há pagamento pendente nessa venda. Se recebeu uma parte, diga quanto entrou para eu preparar o lançamento.'
       : installmentCompletion ? 'Para baixar parcelas específicas, abra o plano em Cartões e parcelamentos e marque as parcelas que foram pagas.'
+      : promisedExtra ? (/\bgorjeta\b/i.test(part.text) ? 'A gorjeta' : 'O bônus') + ' ainda está pendente. Quando receber, diga o valor e a data.'
       : paymentPending ? 'O recebimento ainda está pendente. Quando o dinheiro entrar, diga o valor e a data.'
       : opts?.driver && !isQuestion && !negated && DISTANCE_ON_FOOT.test(normalizeNumberWords(part.text).text)
         ? 'A quilometragem do veículo conta os trechos dirigidos.'
@@ -2346,6 +2349,7 @@ export function analyzeMessage(
         ] : [] }
     }
     if (localExplanation) {
+      if (promisedExtra) intencao = false
       actions = []
       temporal = undefined
       ambiguity = undefined

@@ -16881,6 +16881,36 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GBC — promessa de gorjeta ou bônus fica pendente até entrar na conta.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, message] of [
+      'passageiro falou que vai me pagar 25 de gorjeta',
+      'a Uber avisou que vai pagar bônus de 80 sexta',
+    ].entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('GBC-extra-prometido-' + i, { message, response: r.response }, 'Explica que o recebimento está pendente',
+        r.response.mode === 'answer' && !r.response.actions.length && !r.response.unresolved.length
+        && /(?:gorjeta|bônus) ainda está pendente/i.test(r.response.reply)))
+    }
+    for (const [i, message] of [
+      'fiz 40 na Uber e o passageiro falou que vai mandar 5 de gorjeta amanhã',
+      'ganhei 40 na Uber e o passageiro disse que manda 5 de gorjeta depois',
+      'já caiu 40 da Uber e o passageiro prometeu 5 de gorjeta',
+      'fiz 40 na Uber e talvez caia 5 de gorjeta depois',
+      'hoje fiz 40 na Uber e a Uber avisou que vai pagar bônus de 80 sexta',
+    ].entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [item] = r.response.actions
+      out.push(result('GBC-corrida-com-extra-prometido-' + i, { message, response: r.response },
+        'Prepara só os R$ 40 da corrida e explica a promessa de gorjeta',
+        r.response.mode === 'propose_actions' && !r.response.unresolved.length && r.response.actions.length === 1
+        && item.action.kind === 'income' && item.action.amount === 40 && item.action.description === 'Uber'
+        && /(?:gorjeta|bônus) ainda está pendente/i.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 
