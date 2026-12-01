@@ -194,8 +194,11 @@ export function answerBillDueStatement(s: AppState, message: string): string | u
   if (!(valor > 0) || Number(dia) < 1 || Number(dia) > 31) return undefined
   const nome = m[1].trim()
   const cadastrada = s.recurring.find(r => r.kind !== 'income' && r.active !== false && normalizeName(r.name) === normalizeName(nome))
+  // Seguro, IPVA e licenciamento do motorista têm lugar próprio, com aviso e
+  // franquia; conta fixa de casa continua no Planejamento.
+  const documentoDoCarro = isDriver(s.settings) && /\b(?:seguro|ipva|licenciamento)\b/.test(normalizeName(nome))
   return `Entendi: ${nome} de ${fmtBRL(valor)} vence dia ${Number(dia)}. Não registrei nada, porque ainda não foi pago.\n\n`
     + (cadastrada
       ? `Essa conta já está no seu Planejamento (${fmtBRL(cadastrada.amount)} cadastrados). Quando pagar, diga "paguei ${nome}" que eu confirmo o vencimento.`
-      : `Cadastre em Planejamento, com o valor e o dia, para eu avisar antes de vencer. Quando pagar, diga "paguei ${fmtNum(valor, valor % 1 ? 2 : 0)} de ${nome}" que eu lanço.`)
+      : `${documentoDoCarro ? 'Anote em Meu veículo → Documentos e seguros' : 'Cadastre em Planejamento'}, com o valor e o dia, para eu avisar antes de vencer. Quando pagar, diga "paguei ${fmtNum(valor, valor % 1 ? 2 : 0)} de ${nome}" que eu lanço.`)
 }

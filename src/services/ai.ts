@@ -1592,7 +1592,8 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
     const dito = t.match(/(?<![\d.,])(\d+(?:[.,]\d+)*)(?![\d.,])/)
     const exemplo = dito ? `paguei a multa de ${dito[1]}` : 'paguei a multa de 130'
     return { text: 'Multa que chegou ainda não é pagamento: não registrei nada.\n\n'
-      + `Quando pagar, diga "${exemplo}", que eu lanço. Se quiser lembrar do prazo, cadastre o vencimento em Planejamento.` }
+      + `Quando pagar, diga "${exemplo}", que eu lanço. `
+      + (driverMode ? 'Para lembrar do vencimento e do prazo de recurso, anote em Meu veículo → Documentos e seguros.' : 'Se quiser lembrar do prazo, cadastre o vencimento em Planejamento.') }
   }
   if (CORRIDA_CANCELADA.test(input) && !/\btaxa\s+de\s+cancelamento\b/.test(t)) {
     return { text: 'Corrida cancelada não é receita: não registrei nada.\n\n'

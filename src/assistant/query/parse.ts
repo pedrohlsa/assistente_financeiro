@@ -960,7 +960,18 @@ function janelaParaGrupo(group: QueryGroup, hoje: string): QueryPeriod | null {
 const janelaAberta = (hoje: string): QueryPeriod =>
   ({ from: addDays(hoje, -1800), to: addDays(hoje, 1800), label: 'até agora', grain: 'range' })
 
+// Vocabulário mínimo de dinheiro, tempo ou registro. Sem nenhum termo daqui e
+// sem nada reconhecido pelo planejador, "qual o nome do meu cachorro?" virava
+// "Total gasto este mês (dado real)" — um número certo respondendo outra coisa.
+const VOCABULARIO_DE_DINHEIRO = /\b(?:gast\w*|despes\w*|receb\w*|receit\w*|entr(?:ou|ada|adas|aram)|sai\w*|lucr\w*|sobr\w*|ganh\w*|fatur\w*|pag\w*|compr\w*|vend\w*|cust\w*|valor\w*|dinheiro|reais|real|grana|saldo|contas?|cart(?:ao|oes)|parcel\w*|meta\w*|guard\w*|reserva|economi\w*|deb\w*|divid\w*|mes|meses|semana\w*|ano|anos|hoje|ontem|dia|dias|categori\w*|corrida\w*|viage\w*|km|combust\w*|gasolina|etanol|abastec\w*|aluguel\w*|salario|cliente\w*|atendiment\w*|total|media|maior|menor|mais|menos|quanto|quanta|quantos|quantas)\b|r\$|\d/
+
 export function planQuery(state: AppState, input: string, ctx: PlanContext = {}): PlannedQuery | null {
+  const planned = planQueryInner(state, input, ctx)
+  if (planned && !planned.recognized.length && !VOCABULARIO_DE_DINHEIRO.test(normalizeQuery(input))) return null
+  return planned
+}
+
+function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): PlannedQuery | null {
   const hoje = ctx.today || todayISO()
   if (!looksLikeDataQuestion(input)) return null
 

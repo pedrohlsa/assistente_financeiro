@@ -16786,6 +16786,64 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       o2.ok === false && /Faltam R\$\s?800,00/.test(balanceOutlookText(o2).replace(/ /g, ' ')) && notifications(com).some(n => n.id === 'balance-short')))
   }
 
+  // DCQ — perguntas sobre Documentos e seguros. "Qual o telefone do guincho?"
+  // e "qual a franquia?" viravam "Total gasto este mês (dado real)". Registro
+  // e multa que chegou seguem com o parser; fora do motorista, nada (regra 3).
+  {
+    const today = todayISO()
+    const st = motoristaRico(today)
+    st.vehicleDocs = [
+      { id: 'seg', kind: 'seguro', title: 'Seguro do Argo', dueDate: addDays(today, 20), amount: 2400, franchise: 3500, assistancePhone: '0800 727 0800', createdAt: today },
+      { id: 'cnh', kind: 'cnh', title: 'CNH', dueDate: addDays(today, -3), ear: true, createdAt: today },
+      { id: 'mul', kind: 'multa', title: 'Multa avanço de sinal', dueDate: addDays(today, 25), amount: 293.47, appealUntil: addDays(today, 2), createdAt: today },
+    ]
+    const ask = async (state: AppState, m: string) => (await orchestrate({ state, message: m, today, remoteEnabled: false })).response
+    const casos: [string, RegExp][] = [
+      ['quando vence meu seguro?', /^Seguro do Argo: vence em 20 dias/],
+      ['qual o telefone do guincho?', /0800 727 0800/],
+      ['minha cnh tá vencida?', /^Sim\. CNH: vencida há 3 dias/],
+      ['tenho multa pra pagar?', /^Sim, 1 multa em aberto, R\$\s293,47.*recurso até/s],
+      ['qual a franquia do meu seguro?', /franquia do Seguro do Argo é R\$\s3\.500,00/],
+      ['meus documentos estão em dia?', /^3 documentos pedem atenção/],
+    ]
+    for (const [m, re] of casos) {
+      const r = await ask(st, m)
+      const reply = r.reply.replace(/ /g, ' ')
+      out.push(result(`DCQ-${normalizeName(m).replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')}`, reply, String(re),
+        re.test(reply) && !/dado real/.test(reply) && r.actions.length === 0))
+    }
+    const pago = await ask(st, 'paguei a multa de 293,47')
+    out.push(result('DCQ-registro-segue-o-parser', pago.actions.map(a => a.action), 'despesa de 293,47 proposta',
+      pago.mode === 'propose_actions' && pago.actions.some(a => a.action.kind === 'expense' && a.action.amount === 293.47)))
+    const chegou = await ask(st, 'chegou uma multa de 195')
+    out.push(result('DCQ-multa-chegou-aponta-documentos', chegou.reply, 'não registra e aponta Documentos e seguros',
+      chegou.actions.length === 0 && /Documentos e seguros/.test(chegou.reply)))
+    const outro = autonomoRico(today); outro.vehicleDocs = st.vehicleDocs
+    const fora = await ask(outro, 'qual o telefone do guincho?')
+    out.push(result('DCQ-fora-do-motorista', fora.reply, 'diz que não tem o dado, sem "dado real" e sem o telefone',
+      !/0800/.test(fora.reply) && !/dado real/.test(fora.reply) && /Não tenho esse dado/.test(fora.reply)))
+    const vazio = await ask(motoristaRico(today), 'quando vence meu seguro?')
+    out.push(result('DCQ-sem-anotacao', vazio.reply, 'aponta onde anotar', /não anotou o Seguro/.test(vazio.reply) && /Documentos e seguros/.test(vazio.reply)))
+  }
+
+  // QRY — pergunta fora do assunto não é consulta: sem nada reconhecido e sem
+  // vocabulário de dinheiro, "qual o nome do meu cachorro?" respondia "Total
+  // gasto este mês: R$ 840,00 (dado real)" (regras 50 e 62). As consultas de
+  // verdade seguem iguais.
+  {
+    const today = todayISO()
+    const st = autonomoRico(today)
+    for (const m of ['qual o nome do meu cachorro?', 'qual a senha do wifi?', 'qual o melhor restaurante?', 'qual o horário do banco?']) {
+      const r = (await orchestrate({ state: st, message: m, today, remoteEnabled: false })).response
+      out.push(result(`QRY-fora-do-assunto-${normalizeName(m).replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')}`, r.reply,
+        'sem total inventado nem "dado real"', !/dado real/.test(r.reply) && !/Total gasto/.test(r.reply) && r.actions.length === 0))
+    }
+    for (const [m, re] of [['qual meu maior gasto?', /maior gasto/i], ['qual foi o total gasto esse mês?', /R\$/], ['quanto gastei com obra?', /R\$/]] as const) {
+      const r = (await orchestrate({ state: st, message: m, today, remoteEnabled: false })).response
+      out.push(result(`QRY-consulta-segue-${normalizeName(m).replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')}`, r.reply, String(re), re.test(r.reply)))
+    }
+  }
+
   return out
 }
 
