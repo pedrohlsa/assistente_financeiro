@@ -159,6 +159,16 @@ export function nextCashEventTime(s: AppState, date: string, time: string, force
  * a partir do INÍCIO DE HOJE — movimentações de dias anteriores já estavam
  * embutidas no valor que o usuário digitou, e as de hoje passam a somar.
  */
+/**
+ * O usuário já informou o saldo da conta? Sem âncora, `currentBalance` soma só
+ * o que aconteceu desde hoje 00:00 — isso não é o saldo, e "R$ 0,00" na tela
+ * pareceria um saldo de verdade (regra 50). Estado antigo pode ter `balance`
+ * sem `balanceAsOf`: vale como informado.
+ */
+export function balanceInformed(s: AppState): boolean {
+  return !!s.settings.balanceAsOf || (Number.isFinite(s.settings.balance) && s.settings.balance !== 0)
+}
+
 export function currentBalance(s: AppState, today = todayISO()): number {
   const anchor = s.settings.balance || 0
   const since = s.settings.balanceAsOf || `${today}T00:00`

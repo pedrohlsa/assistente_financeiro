@@ -15820,6 +15820,91 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // OWN — 13º e férias de quem não tem carteira: meta comum sugerida, com o
+  // valor tirado de pelo menos dois meses completos (regra 43); CLT recebe
+  // os dois por lei e não vê a sugestão.
+  {
+    const own = await import('../../src/services/ownBenefits')
+    const hoje = '2026-12-01'
+    const comMeses = (profile: 'driver' | 'autonomo' | 'clt' | 'negocio', meses: number[]) => {
+      const st = buildState({ profile })
+      st.transactions = meses.flatMap((m, i) => [
+        { id: `o${i}a`, type: 'income', amount: 3000, category: profile === 'driver' ? 'corridas' : 'outros-in', date: `2026-${String(m).padStart(2, '0')}-10` },
+        { id: `o${i}b`, type: 'expense', amount: 1000 + i * 300, category: 'casa', date: `2026-${String(m).padStart(2, '0')}-12` },
+      ]) as AppState['transactions']
+      return st
+    }
+    const perfis = (['driver', 'autonomo', 'negocio', 'clt'] as const).map(p => own.suggestsOwnBenefits(buildState({ profile: p })))
+    out.push(result('OWN-perfis', perfis, [true, true, true, false], JSON.stringify(perfis) === '[true,true,true,false]'))
+    const tres = own.ownBenefitBasis(comMeses('driver', [9, 10, 11]), hoje)
+    out.push(result('OWN-media-tres-meses', tres, '2000, 1700 e 1400 de sobra: média 1700, de setembro a novembro',
+      tres?.monthlyAverage === 1700 && tres.months.join(',') === 'setembro,outubro,novembro'))
+    const um = own.ownBenefitBasis(comMeses('autonomo', [11]), hoje)
+    out.push(result('OWN-um-mes-cala', um, null, um === null))
+    const salto = own.ownBenefitBasis(comMeses('autonomo', [7, 10]), hoje)
+    out.push(result('OWN-meses-com-entrada', salto, 'julho e outubro, os meses com entrada', salto?.months.join(',') === 'julho,outubro'))
+    const prazos = [own.own13thDeadline('2026-03-10'), own.own13thDeadline('2026-12-01'), own.own13thDeadline('2026-10-21')]
+    out.push(result('OWN-prazo-13', prazos, ['2026-12-20', '2027-12-20', '2026-12-20'], prazos.join(',') === '2026-12-20,2027-12-20,2026-12-20'))
+    const comMeta = buildState({ profile: 'driver' })
+    comMeta.goals = [{ id: 'g', name: 'meu 13o', target: 1, saved: 0, createdAt: hoje }] as AppState['goals']
+    const comAcento = buildState({ profile: 'driver' })
+    comAcento.goals = [{ id: 'g', name: ' MINHAS FERIAS ', target: 1, saved: 0, createdAt: hoje }] as AppState['goals']
+    out.push(result('OWN-meta-ja-existe', [own.hasGoalNamed(comAcento, own.OWN_VACATION), own.hasGoalNamed(comMeta, own.OWN_13TH)],
+      'férias reconhecida sem acento e caixa; "13o" não é "13º"', own.hasGoalNamed(comAcento, own.OWN_VACATION)))
+  }
+
+  // CXR — caixinha do carro: quanto separar por dia para as trocas, com o
+  // MESMO km por dia do custo por km. Sem vida útil ou sem km, cala (regra 43).
+  {
+    const { carReserve } = await import('../../src/services/carReserve')
+    const base = () => {
+      const st = buildState({ profile: 'driver' })
+      st.vehicle = { brand: 'Fiat', model: 'Argo', odometer: 84300, averageDailyKm: 180 }
+      st.maintenance = [
+        { id: 'm1', name: 'Óleo', cost: 280, kmInstalled: 80000, lifeKm: 10000, date: '2026-10-01' },
+        { id: 'm2', name: 'Pneus', cost: 1600, kmInstalled: 60000, lifeKm: 40000, date: '2026-05-01' },
+      ]
+      return st
+    }
+    const r = carReserve(base())
+    out.push(result('CXR-por-dia', r && { perDay: r.perDay, next: r.next?.name, days: r.next?.daysLeft, round: r.roundCost },
+      { perDay: 12.24, next: 'Óleo', days: 32, round: 1880 },
+      !!r && Math.abs(r.perDay - 12.24) < 1e-9 && r.next?.name === 'Óleo' && r.next.daysLeft === 32 && r.roundCost === 1880))
+    const mesmoKm = base()
+    out.push(result('CXR-mesma-regua-do-custo-por-km', [r?.perDay, kmCost(mesmoKm).maintenancePerKm * 180], 'caixinha = manutenção por km × km por dia',
+      Math.abs((r?.perDay ?? 0) - kmCost(mesmoKm).maintenancePerKm * 180) < 1e-9))
+    const semKm = base(); semKm.vehicle = { brand: 'Fiat', model: 'Argo', odometer: 84300 }
+    const semVida = base(); semVida.maintenance = semVida.maintenance.map(m => ({ ...m, lifeKm: 0 }))
+    out.push(result('CXR-sem-dado-cala', [carReserve(semKm), carReserve(semVida)], [null, null], carReserve(semKm) === null && carReserve(semVida) === null))
+    const vencida = base(); vencida.vehicle!.odometer = 95000
+    const v = carReserve(vencida)
+    out.push(result('CXR-troca-vencida', v?.next, 'óleo com 0 km restantes', v?.next?.name === 'Óleo' && v.next.kmLeft === 0 && v.next.daysLeft === 0))
+  }
+
+  // SLD — saldo nunca informado não é "R$ 0,00" nem a receita de hoje: sem
+  // âncora o app só vê o que entrou e saiu desde hoje (regra 50).
+  {
+    const { balanceInformed } = await import('../../src/services/calc')
+    const today = todayISO()
+    const semSaldo = buildState({ profile: 'driver' })
+    semSaldo.settings.balance = 0
+    delete semSaldo.settings.balanceAsOf
+    semSaldo.transactions = [{ id: 's1', type: 'income', amount: 300, category: 'corridas', date: today, time: '10:00' }] as AppState['transactions']
+    for (const m of ['qual meu saldo?', 'quanto eu tenho em dinheiro vivo?', 'tenho dinheiro pra trocar o pneu?']) {
+      const r = (await orchestrate({ state: semSaldo, message: m, today, remoteEnabled: false })).response.reply
+      out.push(result(`SLD-nao-informado-${normalizeName(m).replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')}`, r,
+        'diz que o saldo não foi informado, sem citar os R$ 300 de hoje como saldo',
+        /n[aã]o informou/.test(r) && !/R\$\s300,00/.test(r.replace(/ /g, ' '))))
+    }
+    const comSaldo = buildState({ profile: 'driver' })
+    comSaldo.settings.balance = 1500
+    comSaldo.settings.balanceAsOf = `${addDays(today, -1)}T10:00`
+    const antigo = buildState({ profile: 'driver' }); antigo.settings.balance = 800; delete antigo.settings.balanceAsOf
+    const zerado = buildState({ profile: 'driver' }); zerado.settings.balance = 0; zerado.settings.balanceAsOf = `${today}T08:00`
+    out.push(result('SLD-ancora', [balanceInformed(semSaldo), balanceInformed(comSaldo), balanceInformed(antigo), balanceInformed(zerado)],
+      [false, true, true, true], JSON.stringify([balanceInformed(semSaldo), balanceInformed(comSaldo), balanceInformed(antigo), balanceInformed(zerado)]) === '[false,true,true,true]'))
+  }
+
   return out
 }
 

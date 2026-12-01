@@ -23,7 +23,7 @@ import { MARGEM_EMPATE } from '../assistant/query/answer'
 import {
   avgDailyProfit, balanceOutlook, balanceOutlookText, cashObligationsUntil, dailySeries, fuelSpend, currentBalance, dailyGoal, fuelEfficiency, kmCost, monthlySavingGoal, upcomingIncomes,
   monthStats, periodStats, prevMonthStats, todayStats, upcomingBills, weekStats, monthlyProjections, budgetUsage,
-  describeRecurrence, occurrencesBetween, recurrenceStep, recurringActiveOn, recurringOccurrenceState, savedThisMonth, monthForecast, dailyGoalSetup, monthlyTarget } from './calc'
+  describeRecurrence, occurrencesBetween, recurrenceStep, recurringActiveOn, recurringOccurrenceState, savedThisMonth, monthForecast, dailyGoalSetup, monthlyTarget, balanceInformed } from './calc'
 import type { CashObligation } from './calc'
 import {
   alvoDaReserva, diaDaSemanaPedido, mesesAtePrazo, pedeAteOSalario, pedeFimDoMes, guardarEsteMes, pedeDividaTotal, pedeFimDoParcelamento, pedeListaDeParcelamentos, pedeQuantoPossoGastar, pedeLimite, pedeMaiorParcela, pedeContaQueAperta, pedeContasAPagar, pedeContasFixas, pedeReservaDeCaixa, pedeResumoDoDia, pedeSobraSemCombustivel, pedeTotalGuardado, perguntaDeConta,
@@ -695,6 +695,13 @@ export function respostaDaMetaDoMes(s: AppState, t: string, today: string): stri
  * R$ 0,00" é número certo com cara de mentira. A frase segue o que falta, igual
  * ao aviso da Home (`dailyGoalSetup`).
  */
+/**
+ * Sem saldo informado, `currentBalance` é só o que entrou e saiu desde hoje:
+ * "Seu saldo em conta é R$ 300,00" seria a receita de hoje dita como saldo.
+ */
+const SALDO_COMO_INFORMAR = 'Toque em "Saldo em conta" na tela inicial, ou me diga "meu saldo é 1500".'
+const SALDO_NAO_INFORMADO = `Você ainda não informou o saldo da sua conta: sem ele, eu só vejo o que entrou e saiu daqui para frente. ${SALDO_COMO_INFORMAR}`
+
 function semMetaDiaria(s: AppState): string {
   return dailyGoalSetup(s) === 'no-days'
     ? 'Você ainda não tem meta diária: faltam os seus dias de trabalho para dividir o objetivo do mês. '
@@ -721,6 +728,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   if (/^(?:e\s+)?(?:eu\s+)?tenho\s+(?:dinheiro|grana|saldo|bala)\s+(?:pra|para|suficiente\s+(?:pra|para))\b/.test(t) && !/\d/.test(t)) {
     if (hasAmbiguousLegacyCardBalance(s)) return { text: AMBIGUOUS_BALANCE_REPLY }
     const coisa = t.replace(/^.*?\b(?:pra|para)\s+/, '').replace(/[?!.]+$/, '').replace(/^(?:pagar|comprar|trocar|fazer|consertar)\s+/, '').trim()
+    if (!balanceInformed(s)) return { text: `${SALDO_NAO_INFORMADO} Com o saldo e o preço${coisa ? ` de ${coisa}` : ''}, eu simulo como fica o mês, sem registrar nada.` }
     return { text: `Seu saldo em conta é ${fmtBRL(currentBalance(s, today))}. Quanto custa${coisa ? ` ${coisa}` : ''}? `
       + 'Diga o valor — por exemplo "tenho dinheiro pra um pneu de 600?" — que eu simulo como fica o saldo e o mês, sem registrar nada.' }
   }
@@ -1279,12 +1287,14 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   // Buscava lançamentos com o texto "dinheiro vivo".
   if (/\bquanto\b/.test(t) && /\b(?:dinheiro\s+(?:vivo|em\s+maos?|na\s+mao|fisico|em\s+especie)|em\s+especie|na\s+carteira(?!\s+d[ao]\s+(?:uber|99|in\s*driv))|no\s+bolso)\b/.test(t)
     && /\b(?:tenho|sobrou|resta|ficou|tem)\b/.test(t)) {
+    if (!balanceInformed(s)) return { text: `Não separo o dinheiro em espécie do da conta, e o saldo da conta você ainda não informou. ${SALDO_COMO_INFORMAR}` }
     return { text: `Não separo o dinheiro em espécie do da conta: o saldo que eu acompanho é um só, ${fmtBRL(currentBalance(s))}. `
       + 'Saque não muda esse número, porque o dinheiro continua seu.' }
   }
   // "qual meu saldo" / "quanto tenho no banco"
   if (!saldoFuturo && /(qual|quanto).*(saldo|no banco|na conta)|meu saldo|quanto\s+(?:eu\s+)?tenho(?:\s+(?:de\s+)?(?:dinheiro|guardado|sobrando))?\s*\??$|quanto\s+sobrou\s+(?:de\s+)?dinheiro/.test(t)) {
     if (hasAmbiguousLegacyCardBalance(s)) return { text: AMBIGUOUS_BALANCE_REPLY }
+    if (!balanceInformed(s)) return { text: SALDO_NAO_INFORMADO }
     const saldo = currentBalance(s)
     if (saldo === 0) return { text: 'Seu saldo em conta está zerado. Toque em "Saldo em conta" na tela inicial, ou me diga "meu saldo é 1500".' }
     // As mesmas fontes de "o que vence" e "qual conta aperta": com só as contas

@@ -3,7 +3,7 @@ import { CategoryIcon } from '../components/CategoryIcon'
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
-import { budgetUsage, currentBalance, describeRecurrence, forecast30, upcomingBills, upcomingIncomes } from '../services/calc'
+import { balanceInformed, budgetUsage, currentBalance, describeRecurrence, forecast30, upcomingBills, upcomingIncomes } from '../services/calc'
 import { dueLabel, fmtBRL } from '../utils/format'
 import { sentenceCase } from '../utils/text'
 import { ConfirmDialog, EmptyState, Progress, Sheet, useToast } from '../components/ui'
@@ -28,6 +28,7 @@ export default function Planning() {
   const incomes = useMemo(() => upcomingIncomes(state, 30), [state])
   // Realizado x previsto: nunca somados na mesma linha (item 11).
   const saldoAtual = useMemo(() => currentBalance(state), [state])
+  const saldoInformado = balanceInformed(state)
   const entradasPrevistas = incomes.reduce((a, b) => a + b.amount, 0)
   const saidasPrevistas = bills.reduce((a, b) => a + b.amount, 0)
   const saldoEstimado = saldoAtual + entradasPrevistas - saidasPrevistas
@@ -45,14 +46,15 @@ export default function Planning() {
       <div className="card">
         <h3 className="muted">Próximos 30 dias (estimativa)</h3>
         <div className="stack small" style={{ marginTop: 10 }}>
-          <div className="spread"><span className="muted">Saldo atual (já realizado)</span><span className="mono-num" style={{ fontWeight: 700 }}>{fmtBRL(saldoAtual)}</span></div>
+          <div className="spread"><span className="muted">Saldo atual (já realizado)</span><span className="mono-num" style={{ fontWeight: 700 }}>{saldoInformado ? fmtBRL(saldoAtual) : 'Não informado'}</span></div>
           <div className="spread"><span className="muted">Entradas previstas</span><span className="amount-pos mono-num">+ {fmtBRL(entradasPrevistas)}</span></div>
           <div className="spread"><span className="muted">Saídas previstas</span><span className="amount-neg mono-num">− {fmtBRL(saidasPrevistas)}</span></div>
           <div className="divider" />
           {/* "Estimado", não "projetado": o valor não é realizado (item 35). */}
-          <div className="spread" style={{ fontWeight: 750, fontSize: '1.05rem' }}><span>Saldo estimado</span><span className={saldoEstimado >= 0 ? 'amount-pos' : 'amount-neg'}>{fmtBRL(saldoEstimado)}</span></div>
+          <div className="spread" style={{ fontWeight: 750, fontSize: '1.05rem' }}><span>Saldo estimado</span>{saldoInformado ? <span className={saldoEstimado >= 0 ? 'amount-pos' : 'amount-neg'}>{fmtBRL(saldoEstimado)}</span> : <span className="muted">—</span>}</div>
         </div>
         <p className="tiny" style={{ marginTop: 10 }}>
+          {!saldoInformado && 'Informe o saldo da conta na tela inicial para o app estimar o saldo daqui a 30 dias. '}
           Saldo atual é só o que já entrou e saiu de verdade. As linhas previstas são contas e
           entradas cadastradas que ainda não foram confirmadas — é uma estimativa, não uma garantia.
         </p>

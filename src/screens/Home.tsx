@@ -5,7 +5,7 @@ import { Banknote, CalendarDays, ChartNoAxesColumn, CreditCard, Receipt, Sparkle
 import { CountedMoney, StatTile } from '../components/design'
 import { Link, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
-import { dailyGoal, generateInsights, notifications, todayStats, weekStats, avgDailyProfit, kmCost, periodStats, balanceOutlook, balanceOutlookText, currentBalance, monthStats, forecast30, upcomingIncomes, monthlySavingGoal, upcomingBills, monthForecast } from '../services/calc'
+import { dailyGoal, generateInsights, notifications, todayStats, weekStats, avgDailyProfit, kmCost, periodStats, balanceOutlook, balanceOutlookText, balanceInformed, currentBalance, monthStats, forecast30, upcomingIncomes, monthlySavingGoal, upcomingBills, monthForecast } from '../services/calc'
 import { fmtBRL, fmtNum, greeting, todayISO, addDays, dueLabel, nowStamp, parseMoney } from '../utils/format'
 import { sentenceCase } from '../utils/text'
 import { MoneyInput, Progress, EmptyState, Sheet } from '../components/ui'
@@ -111,6 +111,7 @@ export default function Home() {
   const outlook = useMemo(() => balanceOutlook(state, 7), [state])
   // Saldo exibido vem SEMPRE da fonte única; settings.balance é só a âncora.
   const balance = useMemo(() => currentBalance(state), [state])
+  const informed = balanceInformed(state)
   const saveBalance = () => {
     // Informar o saldo reancora a partir de agora — o que veio antes já está
     // embutido no número digitado.
@@ -157,17 +158,18 @@ export default function Home() {
               <button
                 onClick={() => { setBalanceInput(balance ? String(balance) : ''); setEditingBalance(true) }}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', padding: 0, font: 'inherit', color: 'inherit' }}>
-                <div className="big-number" style={{ fontSize: '1.6rem' }}>{fmtBRL(balance)}</div>
+                <div className="big-number" style={{ fontSize: '1.6rem' }}>{informed ? fmtBRL(balance) : 'Não informado'}</div>
               </button>
             )}
           </div>
           <button className="link" onClick={() => { setBalanceInput(balance ? String(balance) : ''); setEditingBalance(true) }}>
-            {balance ? 'Editar' : 'Informar'}
+            {informed ? 'Editar' : 'Informar'}
           </button>
         </div>
         {(outlook.bills.length > 0 || outlook.unconfirmed.length > 0 || outlook.ambiguousBalance) && (
-          <p className="tiny" style={{ marginTop: 8, color: outlook.ok === true ? 'var(--positive)' : outlook.ok === false ? 'var(--danger)' : 'var(--muted)' }}>
-            {balanceOutlookText(outlook)}
+          <p className="tiny" style={{ marginTop: 8, color: !informed ? 'var(--muted)' : outlook.ok === true ? 'var(--positive)' : outlook.ok === false ? 'var(--danger)' : 'var(--muted)' }}>
+            {informed ? balanceOutlookText(outlook)
+              : `Compromissos vencidos e dos próximos ${outlook.horizon} dias: ${fmtBRL(outlook.billsSoon)}. Informe o saldo para eu dizer se ele cobre.`}
           </p>
         )}
       </div>
