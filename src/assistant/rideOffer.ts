@@ -5,7 +5,7 @@ import { isDriver } from '../services/profile'
 import { fmtBRL, fmtNum, parseMoney } from '../utils/format'
 import { normalizeName } from '../utils/text'
 import { looksPast } from './clauses'
-import type { PendingRideOffer, RideOfferCharge, RideOfferMeasures as Measures } from './contracts'
+import type { PendingRideOffer, RideOfferCharge, RideOfferMeasures as Measures, RideOfferQuote as Quote } from './contracts'
 import { PARE_PARA_DESCANSAR, perceivesDrivingFatigue } from './driverAdvice'
 import { normalizeNumberWords } from './numbers'
 import { COMPOUND_DURATION, elapsedMinutes } from './semantic/clock'
@@ -74,7 +74,6 @@ const ROUTE_LIST_VALUE = String.raw`${ROUTE_LIST_SEPARATOR}${NUMBER}\s+${SHARED_
 const ROUTE_UNIT_LIST = new RegExp(String.raw`\b\d+(?:[.,]\d+)*\s*(?<unit>kms?|quilometros?|min|minutos?)\s+${SHARED_ROUTE_ROLE}(?<items>(?:${ROUTE_LIST_VALUE})+)`, 'g')
 const UNITLESS_ROUTE_MEASURE = new RegExp(String.raw`(${ROUTE_LIST_SEPARATOR})${NUMBER}(?=\s+${SHARED_ROUTE_ROLE})`, 'g')
 type Part = keyof Measures
-type Quote = Omit<PendingRideOffer, 'missing'>
 
 type RideOfferAnswer = { reply: string; pending?: PendingRideOffer; done?: Quote }
 
@@ -271,19 +270,18 @@ function readDuration(text: string): Measures | undefined {
 const ROTA = 'Diga os km totais ou os km até o passageiro e os km da viagem.'
 const DUAS_OFERTAS = 'Diga o valor e a distância de cada oferta. Inclua a ida até o passageiro e o tempo total se souber.'
 
-function compareOffers(state: AppState, parts: string[], question: string): string {
-  if (parts.length !== 2) return DUAS_OFERTAS
-  const quotes = parts.map(text => {
-    const distance = readDistance(text)
-    const price = readOfferPrice(text, true)
-    return { value: totalOfferValue(price), tipNote: offerTipNote(price), charges: price.charges, ...offerDistance(distance),
-      minutes: minutesIncludingReturn(readDuration(text), distance) }
-  })
-  if (quotes.some(q => !(q.value > 0) || !(q.km > 0))) return DUAS_OFERTAS
+function compareOffers(state: AppState, offers: Quote[], question: string): RideOfferAnswer {
+  if (offers.length !== 2) return { reply: DUAS_OFERTAS }
+  const quotes = offers.map(offer => ({
+    value: totalOfferValue(offer), tipNote: offerTipNote(offer), charges: offer.charges, ...offerDistance(offer.distance),
+    minutes: minutesIncludingReturn(offer.duration, offer.distance),
+  }))
+  if (quotes.some(q => !(q.value > 0) || !(q.km > 0))) return { reply: DUAS_OFERTAS }
   const uncertain = quotes.findIndex(q => q.charges?.some(c => c.treatment === 'unknown'))
   if (uncertain >= 0) {
     const charge = quotes[uncertain].charges.find(c => c.treatment === 'unknown')
-    return `Antes de comparar, confirme o custo da ${uncertain === 0 ? 'primeira' : 'segunda'} oferta. ${chargeQuestion(charge)}`
+    return { reply: `Antes de comparar, confirme o custo da ${uncertain === 0 ? 'primeira' : 'segunda'} oferta. ${chargeQuestion(charge)}`,
+      pending: { missing: 'charge', comparison: { offers, question } } }
   }
 
   const cost = kmCost(state)
@@ -329,7 +327,7 @@ function compareOffers(state: AppState, parts: string[], question: string): stri
       + (quote.charges?.length ? ` ${quote.charges.map(chargeNote).join(' ')}` : '')
   })
   const basis = preciseRoute ? undefined : 'A comparação usa os km informados. Se a ida até o passageiro estiver fora desses km, inclua essa distância.'
-  return [lead, details.join('\n'), basis].filter(Boolean).join('\n\n')
+  return { reply: [lead, details.join('\n'), basis].filter(Boolean).join('\n\n') }
 }
 
 function splitOffers(text: string): string[] {
@@ -388,7 +386,12 @@ export function interpretRideOffer(state: AppState, input: string, context = inp
     || (!notice && !NOME.test(text) && !comparesTwo && !enumerated && !UMA_DE_COM_DISTANCIA.test(text) && !quotedRoute && !asksOfferMetric && !bareNotice && !asksFee && !perguntaCurta)) return undefined
   if (perceivesDrivingFatigue(context)) return { reply: PARE_PARA_DESCANSAR }
   if (!/\d/.test(text) && !notice) return undefined
-  if (compare || enumerated || alternatives.length > 1) return { reply: compareOffers(state, alternatives, text) }
+  if (compare || enumerated || alternatives.length > 1) {
+    const offers = alternatives.map(part => ({
+      ...readOfferPrice(part, true), distance: readDistance(part), duration: readDuration(part),
+    }))
+    return compareOffers(state, offers, text)
+  }
   const offer = renderOffer(state, { ...price, distance: readDistance(text), duration: readDuration(text) })
   if (!asksFee) return offer
   const feeNote = 'Sobre a taxa: se esse é o valor que o app mostra para você na oferta, a taxa da plataforma já saiu dele. A conta abaixo usa o valor como o que entra na sua conta.'
@@ -419,19 +422,26 @@ function asksAboutReturn(distance?: Measures): boolean {
     && distance.outbound === undefined && distance.outboundWithPickup === undefined && (distance.trip === undefined || distance.pickup === undefined)
 }
 
+function resolveOfferCharge(offer: Quote, treatment: RideOfferCharge['treatment']): Quote {
+  const index = offer.charges?.findIndex(charge => charge.treatment === 'unknown')
+  return { ...offer, charges: offer.charges?.map((charge, i) => i === index ? { ...charge, treatment } : charge) }
+}
+
 /** Um dado curto responde apenas à pergunta sobre a oferta em aberto. */
 export function continueRideOffer(state: AppState, pending: PendingRideOffer, input: string): RideOfferAnswer | undefined {
   if (!isDriver(state.settings) || looksPast(input)) return undefined
   if (perceivesDrivingFatigue(input)) return { reply: PARE_PARA_DESCANSAR }
   const text = normalizeRideOfferText(input).replace(/[.!?]+$/, '').trim()
-  if (pending.missing === 'charge' && pending.charges?.length) {
+  if (pending.missing === 'charge' && (pending.charges?.length || pending.comparison)) {
     const treatment: RideOfferCharge['treatment'] | undefined = /^(?:ja\s+)?(?:descontou|descontad[oa]|deduzid[oa])$/.test(text) ? 'included'
       : /^(?:(?:o|a)\s+)?passageir[oa]\s+(?:paga|cobre|reembolsa)$/.test(text) ? 'covered'
         : /^(?:(?:eu|e)\s+)?(?:pago|vou\s+pagar|por\s+minha\s+conta|sai\s+do\s+meu\s+bolso|por\s+fora)$/.test(text) ? 'deduct' : undefined
     if (treatment) {
-      const index = pending.charges.findIndex(c => c.treatment === 'unknown')
-      const charges = pending.charges.map((c, i) => i === index ? { ...c, treatment } : c)
-      return renderOffer(state, { ...pending, charges })
+      if (!pending.comparison) return renderOffer(state, resolveOfferCharge(pending, treatment))
+      const { offers, question } = pending.comparison
+      const index = offers.findIndex(offer => offer.charges?.some(charge => charge.treatment === 'unknown'))
+      const resolved = offers.map((offer, i) => i === index ? resolveOfferCharge(offer, treatment) : offer)
+      return compareOffers(state, resolved, question)
     }
   }
   const saidIncluded = /^(?:sim|(?:ja\s+)?inclu(?:i|em)(?:\s+(?:a\s+)?volta|\s+(?:o\s+)?retorno)?)$/.test(text)

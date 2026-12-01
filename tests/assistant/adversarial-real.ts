@@ -16709,6 +16709,44 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAW — a confirmação de um custo retoma a comparação das duas ofertas.
+  {
+    const today = '2026-11-25'
+    const state = motoristaRico(today)
+    const ask = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, today, message, remoteEnabled: false,
+        pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined })
+    const prefix = 'qual corrida dá mais lucro total, a de 40 por 12 km no total'
+    const other = ' ou a de 35 por 12 km no total'
+    for (const [i, [subject, answer, needed, amountPaid, winner]] of ([
+      [prefix + ' com pedágio de 10' + other, 'eu pago', /primeira oferta.*pedágio/i, 30, 'segunda'],
+      [prefix + ' com pedágio de 10' + other, 'o passageiro cobre', /primeira oferta.*pedágio/i, 40, 'primeira'],
+      [prefix + other + ' com estacionamento de 8', 'já descontou', /segunda oferta.*estacionamento/i, 40, 'primeira'],
+    ] as const).entries()) {
+      const first = await ask(subject + '?')
+      const resolved = await ask(answer, first)
+      const firstProfit = fmtBRL(analyzeRide(state, amountPaid, 0, 12, 0).profit)
+      const secondProfit = fmtBRL(analyzeRide(state, 35, 0, 12, 0).profit)
+      out.push(result('GAW-custo-de-uma-oferta-' + i, [first.response, resolved.response], [winner, firstProfit, secondProfit],
+        first.response.mode === 'clarify' && needed.test(first.response.clarification.question) && !first.response.actions.length
+        && resolved.response.mode === 'answer' && !resolved.response.actions.length
+        && resolved.response.reply.startsWith('A ' + winner + ' tem maior lucro estimado')
+        && resolved.response.reply.includes('Lucro estimado de ' + firstProfit)
+        && resolved.response.reply.includes('Lucro estimado de ' + secondProfit)))
+    }
+    const first = await ask(prefix + ' com pedágio de 10' + other + ' com taxa de 2?')
+    const second = await ask('eu pago', first)
+    const final = await ask('já descontou', second)
+    out.push(result('GAW-dois-custos-pendentes', [first.response, second.response, final.response],
+      'Pergunta sobre cada oferta e aplica só o desconto do motorista',
+      first.response.mode === 'clarify' && /primeira oferta.*pedágio/i.test(first.response.reply)
+      && second.response.mode === 'clarify' && /segunda oferta.*taxa/i.test(second.response.reply)
+      && final.response.mode === 'answer' && final.response.reply.startsWith('A segunda tem maior lucro estimado')
+      && final.response.reply.includes('Lucro estimado de ' + fmtBRL(analyzeRide(state, 30, 0, 12, 0).profit))
+      && final.response.reply.includes('Lucro estimado de ' + fmtBRL(analyzeRide(state, 35, 0, 12, 0).profit))
+      && [first, second, final].every(turn => !turn.response.actions.length)))
+  }
+
   return out
 }
 

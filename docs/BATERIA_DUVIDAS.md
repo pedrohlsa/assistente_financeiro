@@ -4,7 +4,6 @@
 |---|---|---|
 | “fiz 250 ontem e 200 hoje na Uber” | Propôs R$ 250 ontem sem plataforma e R$ 200 hoje na Uber. | A plataforma no fim pode qualificar os dois valores. Falta evidência para atribuir a Uber aos R$ 250. |
 | “só 3 pra pegar e 9 até lá”, após uma oferta de 12 km | Caiu na ajuda. | A unidade implícita depende da oferta anterior e precisa de reconciliação com o total. |
-| “compare corrida de 40 por 12km no total com pedágio de 10 ou corrida de 35 por 12km no total sem pedágio” | Perguntou quem cobre o pedágio antes de comparar. | A comparação ainda precisa carregar as duas ofertas para aceitar uma resposta curta. |
 | “ontem rodei 170 km e hj 200 km”, com relógio injetado no dia 25 e o ambiente no dia 26 | As datas das ações foram dia 24 e 25. Os rótulos na proposta foram “anteontem” e “ontem”. | A data de referência dos rótulos deve ser a mesma usada para interpretar a mensagem. |
 | “rodei 230 km hoje, quanto gastei de gasolina?” | Propôs os 230 km e respondeu o combustível do MÊS. | O “hoje” foi consumido pelo registro; a pergunta sem período cai no mês. Não está claro se a data do registro deve passar para a pergunta. (Claude, 29/11) |
 | “quanto fica uma corrida de 18 reais com 9 km?”, perfil autônomo | Pergunta o que aconteceu com os R$ 18 e diz que trabalho é registro do motorista. | Não registra nada, mas a resposta não explica que a análise de corrida é do perfil motorista. (Claude, 29/11) |

@@ -8297,3 +8297,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “O que compensa mais 30 por 10 km ou 40 por 15 km?” e “compare a corrida de 30 por 10 km com a corrida de 40 por 15 km” mostram os dois valores e as duas distâncias. Antes, caíam na ajuda ou pediam os dados que já estavam na pergunta.
 - O assistente usa o cálculo de oferta que já existia, mostra o critério e reconhece empate. Consultar as ofertas não gera lançamentos.
 - Em 48 sondagens, o assistente mostrou os valores e distâncias corretos, incluindo perguntas com centavos e empate no valor por km.
+
+### Custo pendente numa comparação de duas ofertas (`GAW`)
+
+- A resposta curta “eu pago”, “já descontou” ou “o passageiro cobre” conclui a comparação que perguntou pelo custo. Antes, o assistente perdia as duas ofertas e caía na ajuda.
+- Quando as duas ofertas têm custos em aberto, o assistente pergunta sobre cada uma e deduz apenas o custo que sai do bolso do motorista. A comparação não gera lançamentos.
