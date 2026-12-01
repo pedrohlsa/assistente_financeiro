@@ -16893,6 +16893,31 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('WLD-melhor-hora', r, 'diz que não sabe o horário e mostra a média por hora', /^Não sei o melhor horário/.test(r) && /\/hora/.test(r)))
   }
 
+  // FUL — remover a despesa de um abastecimento pela tela leva junto o registro
+  // (mesmo dia e valor, a régua de editBlockReason); desfazer traz os dois. Sem
+  // isso, litros e preço ficavam no consumo e no preço do litro sem a despesa.
+  {
+    const hoje = todayISO()
+    const st = buildState({ profile: 'driver' })
+    st.fuelRecords = [{ id: 'f1', date: hoje, amount: 180.5, liters: 30, pricePerLiter: 6.02 }, { id: 'f2', date: addDays(hoje, -3), amount: 150, liters: 25, pricePerLiter: 6 }]
+    st.transactions = [
+      { id: 't1', type: 'expense', amount: 180.5, category: 'combustivel', description: 'Abastecimento', date: hoje },
+      { id: 't2', type: 'expense', amount: 150, category: 'combustivel', description: 'Abastecimento', date: addDays(hoje, -3) },
+      { id: 't3', type: 'expense', amount: 40, category: 'alimentacao', date: hoje },
+    ] as AppState['transactions']
+    const { linkedFuelRecord } = await import('../../src/assistant/execute')
+    const tx = st.transactions[0]
+    const fuel = linkedFuelRecord(st, tx)
+    const removido = reducer(st, { type: 'removeTx', id: 't1' })
+    out.push(result('FUL-remove-junto', { fuel: removido.fuelRecords.map(f => f.id), tx: removido.transactions.map(t => t.id) },
+      'f1 sai com t1; f2 e as outras despesas ficam', JSON.stringify(removido.fuelRecords.map(f => f.id)) === '["f2"]' && removido.transactions.length === 2))
+    const desfeito = reducer(removido, { type: 'restoreTx', tx, fuel })
+    out.push(result('FUL-desfazer-traz-os-dois', { fuel: desfeito.fuelRecords.length, tx: desfeito.transactions.length }, 'os dois voltam',
+      desfeito.fuelRecords.some(f => f.id === 'f1') && desfeito.transactions.some(t => t.id === 't1')))
+    const comida = reducer(st, { type: 'removeTx', id: 't3' })
+    out.push(result('FUL-outra-categoria-nao-mexe', comida.fuelRecords.length, 2, comida.fuelRecords.length === 2))
+  }
+
   return out
 }
 

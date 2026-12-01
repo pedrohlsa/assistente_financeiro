@@ -3,9 +3,10 @@ import React, { useMemo, useState } from 'react'
 import { useStore } from '../store/store'
 import { PROFILE_LABEL } from '../services/profile'
 import { transactionOccurrence } from '../services/calc'
+import { linkedFuelRecord } from '../assistant/execute'
 import { financingForTransaction } from '../services/cards'
 import { catById, isProfileChoice } from '../data/categories'
-import { addDays, fmtBRL, fmtDateLong, fromISO, isCalendarDate, todayISO } from '../utils/format'
+import { addDays, fmtBRL, fmtDateLong, fromISO, isCalendarDate, todayISO, fmtNum } from '../utils/format'
 import { sentenceCase } from '../utils/text'
 import { ConfirmDialog, EmptyState, Money, Sheet, useToast } from '../components/ui'
 import { Chip, ChipRow, ListRow } from '../components/design'
@@ -140,9 +141,10 @@ export default function Transactions() {
         onClose={() => setDetail(null)}
         onRemove={tx => {
           const occurrence = transactionOccurrence(state, tx)
+          const fuel = linkedFuelRecord(state, tx)
           dispatch({ type: 'removeTx', id: tx.id })
           setDetail(null)
-          toast({ text: 'Movimentação removida.', undo: () => dispatch({ type: 'restoreTx', tx, occurrence }) })
+          toast({ text: fuel ? 'Movimentação e abastecimento removidos.' : 'Movimentação removida.', undo: () => dispatch({ type: 'restoreTx', tx, occurrence, fuel }) })
         }}
       />
     </div>
@@ -163,7 +165,9 @@ function TransactionDetail({ tx, onClose, onRemove }: {
   const financing = financingForTransaction(state, tx)
   const occurrence = transactionOccurrence(state, tx)
   const conta = occurrence && state.recurring.find(r => r.id === occurrence.recurringId)
-  const aviso = conta && occurrence ? ` O vencimento de ${fmtDateLong(occurrence.date)} da conta ${conta.name} pode voltar para as pendências.` : ''
+  const abastecimento = linkedFuelRecord(state, tx)
+  const aviso = (conta && occurrence ? ` O vencimento de ${fmtDateLong(occurrence.date)} da conta ${conta.name} pode voltar para as pendências.` : '')
+    + (abastecimento ? ` O abastecimento desse dia (${fmtNum(abastecimento.liters, 2)} L) sai junto, para não ficar no consumo sem a despesa.` : '')
   const rows: [string, string | undefined][] = [
     ['Valor', fmtBRL(tx.amount)],
     ['Tipo', TYPE_LABEL[tx.type] || tx.type],

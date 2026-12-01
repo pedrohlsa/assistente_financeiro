@@ -10,8 +10,7 @@
 
 import type {
   AppState, AssistantJournalEntry, ParsedAction, Transaction, InstallmentPlan,
-  FinancialGoal, CreditCard,
-} from '../models/types'
+  FinancialGoal, CreditCard, FuelRecord } from '../models/types'
 import type { ActionExecutionResult, AssistantErrorCode } from './contracts'
 import { ASSISTANT_CONTRACT_VERSION, actionSpec, errorMessage, isCashClock, isPlausibleDate } from './contracts'
 import { JOURNAL_LIMIT, diffForJournal, isRevertFailure, revertBatchPure } from './journal'
@@ -89,6 +88,17 @@ export interface ApplyOptions {
  * veículo, a manutenção tem a peça. Mexer só no dinheiro deixaria as duas
  * metades divergentes — melhor recusar e dizer onde se corrige de verdade.
  */
+/**
+ * O abastecimento que esta despesa acompanha: mesmo dia e mesmo valor, a mesma
+ * régua de `editBlockReason`. Remover a despesa pela tela tira o registro junto
+ * — sem isso, litros e preço continuavam no consumo e no preço do litro sem a
+ * despesa correspondente.
+ */
+export function linkedFuelRecord(state: AppState, t: Transaction): FuelRecord | undefined {
+  if (t.type !== 'expense' || t.category !== 'combustivel') return undefined
+  return (state.fuelRecords || []).find(f => f.date === t.date && Math.abs((f.amount ?? 0) - t.amount) < 0.005)
+}
+
 export function editBlockReason(state: AppState, t: Transaction): string | null {
   if (t.type === 'financed-cash-inflow') {
     return 'ele faz parte de um parcelamento — corrija pela tela de Cartões e parcelamentos.'

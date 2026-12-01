@@ -22,7 +22,7 @@ import type { TransactionOccurrence } from '../services/calc'
 import { canPayInstallment, cardInvoice, checkPlanRemoval, currentInvoice, directInstallmentPaidAmount, financingForTransaction,
   futureInstallmentsToCancel, futureInvoicePaymentDate, installmentLinkedToCardPayment, installmentRemaining,
   planProgress, validPaymentDate } from '../services/cards'
-import { applyActionPure, applyBatchPure } from '../assistant/execute'
+import { applyActionPure, applyBatchPure, linkedFuelRecord } from '../assistant/execute'
 import type { BatchItem } from '../assistant/execute'
 import type { ActionExecutionResult } from '../assistant/contracts'
 import { isSafePreference, mergePreferenceLists } from '../assistant/preferences'
@@ -157,7 +157,7 @@ type Action =
   | { type: 'saveBusinessAppointment'; appointment: BusinessAppointment }
   | { type: 'addTx'; tx: Transaction }
   | { type: 'removeTx'; id: string }
-  | { type: 'restoreTx'; tx: Transaction; occurrence?: TransactionOccurrence }
+  | { type: 'restoreTx'; tx: Transaction; occurrence?: TransactionOccurrence; fuel?: FuelRecord }
   | { type: 'addWork'; w: Partial<WorkSession> }
   | { type: 'addFuel'; f: FuelRecord }
   | { type: 'setVehicle'; v: Vehicle }
@@ -277,15 +277,17 @@ export function reducer(s: AppState, a: Action): AppState {
       if (!removed) return s
       if (financingForTransaction(s, removed)) return s
       const transactions = s.transactions.filter(t => t.id !== a.id)
+      const fuel = linkedFuelRecord(s, removed)
+      const fuelRecords = fuel ? s.fuelRecords.filter(f => f.id !== fuel.id) : s.fuelRecords
       const link = transactionOccurrence(s, removed)
-      if (!link?.record) return { ...s, transactions }
+      if (!link?.record) return { ...s, transactions, fuelRecords }
       const remaining = transactions.find(t => t.recurringId === link.recurringId && t.occurrenceDate === link.date)
       const recurring = s.recurring.map(r => r.id !== link.recurringId ? r : {
         ...r, occurrences: remaining
           ? r.occurrences?.map(o => o === link.record ? { ...o, txId: remaining.id, amount: remaining.amount } : o)
           : r.occurrences?.filter(o => o !== link.record),
       })
-      return { ...s, transactions, recurring }
+      return { ...s, transactions, recurring, fuelRecords }
     }
     case 'restoreTx': {
       if (s.transactions.some(t => t.id === a.tx.id || (a.tx.businessAppointmentId && t.businessAppointmentId===a.tx.businessAppointmentId))) return s
@@ -296,7 +298,8 @@ export function reducer(s: AppState, a: Action): AppState {
       const record = link?.record
       const recurring = record && rec ? s.recurring.map(r => r === rec
         ? { ...r, occurrences: [...(r.occurrences || []), record] } : r) : s.recurring
-      return { ...s, transactions: [a.tx, ...s.transactions], recurring }
+      const fuelRecords = a.fuel && !s.fuelRecords.some(f => f.id === a.fuel!.id) ? [a.fuel, ...s.fuelRecords] : s.fuelRecords
+      return { ...s, transactions: [a.tx, ...s.transactions], recurring, fuelRecords }
     }
     case 'addWork': {
       const date = a.w.date || todayISO()
