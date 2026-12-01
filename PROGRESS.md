@@ -8285,3 +8285,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Na 99 fiz 240,70” prepara a receita da 99. Antes, a plataforma podia ficar solta e a receita entrava sem a origem informada.
 - A mesma leitura mantém o ganho na plataforma quando ele vem depois de distância, abastecimento, despesa ou outra receita. Cada ação conserva o dia aplicável.
 - Após 162 confirmações simuladas, a receita conservou o dia e a plataforma em todas as combinações testadas.
+
+### Despesa que ainda vai acontecer (`GAU`)
+
+- “Botei 100 de gasolina e ainda vou pagar 30 no pedágio” prepara só o abastecimento. Antes, podia propor também o pedágio.
+- A explicação separa o gasto futuro de outras ações já realizadas, como uma receita ou a distância rodada. O valor futuro fica fora da confirmação, mesmo quando a frase informa o dia em que será pago.
+- Em 72 confirmações simuladas, só o fato realizado foi salvo. Variei a separação da frase, o tipo de despesa e o dia de pagamento.

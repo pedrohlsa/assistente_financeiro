@@ -577,6 +577,9 @@ const INTENCAO = new RegExp(
 
 export const declaresIntention = (t: string): boolean => INTENCAO.test(t)
 
+const STILL_TO_PAY = String.raw`ainda\s+vou\s+(?:ter\s+(?:de|que)\s+)?(?:pagar|gastar|quitar)\b`
+const DRIVER_PAYMENT_PLAN = new RegExp('^' + STILL_TO_PAY, 'i')
+
 /** Pedido de apagar um lançamento salvo — o assistente não apaga por conversa. */
 export const PEDE_APAGAR = /^\s*(?:por\s+favor\s+)?(?:apaga|apague|apagar|exclui|exclua|excluir|deleta|delete|deletar|remove|remova|remover)\s+(?:o|a|os|as|esse|essa|aquele|aquela|meu|minha)?\s*(?:gasto|despesa|lancamento|lançamento|receita|entrada|registro)s?\b/i
 
@@ -652,6 +655,11 @@ export function segment(text: string, today = todayISO(), driver?: boolean): { t
     // fato. Cortado, a primeira metade era só uma conta que chegou.
     if (/\b(?:veio|chegou)\b/i.test(text.slice(0, m.index)) && /^\s*e\s+(?:j[áa]\s+)?(?:paguei|quitei)(?:\s+(?:ela|tamb[ée]m|hoje|ontem))?\s*[.!]*$/i.test(text.slice(m.index))) continue
     push((m.index || 0) + m[0].length)
+  }
+  if (driver) {
+    for (const m of text.matchAll(new RegExp(String.raw`(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?=${STILL_TO_PAY})`, 'gi'))) {
+      push(m.index + m[0].length)
+    }
   }
   // Uma baixa anterior continua válida quando a segunda parte é negada.
   const beforeNegation = new RegExp(String.raw`(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?=(?:(?:eu|ainda)\s+){0,2}(?:${NEGATION_HEAD}|${SHORT_NEGATION_HEAD}))`, 'gi')
@@ -2278,6 +2286,7 @@ export function analyzeMessage(
     // Intenção declarada ("vou gastar 80 no mercado", "posso guardar 200?"):
     // nenhum MOVIMENTO de dinheiro nasce dela. Meta continua passando, porque
     // "quero comprar um celular de 5000 em 6 meses" é como se cria um objetivo.
+    const plannedDriverPayment = opts?.driver && DRIVER_PAYMENT_PLAN.test(part.text)
     let intencao = unrealized
     // Com verbo no PASSADO na mesma cláusula o fato existe e a intenção é só a
     // outra metade da frase — "gastei 40 hoje e amanhã vou pagar 120" tem um
@@ -2293,6 +2302,10 @@ export function analyzeMessage(
       const antes = actions.length
       actions = actions.filter(a => !MOVIMENTO_INTENCAO.has(a.kind))
       intencao ||= actions.length < antes
+      if (plannedDriverPayment) {
+        intencao = true
+        ambiguity = undefined
+      }
     }
 
     const refund = OUTGOING_REFUND.test(part.text)
@@ -2550,7 +2563,7 @@ export function analyzeMessage(
     // Uma cláusula com ação E pergunta juntas ("gastei 40, ainda bato a meta?")
     // rende DUAS entradas: a pergunta não pode sumir porque a ação foi entendida.
     const interrompida = /^\s*n[ãa]o[\s,]+(?:espera|pera[íi]?)(?![\wÀ-ÿ])/i.test(part.text)
-    const handled = (negated && !interrompida) || unrealized || intent === 'conversation'
+    const handled = (negated && !interrompida) || unrealized || (plannedDriverPayment && intencao) || intent === 'conversation'
       || (intent === 'record' && actions.length > 0) || !!temporal || !!ambiguity
 
     clauses.push({
@@ -2562,7 +2575,7 @@ export function analyzeMessage(
       ambiguity,
       dateAmbiguity,
       temporal,
-      intention: intencao || undefined,
+      intention: intencao && !(plannedDriverPayment && temporal?.plan) || undefined,
       unrealized: unrealized || undefined,
       localExplanation,
       approximateAmount: actions.length > 0 && APPROXIMATE_AMOUNT.test(semData) || undefined,

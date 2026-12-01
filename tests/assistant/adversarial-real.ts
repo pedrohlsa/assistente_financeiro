@@ -16668,6 +16668,28 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAU — pagamento ainda futuro não vira despesa de um relato misto.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, kind, amount, date]] of ([
+      ['botei 100 de gasolina e ainda vou pagar 30 no pedágio', 'fuel', 100, undefined],
+      ['rodei 180 hoje e ainda vou pagar 30 de pedágio', 'work', 180, today],
+      ['abasteci 100 e ainda vou pagar 30 de estacionamento amanhã', 'fuel', 100, undefined],
+      ['ontem fiz 220,75 na Uber e ainda vou pagar 14,60 no pedágio', 'income', 220.75, '2026-11-24'],
+      ['fiz 235,80 na Uber e ainda vou gastar 26,50 no estacionamento', 'income', 235.8, undefined],
+      ['ontem abasteci 105,50, ainda vou pagar 20 no pedágio', 'fuel', 105.5, '2026-11-24'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [item] = r.response.actions
+      out.push(result('GAU-despesa-ainda-futura-' + i, { message, response: r.response }, 'Só o fato realizado fica disponível para confirmar',
+        r.response.mode === 'answer_and_actions' && r.response.actions.length === 1 && !r.response.unresolved.length
+        && /intenção futura|ainda não aconteceu/i.test(r.response.reply)
+        && item.action.kind === kind && item.action.date === date
+        && (item.action.kind === 'work' ? item.action.km === amount : item.action.amount === amount)))
+    }
+  }
+
   return out
 }
 
