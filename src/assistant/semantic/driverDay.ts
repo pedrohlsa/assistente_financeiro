@@ -25,11 +25,14 @@ import { parseMoney } from '../../utils/format'
 import { normalizeName } from '../../utils/text'
 import { normalizeNumberWords, wordsToNumber } from '../numbers'
 import { findAllDates } from '../dates'
+import { ridePayoutPlatformName } from '../platformPayout'
 import { COMPOUND_DURATION, elapsedMinutes } from './clock'
 import { parseTypedPairs } from './pairs'
 
 const REPORTED_MONEY = String.raw`(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais?)?`
-const PLATFORM_INCOME = String.raw`(?:na|no|da|do|de|pela|pelo)\s+(?:uber|99|in\s*driver?)\b`
+const PLATFORM_PREPOSITION = String.raw`(?:na|no|da|do|de|pela|pelo)\s+`
+const DRIVER_APP = String.raw`(?:uber|99|in\s*driver?)\b`
+const PLATFORM_INCOME = String.raw`${PLATFORM_PREPOSITION}${DRIVER_APP}`
 const RIDE_INCOME = String.raw`(?<income>${REPORTED_MONEY}\s+(?:de\s+corridas?(?:\s+${PLATFORM_INCOME})?|${PLATFORM_INCOME}))`
 const FUEL_WORD = 'combust[íi]vel|gasolina|gasosa|etanol|[áa]lcool|diesel|gnv'
 const GAS_EXPENSE = String.raw`g[áa]s(?:\s+(?:de\s+cozinha|d[aeo]\s+(?:casa|carro)|veicular))?`
@@ -93,6 +96,51 @@ export function expandDriverReport(message: string, today: string): string {
   const when = date ? text.slice(date.start, date.end) : ''
   return [when, duration && 'trabalhei ' + duration, income && (duration ? 'e ganhei ' : 'ganhei ') + income,
     fuel && 'e gastei ' + fuel].filter(Boolean).join(' ')
+}
+
+const CLOSED_RIDE_BATCH = /^(?:eu\s+)?fiz\s+(?<groups>.+)$/
+const RIDE_BATCH_GROUP = new RegExp([
+  String.raw`^(?<count>\d+)\s+(?:(?<rides>corridas?|viagens?)\s+)?`,
+  String.raw`(?:${PLATFORM_PREPOSITION}(?<firstApp>${DRIVER_APP})\s+)?`,
+  String.raw`(?<priceLink>de|a|por)\s+(?<price>${REPORTED_MONEY})(?:\s+(?<basis>cada|no total|ao todo))?`,
+  String.raw`(?:\s+${PLATFORM_PREPOSITION}(?<lastApp>${DRIVER_APP}))?(?:\s+(?<trailingTotal>no total|ao todo))?$`,
+].join(''))
+
+export function readPricedRideGroups(message: string, today: string): ParsedAction[] | undefined {
+  if (!/\bfiz\b/i.test(message) || !/\b(?:corridas?|viagens?)\b/i.test(message) || /[?]/.test(message)) return undefined
+  const text = normalizeName(normalizeNumberWords(message).text)
+  const dates = findAllDates(text, today)
+  const [day] = dates
+  if (dates.length > 1 || (day && day.kind !== 'date')) return undefined
+  const date = day?.kind === 'date' ? day.date : undefined
+  const withoutDate = day
+    ? text.slice(0, day.start).replace(/\b(?:em|no|na)\s*$/, '') + ' ' + text.slice(day.end) : text
+  const said = withoutDate.replace(/^[, ]+|[.,! ]+$/g, '').match(CLOSED_RIDE_BATCH)?.groups.groups
+  if (!said) return undefined
+
+  // "Vinte reais e cinquenta cada" só marca centavos quando "cada" fecha o preço.
+  const groups = said.replace(/(?<![\d.,])(\d+)\s+reais?\s+e\s+(\d{2})\s+cada\b/g, '$1,$2 cada')
+    .split(/[,;]\s+(?:e\s+)?|\s+e\s+/)
+  const actions: ParsedAction[] = []
+  let trips = 0
+  for (const [index, group] of groups.entries()) {
+    const fields = group.trim().match(RIDE_BATCH_GROUP)?.groups
+    if (!fields || (index === 0 && !fields.rides)) return undefined
+    const app = fields.firstApp || fields.lastApp
+    if (!app) return undefined
+    const platform = ridePayoutPlatformName(app)
+    if (fields.firstApp && fields.lastApp && ridePayoutPlatformName(fields.lastApp) !== platform) return undefined
+    const count = Number(fields.count)
+    const explicitTotal = fields.trailingTotal || (fields.basis && fields.basis !== 'cada')
+    if (fields.basis === 'cada' && explicitTotal) return undefined
+    if (fields.priceLink === 'por' && !fields.basis && !explicitTotal) return undefined
+    const price = parseMoney(fields.price)
+    const amount = explicitTotal ? price : Math.round(price * 100) * count / 100
+    if (!(count > 0 && count <= 999 && amount > 0 && Number.isFinite(amount))) return undefined
+    actions.push({ kind: 'income', amount, category: 'corridas', description: platform, ...(date ? { date } : {}) })
+    trips += count
+  }
+  return trips <= 999 ? [...actions, { kind: 'work', trips, ...(date ? { date } : {}) }] : undefined
 }
 
 const SHIFT_WITH_APP_HOURS = new RegExp([

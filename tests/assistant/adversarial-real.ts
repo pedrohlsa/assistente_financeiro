@@ -16029,6 +16029,35 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // BZ — o valor por corrida entra multiplicado e no aplicativo indicado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, entries, trips, date]] of ([
+      ['fiz 4 corridas de 28,50 cada na Uber', [['Uber', 114]], 4, undefined],
+      ['fiz 4 corridas na Uber de 28,50 cada', [['Uber', 114]], 4, undefined],
+      ['fiz 4 corridas na Uber por 28,50 no total', [['Uber', 28.5]], 4, undefined],
+      ['fiz 2 corridas da 99 de 19,75 cada', [['99', 39.5]], 2, undefined],
+      ['fiz quatro corridas de vinte e oito reais e cinquenta cada na Uber', [['Uber', 114]], 4, undefined],
+      ['fiz duas corridas da 99 a vinte e oito e cinquenta cada', [['99', 57]], 2, undefined],
+      ['fiz três viagens de vinte e três e cinquenta e oito cada no inDrive', [['inDrive', 70.74]], 3, undefined],
+      ['ontem fiz 4 corridas de 28,50 cada na Uber e 2 da 99 de 19,75 cada', [['Uber', 114], ['99', 39.5]], 6, '2026-11-24'],
+      ['fiz 2 corridas de 25 cada na Uber e 2 corridas de 25 cada na 99', [['Uber', 50], ['99', 50]], 4, undefined],
+      ['fiz 4 corridas de 28,50 na Uber dia 20/11', [['Uber', 114]], 4, '2026-11-20'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      const incomes = actions.filter(a => a.kind === 'income')
+      const work = actions.filter(a => a.kind === 'work')
+      out.push(result('BZ-grupo-com-plataforma-' + i, { message, response: r.response },
+        'Um total por grupo, a origem dita e a soma das corridas',
+        r.response.mode === 'propose_actions' && incomes.length === entries.length
+        && actions.length === incomes.length + 1 && work.length === 1 && work[0].trips === trips
+        && work[0].date === date && entries.every(([platform, expected]) =>
+          incomes.some(a => a.description === platform && a.amount === expected && a.date === date))))
+    }
+  }
+
   return out
 }
 

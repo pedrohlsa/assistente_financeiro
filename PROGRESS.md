@@ -8167,3 +8167,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Era pra cair 150 da Uber mas caiu só 40,50 hoje” prepara apenas o depósito de R$ 40,50, na data do recebimento. Antes, a previsão e o depósito podiam virar duas receitas.
 - A diferença aparece em centavos quando o depósito informado é da mesma plataforma. Um valor apenas esperado fica fora da proposta. Se a data do depósito ainda não chegou, o assistente pede a data real.
 - “Quanto caiu de fato?” no fim do relato responde com o depósito informado e a diferença, sem montar uma proposta nessa conferência.
+
+### Preço por corrida e total por plataforma (`BZ`)
+
+- “Fiz 4 corridas de 28,50 cada na Uber e 2 da 99 de 19,75 cada” propõe R$ 114,00 na Uber, R$ 39,50 na 99 e seis viagens. Antes, podia propor um preço unitário como receita extra, deixar o total sem plataforma e omitir parte das viagens.
+- O leitor reconhece Uber, 99 e inDrive, centavos falados e datas. Dois grupos de mesmo valor ficam separados. Se o motorista diz “R$ 28,50 no total”, mantém esse total como foi dito.

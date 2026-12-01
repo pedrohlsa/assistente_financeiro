@@ -31,7 +31,7 @@ import { answerDailyWorkCheck, compareRideApps, driverInsight, matchesStatedValu
 import { buildRemoteConversation } from './conversation/remoteContext'
 import type { RemoteConversationContext, RemoteTurnRelation } from './conversation/remoteContext'
 import { buildTurnPlan, hasBlock } from './semantic/turn'
-import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
+import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readPricedRideGroups, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
 import { readRoadReport } from './semantic/roadReport'
 import { formatValue } from './query/answer'
 import type { FactUnit } from './query/types'
@@ -3763,6 +3763,15 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     const settlement = prepareRideSettlement(input, caps, today)
     if (settlement) return settlement
     if (!input.draft && !input.pendingClarification) {
+      const rideGroups = readPricedRideGroups(input.message, today)
+      if (rideGroups) {
+        if (rideGroups.length + (input.pending?.length || 0) > MAX_ACTIONS_PER_BATCH) return {
+          draft: null, keepPending: true, focus: input.focus,
+          response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
+            reply: `Cada confirmação pode incluir até ${MAX_ACTIONS_PER_BATCH} itens. Confirme ou retire itens da proposta e mande as corridas em grupos menores.` },
+        }
+        return proposeDatedActions(input, rideGroups, caps, today)
+      }
       const breakdown = prepareRideReceiptBreakdown(input, caps, today)
       if (breakdown) return breakdown
       const datedShiftWork = await prepareDatedShiftWork(input, caps, today)

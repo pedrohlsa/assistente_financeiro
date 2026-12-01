@@ -17,8 +17,9 @@
 | “paguei o seguro que vence dia 15, 230” | Registra o pagamento com a data de 15/11 e a descrição “Seguro que vence”. | O “dia 15” é o vencimento, não o dia do pagamento; a data é lida antes do parser. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
 | “quanto rodei no feriado?” / “quanto ganhei ontem no feriado?” | Procurou “feriado” no texto da jornada ou dos lançamentos. | A consulta de feriado já pede a data para ganhos e gastos. Falta estender a leitura à jornada e ao dia quando ele aparece antes de “feriado”. |
-
-| “Fiz 4 corridas de 28,50 cada na Uber e 2 da 99 de 19,75 cada” | Propôs R$ 28,50 na Uber, R$ 2 na 99, R$ 114 sem plataforma e só quatro viagens. | Conferir a multiplicação por corrida e manter a origem de cada grupo, inclusive no ditado por extenso. |
+| “Fiz 4 corridas a 28,50 cada na Uber e gastei 12 de pedágio” | A receita de R$ 114 ficou sem plataforma. O pedágio entrou separado. | O leitor de grupos de corridas cobre o relato de corridas, com um dia opcional. Falta preservar o grupo quando há uma despesa na mesma frase. |
+| “Preciso fazer 4 corridas de 28,50 cada na Uber?” | Propôs quatro viagens e pediu o sentido de R$ 28,50. | Precisa reconhecer a intenção de planejamento antes do registro de viagens. |
+| “Recebi só 40,50 da Uber dos 150 que iam cair” | Propôs R$ 40,50 e pediu explicação para R$ 150. | Falta reconhecer a previsão quando ela vem depois do depósito e mostrar a diferença. |
 
 
 ## Negócio próprio
