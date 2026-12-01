@@ -8302,3 +8302,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - A resposta curta “eu pago”, “já descontou” ou “o passageiro cobre” conclui a comparação que perguntou pelo custo. Antes, o assistente perdia as duas ofertas e caía na ajuda.
 - Quando as duas ofertas têm custos em aberto, o assistente pergunta sobre cada uma e deduz apenas o custo que sai do bolso do motorista. A comparação não gera lançamentos.
+
+### Jornada concluída com repasse futuro (`GAX`)
+
+- “Rodei 180 hoje mas só recebo 240 amanhã” conserva a distância e explica que o pagamento ainda é futuro. Antes, o assistente perguntava se o valor era ganho ou gasto e oferecia registrar no dia errado.
+- O mesmo vale para horas trabalhadas e para datas como “daqui a 2 dias”. Ao confirmar, apenas o trabalho entra no histórico.
+- Nas 72 confirmações simuladas, a data e a medida da jornada ficaram certas e o repasse futuro ficou sem lançamento.

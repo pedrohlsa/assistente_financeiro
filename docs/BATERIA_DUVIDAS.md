@@ -11,7 +11,7 @@
 | “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
-| “rodei 180 hoje mas só recebo 240 amanhã” | Propôs a distância e perguntou se os R$ 240 eram ganho ou gasto. | Explicar que o repasse ainda é futuro e manter só a distância confirmável. |
+| “já caiu 130 da 99 e falta a 99 liberar 110” | Propôs os R$ 130 e perguntou o que eram os R$ 110. | O valor a liberar continua pendente. Em “já fiz 130”, confirme a relação entre os valores antes de propor receita. |
 
 ## Negócio próprio
 

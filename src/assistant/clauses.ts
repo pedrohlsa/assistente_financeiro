@@ -579,6 +579,8 @@ export const declaresIntention = (t: string): boolean => INTENCAO.test(t)
 
 const STILL_TO_PAY = String.raw`ainda\s+vou\s+(?:ter\s+(?:de|que)\s+)?(?:pagar|gastar|quitar)\b`
 const DRIVER_PAYMENT_PLAN = new RegExp('^' + STILL_TO_PAY, 'i')
+const FUTURE_RECEIPT_START = String.raw`(?:ainda\s+)?(?:s[óo]\s+)?(?:vou\s+receber|recebo)\s+(?:r\$\s*)?\d`
+const DRIVER_RECEIPT_PLAN = new RegExp('^' + FUTURE_RECEIPT_START, 'i')
 
 /** Pedido de apagar um lançamento salvo — o assistente não apaga por conversa. */
 export const PEDE_APAGAR = /^\s*(?:por\s+favor\s+)?(?:apaga|apague|apagar|exclui|exclua|excluir|deleta|delete|deletar|remove|remova|remover)\s+(?:o|a|os|as|esse|essa|aquele|aquela|meu|minha)?\s*(?:gasto|despesa|lancamento|lançamento|receita|entrada|registro)s?\b/i
@@ -659,6 +661,10 @@ export function segment(text: string, today = todayISO(), driver?: boolean): { t
   if (driver) {
     for (const m of text.matchAll(new RegExp(String.raw`(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?=${STILL_TO_PAY})`, 'gi'))) {
       push(m.index + m[0].length)
+    }
+    for (const m of text.matchAll(new RegExp(String.raw`(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?=${FUTURE_RECEIPT_START})`, 'gi'))) {
+      const after = m.index + m[0].length
+      if (findAllDates(text.slice(after).split(/[;?!]/)[0], today).some(date => date.kind === 'future')) push(after)
     }
   }
   // Uma baixa anterior continua válida quando a segunda parte é negada.
@@ -2478,6 +2484,7 @@ export function analyzeMessage(
         ambiguity.options = ambiguity.options.map(option => ({ ...option, actions: option.actions?.map(atTime) }))
       }
     }
+    if (opts?.driver && !isQuestion && !passado && temporal?.plan && DRIVER_RECEIPT_PLAN.test(part.text)) ambiguity = undefined
     if (!ambiguity && turnoAmbiguity) ambiguity = turnoAmbiguity
     // "Paguei 50 na farmácia às 9 E 30 NA PADARIA": o 30 tanto é minuto quanto
     // outro gasto. Confirmar uma leitura sozinha gravava R$ 50 às 09:30 com a

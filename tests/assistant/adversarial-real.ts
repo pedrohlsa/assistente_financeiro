@@ -16747,6 +16747,28 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && [first, second, final].every(turn => !turn.response.actions.length)))
   }
 
+  // GAX — jornada realizada e repasse com data futura.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, date, km, hours]] of ([
+      ['rodei 180 hoje mas só recebo 240 amanhã', today, 180, undefined],
+      ['rodei 180 km hoje mas vou receber 240 amanhã', today, 180, undefined],
+      ['ontem rodei 150 km mas só recebo 220,50 amanhã', '2026-11-24', 150, undefined],
+      ['rodei 180 hoje mas recebo 240 daqui a 2 dias', today, 180, undefined],
+      ['trabalhei 7h hoje e ainda vou receber 250,50 amanhã', today, undefined, 7],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [item] = r.response.actions
+      out.push(result('GAX-repasse-futuro-' + i, { message, response: r.response },
+        'Prepara somente a jornada. O repasse fica para quando entrar.',
+        r.response.mode === 'answer_and_actions' && !r.response.unresolved.length
+        && /ainda não aconteceu|intenção futura/i.test(r.response.reply) && r.response.actions.length === 1
+        && item.action.kind === 'work' && item.action.date === date
+        && (km === undefined || item.action.km === km) && (hours === undefined || item.action.hours === hours)))
+    }
+  }
+
   return out
 }
 
