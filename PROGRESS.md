@@ -8380,3 +8380,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Troquei o óleo com 87.500 km e a próxima troca é com 92.500 km” pede o custo. Antes, os 92.500 km podiam virar R$ 92.500,00 ou substituir o hodômetro da troca já feita.
 - Com os dois marcos explícitos, o lembrete usa a diferença. Quando falta o hodômetro da troca, o relato da próxima revisão não altera o hodômetro do veículo. “A cada 5 mil km” fica no intervalo da peça.
 - Os nove casos novos falharam antes da correção. As 72 confirmações simuladas conferiram custo, data, hodômetro e intervalo para óleo, pastilhas e pneus.
+
+### Pedágio e estacionamento pagos pelo passageiro (`GBK`)
+
+- “O pedágio deu 12,90 mas o passageiro pagou” explica quem assumiu o pedágio. Antes, podia propor R$ 12,90 de despesa do motorista.
+- Se o relato também traz o ganho da corrida, a receita continua na proposta com o aplicativo e a data informados. O pagamento direto fica fora do caixa do motorista.
+- Os dez casos falharam antes da correção. A varredura de 180 relatos conferiu pagamento direto, receita junto do relato e despesas efetivamente pagas pelo motorista.

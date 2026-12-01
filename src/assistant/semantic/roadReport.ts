@@ -19,8 +19,18 @@ const ROAD_PAID_BY_DRIVER = new RegExp(String.raw`^${MONEY}\s+de\s+${ROAD_KIND}\
 const ROAD_PASS = new RegExp(String.raw`^passei\s+(?:por\s+(?:um\s+)?|num\s+|no\s+)${ROAD_KIND}\s+(?:de\s+)?${MONEY}$`)
 const ROAD_AUTOMATIC = new RegExp(String.raw`^passei\s+(?:no|pelo)\s+(?<road>sem\s+parar)\s+(?:saiu|debitou|cobrou)\s+${MONEY}$`)
 const ROAD_FUTURE = new RegExp(String.raw`^(?:eu\s+)?(?:vou\s+(?:ter\s+de\s+)?pagar|pago)\s+${MONEY}\s+(?:de|no|em)\s+${ROAD_KIND}$`)
-const ROAD_PASSENGER_PAID = /^(?:(?:o|a)\s+)?passageir[oa]\s+(?:que\s+)?pagou$/
+const PASSENGER_NAME = String.raw`(?:passageir[oa]|cliente)`
+const PASSENGER = String.raw`(?:(?:o|a)\s+)?${PASSENGER_NAME}`
+const PAID_BY_PASSENGER = String.raw`(?:${PASSENGER}\s+(?:que\s+)?pagou(?:\s+diret[oa](?:mente)?)?|quem\s+pagou\s+foi\s+${PASSENGER})`
+const ROAD_PASSENGER_PAID = new RegExp(String.raw`^${PAID_BY_PASSENGER}$`)
+const ROAD_PASSENGER_SUFFIX = new RegExp(String.raw`(?:,\s*|\s+)(?:(?:mas|e|(?:so\s+)?que)\s+)?(?:${PAID_BY_PASSENGER}|(?:foi\s+)?pag[oa]\s+pel[oa]\s+${PASSENGER_NAME})$`)
+const ROAD_PASSENGER_PAYMENT = [
+  new RegExp(String.raw`^${PASSENGER}\s+pagou\s+(?:diretamente\s+)?${MONEY}\s+(?:de|n[ao]|em)\s+${ROAD_KIND}$`),
+  new RegExp(String.raw`^${PASSENGER}\s+pagou\s+(?:diretamente\s+)?(?:(?:o|a)\s+)?${ROAD_KIND}\s+(?:de\s+)?${MONEY}$`),
+]
 const ROAD_OTHER_PAYER = new RegExp(String.raw`^(?:teve|tinha)\s+${ROAD_KIND}\s+de\s+${MONEY}$`)
+const ROAD_OTHER_PAYER_VALUE_FIRST = new RegExp(String.raw`^(?:teve|tinha)\s+${MONEY}\s+de\s+${ROAD_KIND}$`)
+const ROAD_OTHER_PAYER_VALUE_LAST = new RegExp(String.raw`^(?:o\s+)?${ROAD_KIND}\s+(?:(?:foi|de)\s+)?${MONEY}$`)
 const ROAD_ALTERNATIVES = new RegExp(String.raw`^(?:${PAID}\s+)?${MONEY}\s+de\s+${ROAD_KIND}\s+ou\s+(?:foi\s+)?(?<other>\d+(?:[.,]\d+)*)(?:\s+reais?)?$`)
 const APP_AFTER = String.raw`(?:(?:n[ao]|d[ao]|pel[ao]|via)\s+(?<app>${APP}))`
 const RIDE_SUBJECT = new RegExp(String.raw`^(?:a\s+|nessa\s+)?corrida(?:\s+${APP_AFTER})?\s+(?:que\s+)?(?:rendeu|pagou|deu)\s+${MONEY}$`)
@@ -62,13 +72,18 @@ function receipt(text: string) {
     needsOwnReading: !!subject || !!listed && (!listed.groups.verb || /^(?:deu|pagou)$/.test(listed.groups.verb)) }
 }
 
-function charge(text: string, passenger: boolean) {
+function charge(text: string, passengerPaid: boolean) {
+  const passengerSuffix = text.match(ROAD_PASSENGER_SUFFIX)
+  const passengerPayment = ROAD_PASSENGER_PAYMENT.map(re => text.match(re)).find(Boolean)
+  const passenger = passengerPaid || !!passengerSuffix || !!passengerPayment
+  if (passengerSuffix) text = text.slice(0, passengerSuffix.index).trimEnd()
   const paid = text.match(ROAD_BEFORE) || text.match(ROAD_AFTER)
   const future = text.match(ROAD_FUTURE)
   const unknown = text.match(ROAD_PASS)
   const alternatives = text.match(ROAD_ALTERNATIVES)
   if (passenger && (paid || future || alternatives)) return undefined
-  const match = paid || future || unknown || alternatives || (passenger && text.match(ROAD_OTHER_PAYER))
+  const match = paid || future || unknown || alternatives || passengerPayment || (passenger
+    && (text.match(ROAD_OTHER_PAYER) || text.match(ROAD_OTHER_PAYER_VALUE_FIRST) || text.match(ROAD_OTHER_PAYER_VALUE_LAST)))
     || text.match(ROAD_REPORTED) || text.match(ROAD_DEBITED) || text.match(ROAD_AUTOMATIC) || text.match(ROAD_PAID_BY_DRIVER)
   if (!match) return undefined
   const amount = parseMoney(match.groups.amount)
@@ -120,12 +135,13 @@ export function readRoadReport(message: string, today: string): RoadReport | und
   const parts = passed ? passed.slice(1) : text.split(/,\s+(?:e\s+)?|;\s*(?:e\s+)?|\s+e\s+/)
   const passenger = parts.length === 3 && ROAD_PASSENGER_PAID.test(parts[1])
   if (passenger) parts.splice(1, 1)
+  else if (parts.length === 2 && ROAD_PASSENGER_PAID.test(parts[1])) parts.splice(0, 2, parts.join(' e '))
   if (parts.length === 3 && /^(?:nao\s+lembro|nao\s+sei)$/.test(parts[2])) parts.pop()
   if (parts.length === 1) {
     const part = dateAndBody(parts[0], today)
     const fee = part && charge(part.text, false)
-    if (!fee || fee.explicit || fee.second || fee.payer !== 'driver' || part.date?.kind === 'future') return undefined
-    return { payer: 'driver', cost: { kind: 'expense', amount: fee.amount, category: fee.category, description: fee.description, date: part.date?.date } }
+    if (!fee || fee.explicit || fee.second || (fee.payer !== 'driver' && fee.payer !== 'passenger') || part.date?.kind === 'future') return undefined
+    return { payer: fee.payer, cost: { kind: 'expense', amount: fee.amount, category: fee.category, description: fee.description, date: part.date?.date } }
   }
   if (parts.length !== 2) return undefined
   const [first, second] = parts.map(part => dateAndBody(part, today))

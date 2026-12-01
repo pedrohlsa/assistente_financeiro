@@ -17129,6 +17129,34 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
         && saved.vehicle?.odometer === Math.max(85000, installed)))
     }
   }
+
+  // GBK — a despesa quitada diretamente pelo passageiro fica fora do caixa do motorista.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, kind, income, date, platform]] of ([
+      ['o pedágio deu 12,90 mas o passageiro pagou', 'pedágio', 0, today, undefined],
+      ['teve 12,90 de pedágio mas quem pagou foi o passageiro', 'pedágio', 0, today, undefined],
+      ['o passageiro pagou 12,90 de pedágio', 'pedágio', 0, today, undefined],
+      ['a passageira pagou 9,70 no estacionamento ontem', 'estacionamento', 0, '2026-11-24', undefined],
+      ['ontem o pedágio de 12,90 foi pago pela passageira', 'pedágio', 0, '2026-11-24', undefined],
+      ['pedágio 12,90, o cliente pagou direto', 'pedágio', 0, today, undefined],
+      ['o pedágio deu 12,90 que o cliente pagou diretamente', 'pedágio', 0, today, undefined],
+      ['ganhei 80 de corrida e o pedágio de 12,90 foi pago pelo passageiro', 'pedágio', 80, today, undefined],
+      ['ontem ganhei 80 na 99 e o pedágio deu 12,90 mas o passageiro pagou', 'pedágio', 80, '2026-11-24', '99'],
+      ['ganhei 85,40 no inDrive e estacionamento de 22,50 quem pagou foi a passageira', 'estacionamento', 85.4, today, 'inDrive'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const { state: saved } = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const [tx] = saved.transactions
+      out.push(result('GBK-passageiro-pagou-direto-' + i, { message, response, transactions: saved.transactions },
+        'Explica quem pagou e mantém só a receita recebida quando ela foi dita.',
+        response.mode === (income ? 'propose_actions' : 'answer') && !response.unresolved.length
+        && response.reply.toLowerCase().includes('passageiro pagou o ' + kind)
+        && response.actions.length === Number(!!income) && saved.transactions.length === Number(!!income)
+        && (!income || (tx?.type === 'income' && tx.amount === income && tx.date === date && tx.description === platform))))
+    }
+  }
   return out
 }
 

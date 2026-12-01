@@ -2087,11 +2087,17 @@ function prepareRoadReport(input: OrchestratorInput, caps: AssistantCapabilities
   const report = readRoadReport(input.message, today)
   if (!report) return undefined
   const { income, cost, alternative, payer, futureLabel } = report
+  const label = cost.category === 'pedagio' ? 'pedágio' : 'estacionamento'
+  if (!income && payer === 'passenger') {
+    return { draft: null, keepPending: true, focus: input.focus, response: {
+      version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
+      reply: `O passageiro pagou o ${label}. Esse valor ficou fora das suas despesas.`,
+    } }
+  }
   if (!income) return proposeDatedActions(input, [cost], caps, today)
   if (payer === 'driver' && !alternative) return proposeDatedActions(input, [income, cost], caps, today)
 
   const result = proposeDatedActions(input, [income], caps, today)
-  const label = cost.category === 'pedagio' ? 'pedágio' : 'estacionamento'
   if (alternative) {
     return keepActionsAwaitingClarification(input, result, {
       field: 'amount-choice',
