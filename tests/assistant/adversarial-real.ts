@@ -16071,6 +16071,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       pdf.includes('R$ 6.500,00') && pdf.includes('n\\343o substitui extrato')))
   }
 
+  // RVO — alugar ou ter carro próprio: simulação com os números do usuário
+  // (regra 54), empate dito como empate (regra 56), falta dita como falta, e
+  // a pergunta nunca vira "Resultado este mês (dado real)".
+  {
+    const rvo = await import('../../src/services/rentVsOwn')
+    const q = await import('../../src/assistant/rentVsOwnQuestion')
+    const base = { rentWeekly: 600, rentIncludesUpkeep: true, ownInstallment: 1200, ownInsuranceYear: 3600, ownIpvaYear: 2400,
+      ownMaintenancePerKm: 0.15, ownCarValue: 60000, ownDepreciationPct: 10, kmPerMonth: 5000 }
+    const r = rvo.compareRentVsOwn(base)
+    out.push(result('RVO-conta', { rent: r.rentMonthly, own: r.ownMonthly, parts: r.ownParts, cheaper: r.cheaper },
+      'aluguel 600×52/12 = 2600; próprio 1200 + 300 + 200 + 750 + 500 = 2950; alugar mais barato',
+      r.rentMonthly === 2600 && r.ownMonthly === 2950 && r.ownParts.depreciation === 500 && r.cheaper === 'rent' && r.missing.length === 0))
+    const semUpkeep = rvo.compareRentVsOwn({ ...base, rentIncludesUpkeep: false })
+    out.push(result('RVO-aluguel-sem-manutencao', semUpkeep.rentMonthly, 3350, semUpkeep.rentMonthly === 3350))
+    const empate = rvo.compareRentVsOwn({ ...base, ownInstallment: 880 })
+    out.push(result('RVO-empate', [empate.rentMonthly, empate.ownMonthly, empate.cheaper], 'diferença de 30 em 2630 é empate', empate.cheaper === 'tie'))
+    const faltando = rvo.compareRentVsOwn({ ...base, ownIpvaYear: 0, ownCarValue: 0 })
+    out.push(result('RVO-falta', faltando.missing, 'IPVA e valor do carro', faltando.missing.join('|') === 'o IPVA|o valor do carro e a perda de valor por ano'))
+    const sim = ['vale a pena alugar carro ou comprar?', 'compensa mais alugar ou financiar um carro?', 'é melhor ter carro próprio ou alugado?', 'alugado ou quitado, qual sai mais barato pro meu carro?']
+    const nao = ['paguei 450 do aluguel do carro', 'quanto gastei com aluguel do carro?', 'quero comprar um carro', 'recebi o aluguel da casa 1']
+    out.push(result('RVO-reconhece', [sim.map(q.isRentVsOwnQuestion), nao.map(q.isRentVsOwnQuestion)], 'só as perguntas de decisão',
+      sim.every(q.isRentVsOwnQuestion) && !nao.some(q.isRentVsOwnQuestion)))
+    const today = todayISO()
+    for (const m of sim.slice(0, 3)) {
+      const resp = await orchestrate({ state: motoristaRico(today), message: m, today, remoteEnabled: false })
+      out.push(result(`RVO-resposta-${normalizeName(m).replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')}`, resp.response.reply,
+        'aponta a comparação em Meu veículo, sem "dado real" e sem registrar',
+        /Alugar ou ter carro próprio/.test(resp.response.reply) && !/dado real/.test(resp.response.reply) && resp.response.actions.length === 0))
+    }
+    const autonomo = await orchestrate({ state: autonomoRico(today), message: sim[0], today, remoteEnabled: false })
+    out.push(result('RVO-fora-do-motorista', autonomo.response.reply, 'não mostra custos do veículo (regra 3)',
+      /perfil motorista/.test(autonomo.response.reply) && !/km/.test(autonomo.response.reply)))
+  }
+
   return out
 }
 

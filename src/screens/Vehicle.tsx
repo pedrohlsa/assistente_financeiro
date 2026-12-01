@@ -10,6 +10,7 @@ import { fmtBRL, fmtNum, fromISO, parseMoney } from '../utils/format'
 import { EmptyState, Progress, Sheet, useToast } from '../components/ui'
 import { FuelForm, MaintenanceForm } from '../components/forms'
 import { VehicleDocsSection } from '../components/VehicleDocs'
+import { RentVsOwnCard } from '../components/RentVsOwn'
 import { CAR_RESERVE_GOAL, carKmPerDay, carReserve } from '../services/carReserve'
 import { hasGoalNamed } from '../services/ownBenefits'
 import { Link } from 'react-router-dom'
@@ -241,6 +242,7 @@ export default function VehicleScreen() {
       )}
 
       <VehicleDocsSection />
+      <RentVsOwnCard />
       <ConfirmDialog open={!!removal} title="Remover manutenção?" onClose={()=>setRemoval(undefined)} actions={[{label:'Remover',tone:'danger',onClick:()=>{if(removal)dispatch({type:'removeMaintenance',id:removal});setRemoval(undefined)}}]}/>
       {/* MODO MOTORISTA — resumo mês (seção 19) */}
       {m.km > 0 && (

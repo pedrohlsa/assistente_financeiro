@@ -14,6 +14,7 @@ import { editActionFor, findEditCandidates, parseEditRequest, parseSpokenCorrect
 import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
 import { answerBillDueStatement, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
+import { answerRentVsOwn } from './rentVsOwnQuestion'
 import { answerSimpleArithmetic } from './arithmetic'
 import { answerFuelForDistance } from './fuelTrip'
 import { editBlockReason, findGoalByExactName } from './execute'
@@ -3487,6 +3488,9 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     // jeito: mostrava a composição da meta diária.
     const metaDeJuntar = input.message.replace(/^(\s*)(?:a\s+)?minha\s+meta\s+(?:é|e|eh)\s+(juntar|guardar|economizar|poupar)\b/i, '$1quero $2')
     if (metaDeJuntar !== input.message) input = { ...input, message: metaDeJuntar }
+    const alugarOuTer = answerRentVsOwn(input.state, input.message)
+    if (alugarOuTer) return { draft: input.draft || null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: alugarOuTer } }
     const vence = answerBillDueStatement(input.state, input.message)
     if (vence) return { draft: input.draft || null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: vence } }
