@@ -16729,6 +16729,54 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && /Casa Dois Santos.*1\.950,00/.test(combined.response.reply) && combined.focus?.lastQueryPlan?.group === 'origin'))
   }
 
+  // PAL — "de aluguel da casa" precisa filtrar a categoria e a origem.
+  {
+    const today = todayISO()
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    const state = autonomoRico(today)
+    state.transactions.push(
+      { id: 'pal-irmaos', type: 'income', amount: 875, category: 'aluguel', date: lastMonth, origin: 'Casa Dois Irmãos' },
+      { id: 'pal-santos', type: 'income', amount: 1950, category: 'aluguel', date: lastMonth, origin: 'Casa Dois Santos' },
+      { id: 'pal-freela', type: 'income', amount: 700, category: 'freelance', date: lastMonth, origin: 'Casa Dois Irmãos' },
+      { id: 'pal-freela-num', type: 'income', amount: 600, category: 'freelance', date: lastMonth, origin: 'Casa 2' },
+      { id: 'pal-30', type: 'income', amount: 325, category: 'aluguel', date: lastMonth, origin: 'Casa 30' },
+    )
+    const cases = [
+      ['quanto recebi de aluguel da casa dois irmãos no mês passado', 'casa dois irmaos', 875],
+      ['quanto recebi de alugueis da casa dois santos no mês passado', 'casa dois santos', 1950],
+      ['quanto entrou de aluguel da casa dois irmãos no mês passado', 'casa dois irmaos', 875],
+      ['quanto caiu de aluguel da casa dois irmãos no mês passado', 'casa dois irmaos', 875],
+      ['quanto ganhei de aluguel da casa dois irmãos no mês passado', 'casa dois irmaos', 875],
+      ['qnto que eu recebi de aluguel da casa dois irmaos mes passado', 'casa dois irmaos', 875],
+      ['quanto recebi de aluguel da casa 2 no mês passado', 'casa 2', 1200],
+      ['quanto recebi de aluguel da casa número dois no mês passado', 'casa 2', 1200],
+    ] as const
+    for (const [i, [message, origin, amount]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const filter = focus?.lastQueryPlan?.filter
+      out.push(result(`PAL-aluguel-da-origem-${i}`, { message, response, focus }, { origin, amount },
+        response.mode === 'answer' && response.actions.length === 0 && response.reply.includes(fmtBRL(amount))
+        && focus?.lastQuery?.total === amount && filter?.origins?.map(normalizeName).join() === origin
+        && filter.categories?.join() === 'aluguel' && focus.lastQueryPlan?.period.to === lastMonth))
+    }
+    const first = await orchestrate({ state, message: cases[0][0], today, remoteEnabled: false })
+    const next = await orchestrate({ state, message: 'e da casa dois santos', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    const two = await orchestrate({ state, message: 'quanto recebi de aluguel da casa dois irmãos e da casa dois santos no mês passado',
+      today, remoteEnabled: false })
+    out.push(result('PAL-aluguel-da-origem-retoma', { first, next, two }, 'Mantém Aluguéis e os valores separados por origem',
+      next.response.mode === 'answer' && next.response.actions.length === 0 && next.response.reply.includes(fmtBRL(1950))
+      && next.focus?.lastQueryPlan?.filter.categories?.join() === 'aluguel' && next.focus.lastQueryPlan.period.to === lastMonth
+      && two.response.mode === 'answer' && /Casa Dois Irmãos.*875,00/.test(two.response.reply) && /Casa Dois Santos.*1\.950,00/.test(two.response.reply)))
+    const empty = await orchestrate({ state, message: 'quanto recebi de aluguel da casa 3 no mês passado', today, remoteEnabled: false })
+    const unfiltered = await orchestrate({ state, message: 'quanto entrou da casa dois irmãos no mês passado', today, remoteEnabled: false })
+    out.push(result('PAL-aluguel-da-origem-controles', { empty, unfiltered }, 'Sem registro na Casa 3 e R$ 1.575 com freela quando o aluguel não é pedido',
+      empty.response.mode === 'answer' && /nenhum lan[çc]amento/i.test(empty.response.reply) && !empty.response.reply.includes(fmtBRL(325))
+      && unfiltered.response.mode === 'answer' && unfiltered.response.reply.includes(fmtBRL(1575))
+      && [empty, unfiltered].every(turn => turn.response.actions.length === 0)))
+  }
+
   return out
 }
 

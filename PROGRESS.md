@@ -8353,3 +8353,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Quanto entrou da Casa Dois Irmãos no mês passado” somava R$ 875 com os R$ 1.950 da Casa Dois Santos. Agora consulta o nome inteiro. Pedir as duas casas na mesma frase traz os dois valores separados.
 - “Quanto entrou da casa 2 no mês passado” somava também a Casa 20. A Casa 2 passa a devolver R$ 1.200. A retomada “e da casa 3” informa falta de dados mesmo quando a Casa 30 tem registro.
 - Depois de “quanto a casa 2 me rendeu”, “e a casa vinte” mantém o período e troca a origem. “Qual das duas rende mais” usa somente as duas origens consultadas.
+
+### Aluguel recebido de um imóvel específico (PAL)
+
+- “Quanto recebi de aluguel da Casa Dois Irmãos no mês passado” procurava por “aluguel irmaos” e não encontrava o lançamento. Agora filtra pela categoria Aluguéis e pelo nome inteiro. O aluguel de R$ 875 aparece sem o freela de R$ 700 da mesma origem.
+- As formas “quanto entrou”, “quanto caiu” e “qnto que eu recebi” mantêm os dois filtros. “E da casa dois santos” troca a origem e mantém categoria e período.
+- “Quanto entrou da Casa Dois Irmãos” sem recorte de categoria soma as duas receitas, R$ 1.575. Uma origem numerada sem lançamento continua retornando ausência de dados.

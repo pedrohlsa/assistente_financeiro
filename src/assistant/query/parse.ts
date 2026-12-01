@@ -982,6 +982,7 @@ export const isNumberedProperty = (origin: string): boolean => NUMBERED_PROPERTY
 const PROPERTY_NUMBER_END = String.raw`(?=\s*(?:[?.!,;]|$)|\s+(?:n[oe]ss[eo]|n[oe]st[eo]|est[ea]|ess[ea]|hoje|ontem|anteontem|no\s+mes|mes\s+passado|em|e\s+(?:d[aoe]|quanto|qual)|me\s+rendeu|rendeu|caiu|entrou)\b)`
 const SPOKEN_PROPERTY_NUMBER = new RegExp(String.raw`\b(${PROPERTY_KIND})\s+(?:numero\s+)?(\d{1,4}|${NUMBER_WORD_RE.source}(?:\s+e\s+${NUMBER_WORD_RE.source}){0,2})${PROPERTY_NUMBER_END}`, 'gi')
 const PROPERTY_RECEIPT_QUESTION = new RegExp(String.raw`^((?:e\s+)?quanto(?:\s+que)?)\s+(?:[oa]|d[ao])\s+(${PROPERTY_KIND}\s+\d{1,4})\s+(?:(?:me\s+)?rendeu|caiu|entrou)\b`)
+const RENT_FROM_PROPERTY = new RegExp(String.raw`^((?:e\s+)?quanto(?:\s+que)?)(?:\s+eu)?\s+(?:recebi|recebemos|entrou|entraram|ganhei|caiu)\s+de\s+alugue(?:l|is)\s+(?=d[ao]\s+${PROPERTY_KIND}\s+[\p{L}\d])`, 'u')
 
 /** Só troca por algarismo quando o histórico confirma a origem numerada. */
 export function normalizePropertyNumber(state: AppState, text: string): string {
@@ -1005,6 +1006,8 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
   const salaryAsCategory = state.settings.profile === 'clt' && !EXPLICIT_SHARE_QUESTION.test(normalized)
     && SALARY_AMOUNT_QUESTION.test(normalized)
   if (salaryAsCategory) normalized = normalized.replace(SALARY_AMOUNT_QUESTION, '$1quanto recebi de salario')
+  const rentalByName = state.settings.profile === 'autonomo' && RENT_FROM_PROPERTY.test(normalized)
+  if (rentalByName) normalized = normalized.replace(RENT_FROM_PROPERTY, '$1 recebi ')
   if (state.settings.profile === 'autonomo') {
     normalized = normalizePropertyNumber(state, normalized).replace(PROPERTY_RECEIPT_QUESTION,
       (_match, lead: string, origin: string) => `${lead} recebi ${/^(?:casa|kitnet|kitinete) /.test(origin) ? 'da' : 'do'} ${origin}`)
@@ -1601,6 +1604,15 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
       filter.categories = [solta.id]
       rest.consome(normalizeName(solta.nome))
       recognized.push(`categoria ${solta.nome}`)
+    }
+  }
+
+  if (rentalByName && source === 'transactions') {
+    if (filter.origin || filter.origins?.length) {
+      filter.categories = ['aluguel']
+      recognized.push('categoria Aluguéis')
+    } else {
+      incompleto = 'origem do aluguel'
     }
   }
 
