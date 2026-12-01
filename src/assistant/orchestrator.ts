@@ -558,8 +558,18 @@ function runLocal(
   const candidates: AssistantCandidateAction[] = []
   let clarification: AssistantClarification | undefined
 
+  const movementKinds = new Set(['income', 'expense', 'saving'])
+  const personalProfile = input.state.settings.profile === 'autonomo' || input.state.settings.profile === 'clt' || isBusiness(caps)
+  // A previsão declarada não deve herdar a pergunta sobre um valor avulso.
+  const isPersonalRecurrence = (clause: AnalyzedClause) => {
+    if (!personalProfile || clause.intent === 'question' || looksPast(clause.text) || looksNegated(clause.text)) return false
+    const text = normalizeNumberWords(clause.text).text
+    return looksRecurring(text) && /\b(?:sal[aá]rio|aluguel|internet|contas?|mensalidade)\b/i.test(text)
+      && /\d/.test(text) && clause.actions.every(a => movementKinds.has(a.kind))
+  }
+  const personalRecurrences = new Set(analysis.clauses.filter(isPersonalRecurrence))
   // Ambiguidade real (gás) interrompe: pergunta primeiro, registra depois.
-  const ambiguities = analysis.clauses.filter(c => c.ambiguity)
+  const ambiguities = analysis.clauses.filter(c => c.ambiguity && !personalRecurrences.has(c))
   const ambiguous = ambiguities[0]
   const waitingForDate = new Map<AnalyzedClause, ParsedAction[]>()
 
@@ -582,7 +592,6 @@ function runLocal(
   // "Pago 90 de internet todo mês" virava despesa avulsa de 90 e inflava o mês
   // com dinheiro que ainda não saiu. Vale só para movimento de dinheiro: "rodei
   // todo dia" continua sendo registro de trabalho.
-  const MOVIMENTO = new Set(['income', 'expense', 'saving'])
   let recorrenteDeclarada = false
   let intencaoDeclarada = false
   /** Frase que o usuário classifica de dois jeitos, com evidência dos dois. */
@@ -595,8 +604,8 @@ function runLocal(
     // nenhuma. Com valor, tanto faz o parser ter achado a despesa ("pago 90 de
     // internet todo mês") ou não ("minha internet é 90 por mês") — nos dois
     // casos a resposta certa é a mesma, e nos dois é errado registrar hoje.
-    if (looksRecurring(clause.text) && /\d/.test(clause.text)
-      && !clause.actions.some(a => !MOVIMENTO.has(a.kind))) {
+    if (personalRecurrences.has(clause) || (looksRecurring(clause.text) && /\d/.test(clause.text)
+      && clause.actions.every(a => movementKinds.has(a.kind)))) {
       recorrenteDeclarada = true
       continue
     }

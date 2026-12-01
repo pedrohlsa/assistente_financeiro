@@ -15922,6 +15922,23 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('NTF-meta-de-hoje-so-motorista', r, [true, false, false], JSON.stringify(r) === '[true,false,false]'))
   }
 
+  // KA — uma declaração recorrente ditada não movimenta o caixa.
+  {
+    const cases = [
+      ['autonomo', 'o aluguel da casa 1 é 1800 por mês'],
+      ['autonomo', 'é tipo o aluguel da casa dois é mil e duzentos reais por mês né'],
+      ['autonomo', 'o aluguel da casa 1 cai todo dia dez no valor de 1850'],
+      ['clt', 'meu salario é tres mil e duzentos reais todo mês'],
+      ['clt', 'é tipo a internet custa noventa vírgula noventa reais por mês né'],
+      ['negocio', 'meu aluguel do salão é oitocentos por mês'],
+    ] as const
+    for (const [i, [profile, message]] of cases.entries()) {
+      const { response } = await orchestrate({ state: buildState({ profile }), message, today: todayISO(), remoteEnabled: false })
+      out.push(result(`KA-recorrencia-ditada-${i}`, { message, response }, 'Orientação de Planejamento, sem propor lançamento', response.mode === 'answer' &&
+        response.actions.length === 0 && /previs[aã]o/.test(response.reply) && /Planejamento/.test(response.reply)))
+    }
+  }
+
   return out
 }
 

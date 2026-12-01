@@ -8208,3 +8208,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - **Caixinha do carro.** Meu veículo mostra quanto separar por dia e por semana para as trocas, a próxima troca com custo e prazo, e cria a meta "Reserva do carro". O km por dia é o mesmo do custo por km, e as linhas de cada manutenção passaram a usar essa mesma média (`services/carReserve.ts`, `CXR-`).
 - **Número sem dado.** Saldo nunca informado aparecia como "R$ 0,00" na Home e no Planejamento, e o assistente dizia "Seu saldo em conta é R$ 300,00" com a receita de hoje. `balanceInformed()` decide: as telas dizem "Não informado" e o assistente explica como informar (`SLD-`). Custo de combustível por km sem abastecimento vira travessão.
 - **Negócio.** O aviso "Meta 45% concluída, faltam R$ 139,94 para sua meta de hoje" aparecia no salão, ao lado da meta de lucro do mês. Meta diária é do motorista (regra 4, `NTF-`). Os avisos da Home trocam o emoji por ícone de linha, e os exemplos de categoria personalizada seguem o perfil.
+
+### Recorrência declarada por ditado (`KA`)
+
+- “O aluguel da casa 1 é 1800 por mês” e “o aluguel da casa 1 cai todo dia dez no valor de 1850” perguntavam o que ocorreu com o valor. Agora orientam a cadastrar a previsão no Planejamento.
+- “É tipo o aluguel da casa dois é mil e duzentos reais por mês né” e “meu aluguel do salão é oitocentos por mês” criavam propostas de despesa. Agora explicam que são previsões e não propõem lançamento.
+- “Meu salario é tres mil e duzentos reais todo mês” e “é tipo a internet custa noventa vírgula noventa reais por mês né” caíam na ajuda. Agora recebem a mesma orientação de recorrência.
