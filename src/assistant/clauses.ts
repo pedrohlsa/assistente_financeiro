@@ -1751,7 +1751,9 @@ function businessScheduleCommand(text: string): boolean {
 }
 
 const BILL_DAY = String.raw`(?:hoje|hj|ontem|anteontem|amanh[ãa])`
-const BILL_AMOUNT_AND_NAME = String.raw`${CASH_PAIR_VALUE}\s+(?:d[aeo]|n[ao])\s+(?:(?:conta|boleto)\s+d[aeo]\s+)?(?:internet|telefone|celular|energia|luz|[áa]gua|aluguel|condom[íi]nio)(?![\wÀ-ÿ])`
+const BILL_NAME = String.raw`(?:internet|telefone|celular|energia|luz|[áa]gua|aluguel|condom[íi]nio)(?![\wÀ-ÿ])`
+const BILL_AMOUNT_AND_NAME = String.raw`${CASH_PAIR_VALUE}\s+(?:d[aeo]|n[ao])\s+(?:(?:conta|boleto)\s+d[aeo]\s+)?${BILL_NAME}`
+const NAMED_BILL_PAID = new RegExp(String.raw`^(?:(?:eu|j[áa]|tipo|[ée]h?)\s+)*(?:paguei|quitei)\s+(?:(?:o|a|meu|minha)\s+)?(?:(?:conta|boleto)\s+d[aeo]\s+)?(${BILL_NAME})(?:\s+no\s+valor\s+de)?\s+(${CASH_PAIR_VALUE})(?:\s+(?:no|via|por|pelo|com|em)\s+(?:pix|d[ée]bito|dinheiro|esp[ée]cie))?(?:\s+n[ée])?\s*[.!]*$`, 'i')
 const DATED_BILL_ITEM = String.raw`(?:${BILL_DAY}\s+${BILL_AMOUNT_AND_NAME}|${BILL_AMOUNT_AND_NAME}\s+${BILL_DAY}(?![\wÀ-ÿ]))`
 const FIRST_DATED_BILL = new RegExp(String.raw`^((?:(?:eu|j[áa]|tipo|[ée]h?)\s+)*)(?:(${BILL_DAY})\s+(?:paguei|quitei)\s+(${BILL_AMOUNT_AND_NAME})|(?:paguei|quitei)\s+(${DATED_BILL_ITEM}))`, 'i')
 const ANOTHER_DATED_BILL = new RegExp(String.raw`^(?:,\s*(?:e\s+)?|\s+(?:e|mais)\s+)(${DATED_BILL_ITEM})(?=\s*(?:[,;.!?]|$)|\s+(?:e|mais|n[ée]|mas|por[ée]m)(?![\wÀ-ÿ]))`, 'i')
@@ -2067,7 +2069,9 @@ export function analyzeMessage(
     const fuelFirst = opts?.driver && canShareContext ? comandoPrincipal.match(REFUEL_KIND_FIRST) : null
     const linkedRefuel = linkedPair && previousClause?.actions.length === 1 && previousClause.actions[0].kind === 'fuel'
     const expenseFirst = fuelFirst && (fuelFirst[1] || linkedRefuel) ? `abasteci ${fuelFirst[3]} de ${fuelFirst[2]}` : comandoPrincipal
-    const comando = canShareContext ? cashPairCommand(expenseFirst, linkedPair ? inheritedKind : undefined) : expenseFirst
+    const namedBill = !opts?.driver && canShareContext && paymentText === part.text ? expenseFirst.match(NAMED_BILL_PAID) : null
+    const comando = namedBill ? `paguei ${namedBill[2]} de ${namedBill[1]}`
+      : canShareContext ? cashPairCommand(expenseFirst, linkedPair ? inheritedKind : undefined) : expenseFirst
     const businessAction = opts?.business && canShareContext && !looksRecurring(part.text) && !declaresIntention(part.text)
       ? parseBusinessEntry(comandoPrincipal, spokenPayerName) : undefined
     const payrollReceipt = payrollClaim && canShareContext ? readOwnPayrollReceipt(fala) : undefined

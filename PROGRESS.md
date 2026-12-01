@@ -8329,3 +8329,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Quanto recebi de aluguel no mês passado” agora inclui lançamentos classificados em Aluguéis que vieram sem descrição. Na regressão, o total passa de R$ 3.000 para R$ 3.125.
 - “E de cada casa”, “e por imóvel” e “agora por origem” abrem os valores das casas no período em foco. “E por imóvel mês passado” troca também o período.
 - Depois de consultar só a Casa 2, “e de cada casa” volta a incluir as demais origens. “E no total” soma os aluguéis do período. Um freela com a mesma origem continua fora.
+
+### Conta fixa ditada antes do valor (PAH)
+
+- “Paguei minha internet doze vírgula oitenta no pix ontem” caía na ajuda. Agora propõe R$ 12,80 de Internet para ontem. As variantes com “doze e oitenta”, números digitados, Pix e débito seguem o mesmo caminho.
+- “Quitei minha conta de telefone trinta e dois reais hoje” respondia sobre vencimentos. Agora propõe R$ 32 para hoje. “Paguei a água ontem quarenta e vinte por pix” fica em R$ 40,20 para ontem.
+- A correção “na verdade foi quinze e oitenta” só altera o valor. Se Internet já está configurada como conta fixa, a proposta baixa o vencimento pelo valor informado, após confirmação.

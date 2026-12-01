@@ -16525,6 +16525,56 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && total.focus?.lastQueryPlan?.group === 'none' && total.focus.lastQueryPlan.filter.categories?.join() === 'aluguel'))
   }
 
+  // PAH — em conta paga, "minha internet doze e oitenta" tem nome antes do valor.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const cases = [
+      ['paguei minha internet doze vírgula oitenta no pix ontem', [[12.8, 'internet', yesterday]]],
+      ['paguei minha internet doze e oitenta no pix ontem', [[12.8, 'internet', yesterday]]],
+      ['paguei a internet 12,80 no pix ontem', [[12.8, 'internet', yesterday]]],
+      ['paguei a internet 12,80 ontem', [[12.8, 'internet', yesterday]]],
+      ['quitei minha conta de telefone trinta e dois reais hoje', [[32, 'telefone', today]]],
+      ['paguei a água ontem quarenta e vinte por pix', [[40.2, 'agua', yesterday]]],
+      ['paguei minha internet 12,80 com débito ontem', [[12.8, 'internet', yesterday]]],
+      ['ontem eu paguei a internet doze e oitenta e hoje quitei a energia cento e três',
+        [[12.8, 'internet', yesterday], [103, 'energia', today]]],
+      ['não paguei minha internet cinquenta ontem', []],
+      ['paguei minha internet 12,80 ontem?', []],
+      ['vou pagar minha internet trinta e cinco no pix amanhã', []],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const state = buildState({ profile: 'clt' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(({ action }) => action.kind === 'expense'
+        ? [action.amount, normalizeName(action.description), action.date || today] : action.kind)
+      out.push(result(`PAH-conta-antes-valor-${i}`, { message, actual, response }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (expected.length ? response.mode === 'propose_actions' : response.mode === 'answer')))
+    }
+    const state = buildState({ profile: 'clt' })
+    const first = await orchestrate({ state, message: cases[1][0], today, remoteEnabled: false })
+    const second = await orchestrate({ state, message: 'na verdade foi quinze e oitenta', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    const action = second.response.actions[0]?.action
+    const saved = applyBatchPure(state, second.response.actions, { now: { date: today, time: '12:00' } })
+    out.push(result('PAH-conta-antes-valor-corrige', { first, second, saved: saved.state.transactions }, 'Internet de ontem por R$ 15,80, após confirmar',
+      first.response.mode === 'propose_actions' && second.response.mode === 'propose_actions' && second.response.actions.length === 1
+      && action?.kind === 'expense' && action.amount === 15.8 && action.date === yesterday && normalizeName(action.description) === 'internet'
+      && state.transactions.length === 0 && saved.state.transactions.length === 1 && saved.results.every(r => r.ok)))
+
+    state.recurring = [
+      { id: 'pah-internet', name: 'Internet', amount: 45, frequency: 'monthly', dueDay: Number(yesterday.slice(8)),
+        category: 'assinaturas', kind: 'expense', active: true, startDate: yesterday },
+    ]
+    const linked = await orchestrate({ state, message: cases[1][0], today, remoteEnabled: false })
+    const fixed = linked.response.actions[0]?.action
+    out.push(result('PAH-conta-antes-valor-fixa', linked, 'Propõe baixar o vencimento da Internet por R$ 12,80',
+      linked.response.actions.length === 1 && fixed?.kind === 'recurring-confirm' && fixed.recurringId === 'pah-internet'
+      && fixed.occurrenceDate === yesterday && fixed.date === yesterday && fixed.amount === 12.8 && state.transactions.length === 0))
+  }
+
   return out
 }
 
