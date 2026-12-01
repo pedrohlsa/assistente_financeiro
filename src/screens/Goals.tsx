@@ -14,6 +14,8 @@ import { hasGoalNamed, OWN_13TH, OWN_VACATION, own13thDeadline, ownBenefitBasis,
 import { Link } from 'react-router-dom'
 import { isBusiness } from '../services/profile'
 import { FinancialGoal } from '../models/types'
+import { goalFeasibility } from '../services/goalFeasibility'
+import { GoalPaceNotice } from '../components/GoalPaceNotice'
 
 function GoalCard({ g }: { g: FinancialGoal }) {
   const { state: savedState, dispatch } = useStore()
@@ -27,6 +29,11 @@ function GoalCard({ g }: { g: FinancialGoal }) {
   const pct = g.target > 0 ? Math.round((g.saved / g.target) * 100) : 0
   const remaining = Math.max(g.target - g.saved, 0)
   const avg = avgDailyProfit(state)
+  // Quem não é motorista: a régua é o que entra por mês (goalFeasibility).
+  // Com ela conhecida, o alerta pelo lucro médio diário sai de cena para não
+  // dizer a mesma coisa duas vezes com números diferentes.
+  const feasibility = useMemo(() => goalFeasibility(state, g), [state, g])
+  const incomeKnown = !!feasibility && feasibility.level !== 'unknown'
 
   // Ritmo exibido: um só, o escolhido pelo usuário (item 37). As equivalências
   // completas ficam em "Ver detalhes" para não poluir o card.
@@ -44,9 +51,13 @@ function GoalCard({ g }: { g: FinancialGoal }) {
       return { text: 'Defina um prazo ou registre ganhos para eu projetar.', ok: true }
     }
     const days = Math.max(Math.round((fromISO(g.deadline).getTime() - fromISO(todayISO()).getTime()) / 86400000), 1)
-    const perDay = remaining / days
+    // Fora do motorista, o ritmo por mês é o MESMO do aviso de renda
+    // (goalFeasibility): dias ÷ 30 dava R$ 4.082 numa linha e R$ 4.167 na outra.
+    const monthly = feasibility?.monthlyPace
+    const perDay = monthly !== undefined ? monthly * 12 / 365 : remaining / days
+    const monthRate = monthly !== undefined ? monthly : perDay * 30
     const pctOfAvg = avg > 0 ? Math.round((perDay / avg) * 100) : 0
-    if (avg > 0 && perDay > avg * 0.45) {
+    if (avg > 0 && perDay > avg * 0.45 && !incomeKnown) {
       const comfortableDays = Math.ceil(remaining / (avg * 0.3))
       return {
         text: `Para o prazo atual, você precisaria separar ${fmtBRL(perDay)} por dia — ${pctOfAvg}% da sua média de lucro diário. Talvez ${comfortableDays} dias seja mais confortável.`,
@@ -54,14 +65,17 @@ function GoalCard({ g }: { g: FinancialGoal }) {
         suggestion: addDays(todayISO(), comfortableDays),
       }
     }
-    const when = fromISO(g.deadline).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })
-    const rate = perDay * GOAL_CADENCE_DAYS[cadence]
+    // Prazo em outro ano sem o ano escrito ("31 de dezembro" para 2040) parecia
+    // este mês de dezembro. Só fora do motorista, que segue como estava (regra 2).
+    const otherYear = !isDriver(state.settings) && g.deadline.slice(0, 4) !== todayISO().slice(0, 4)
+    const when = fromISO(g.deadline).toLocaleDateString('pt-BR', otherYear ? { day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'long' })
+    const rate = cadence === 'monthly' ? monthRate : perDay * GOAL_CADENCE_DAYS[cadence]
     return {
-      text: `Guardando ${fmtBRL(rate)} ${GOAL_CADENCE_SUFFIX[cadence]}, você chega lá em ${when}.${pctOfAvg > 0 ? ` Isso é ${pctOfAvg}% do seu lucro médio.` : ''}`,
+      text: `Guardando ${fmtBRL(rate)} ${GOAL_CADENCE_SUFFIX[cadence]}, você chega lá em ${when}.${pctOfAvg > 0 && !incomeKnown ? ` Isso é ${pctOfAvg}% do seu lucro médio.` : ''}`,
       ok: true,
-      rates: { day: perDay, week: perDay * 7, month: perDay * 30 },
+      rates: { day: perDay, week: perDay * 7, month: monthRate },
     }
-  }, [g, remaining, avg, cadence])
+  }, [g, remaining, avg, cadence, incomeKnown, feasibility, state.settings])
 
   const doDeposit = () => {
     const v = parseMoney(deposit)
@@ -84,6 +98,9 @@ function GoalCard({ g }: { g: FinancialGoal }) {
       </div>
       <Progress pct={pct} />
       <p className="small muted" style={{ marginTop: 10 }}>{forecast.text}</p>
+      <GoalPaceNotice feasibility={feasibility}
+        onExtend={deadline => { dispatch({ type: 'updateGoal', id: g.id, patch: { deadline, paceKeptAt: undefined } }); toast({ text: 'Prazo ajustado.' }) }}
+        onKeep={() => dispatch({ type: 'updateGoal', id: g.id, patch: { paceKeptAt: todayISO() } })} />
       {(forecast as any).rates && (
         <>
           <button className="link tiny" onClick={() => setShowRates(v => !v)}>

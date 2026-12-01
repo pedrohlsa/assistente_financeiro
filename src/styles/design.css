@@ -711,3 +711,20 @@ button:disabled {
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }
 }
+
+/* Aviso de meta que pesa no mês: informa e oferece saída, nunca bloqueia. */
+.goal-pace {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  min-width: 0;
+}
+.goal-pace p { margin: 0; font-size: 0.875rem; line-height: 1.4; }
+.goal-pace .row { flex-wrap: wrap; gap: 8px; }
+.goal-pace.calm, .goal-pace.invite { background: var(--bg-soft); }
+/* Seção aberta por link direto (Configurações?secao=…) não cola na borda. */
+[id^="secao-"] { scroll-margin-top: 12px; }

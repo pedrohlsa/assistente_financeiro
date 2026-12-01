@@ -16918,6 +16918,94 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('FUL-outra-categoria-nao-mexe', comida.fuelRecords.length, 2, comida.fuelRecords.length === 2))
   }
 
+  // GFE — meta que não cabe no mês. Casa de R$ 700 mil para 2040 pedia ~R$ 4.200
+  // por mês sem aviso nenhum: o card só comparava com o lucro médio por dia, que
+  // é zero para quem não é motorista e não tem histórico. A referência é o que
+  // entra por mês (histórico de meses completos, senão o informado); sem
+  // nenhum dos dois, só convida a informar (regra 43). Motorista não muda.
+  {
+    const gf = await import('../../src/services/goalFeasibility')
+    const q = await import('../../src/assistant/goalFitQuestion')
+    const hoje = todayISO()
+    const casa = { id: 'casa', name: 'Casa', target: 700000, saved: 0, deadline: '2040-12-31', createdAt: hoje }
+    const comMeta = (profile: 'autonomo' | 'driver' | 'clt' | 'negocio', renda?: number, goal: AppState['goals'][number] = casa) => {
+      const st = buildState({ profile })
+      if (renda !== undefined) st.settings.monthlyIncomeEstimate = renda
+      st.goals = [goal]
+      return st
+    }
+
+    const semRenda = gf.goalFeasibility(comMeta('autonomo'), casa, hoje)
+    const msgSemRenda = gf.goalPaceMessage(semRenda)
+    out.push(result('GFE-sem-renda-so-convida', msgSemRenda, 'convite para informar a renda, sem alarme',
+      semRenda?.level === 'unknown' && msgSemRenda?.tone === 'invite' && !/distante|apertad/.test(msgSemRenda.text) && /quanto entra por m[eê]s/i.test(msgSemRenda.text)))
+
+    const longe = gf.goalFeasibility(comMeta('autonomo', 6000), casa, hoje)
+    const msgLonge = gf.goalPaceMessage(longe)
+    out.push(result('GFE-renda-6000-distante', { level: longe?.level, share: longe?.share, msg: msgLonge?.text, sugestao: longe?.suggestedDeadline },
+      'distante: ~R$ 4.200 por mês, cerca de 70% do informado, com prazo sugerido',
+      longe?.level === 'far' && longe.monthlyPace > 4000 && longe.monthlyPace < 4300 && msgLonge?.tone === 'alert'
+        && /bem distante da sua realidade/.test(msgLonge.text)
+        && msgLonge.text.includes(`cerca de ${Math.round(longe.share! * 100)}% do que você recebe, pelo que você informou`)
+        && longe.share! > 0.66 && longe.share! < 0.72
+        && !!longe.suggestedDeadline && longe.suggestedDeadline > casa.deadline))
+    // O prazo sugerido deixa o ritmo em ~30% da renda.
+    const estendida = longe?.suggestedDeadline ? gf.goalFeasibility(comMeta('autonomo', 6000), { ...casa, deadline: longe.suggestedDeadline }, hoje) : null
+    out.push(result('GFE-prazo-sugerido-30', estendida?.share, '≤ 30% e perto disso', !!estendida && estendida.share! <= 0.3 && estendida.share! > 0.28))
+
+    const viagem = { id: 'v', name: 'Viagem', target: 6000, saved: 0, deadline: addDays(hoje, 365), createdAt: hoje }
+    const tranquila = gf.goalFeasibility(comMeta('clt', 6000, viagem), viagem, hoje)
+    out.push(result('GFE-meta-confortavel-sem-aviso', { level: tranquila?.level, msg: gf.goalPaceMessage(tranquila) }, 'ok e nenhuma mensagem',
+      tranquila?.level === 'ok' && gf.goalPaceMessage(tranquila) === undefined))
+
+    const mantida = gf.goalFeasibility(comMeta('autonomo', 6000), { ...casa, paceKeptAt: hoje }, hoje)
+    const msgMantida = gf.goalPaceMessage(mantida)
+    out.push(result('GFE-mantida-nota-calma', msgMantida, 'nota calma, sem repetir o alerta',
+      msgMantida?.tone === 'calm' && /^Seu mês vai ficar apertado/.test(msgMantida.text) && !/Quer estender/.test(msgMantida.text)))
+
+    const motorista = gf.goalFeasibility(comMeta('driver', 6000), casa, hoje)
+    out.push(result('GFE-motorista-sem-mudanca', [motorista, q.answerGoalFitQuestion(comMeta('driver', 6000), 'essa meta cabe no meu mês?', hoje)],
+      [null, undefined], motorista === null && q.answerGoalFitQuestion(comMeta('driver', 6000), 'essa meta cabe no meu mês?', hoje) === undefined))
+
+    // Histórico de dois meses completos vale mais que o informado.
+    const comHistorico = comMeta('autonomo', 20000)
+    const d = fromISO(hoje)
+    comHistorico.transactions = [1, 2].map(back => ({
+      id: `gfe${back}`, type: 'income', amount: 5000, category: 'outros-in',
+      date: toISOdate(new Date(d.getFullYear(), d.getMonth() - back, 10)),
+    })) as AppState['transactions']
+    const ref = gf.incomeReference(comHistorico, hoje)
+    out.push(result('GFE-historico-vale-mais', ref, 'média de 5000 pelo histórico', ref.source === 'history' && ref.monthly === 5000
+      && /pelo seu histórico/.test(gf.goalPaceMessage(gf.goalFeasibility(comHistorico, casa, hoje))?.text || '')))
+    const umMes = comMeta('autonomo')
+    umMes.transactions = [comHistorico.transactions[0]]
+    out.push(result('GFE-um-mes-nao-basta', gf.incomeReference(umMes, hoje).source, 'unknown', gf.incomeReference(umMes, hoje).source === 'unknown'))
+
+    // Backup antigo, sem os campos novos, carrega igual.
+    const antigo = hydrateForTest(JSON.parse(JSON.stringify({ ...buildState({ profile: 'autonomo' }), goals: [{ ...casa }] })))
+    out.push(result('GFE-backup-antigo', [antigo.settings.monthlyIncomeEstimate, antigo.goals[0].paceKeptAt], [undefined, undefined],
+      antigo.settings.monthlyIncomeEstimate === undefined && antigo.goals[0].paceKeptAt === undefined && antigo.goals.length === 1))
+
+    // O assistente responde pelo mesmo cálculo, local, sem registrar nada.
+    const perguntas = ['essa meta cabe no meu mês?', 'minha meta da casa é realista?', 'a meta Casa cabe no meu orçamento?']
+    for (const [i, pergunta] of perguntas.entries()) {
+      const r = await orchestrate({ state: comMeta('autonomo', 6000), message: pergunta, today: hoje, remoteEnabled: false })
+      out.push(result(`GFE-assistente-distante-${i + 1}`, r.response.reply, 'começa por "Não", cita o ritmo e a fonte, nada registrado',
+        r.response.engine === 'local' && r.response.actions.length === 0 && /^Não: a meta Casa pede R\$\s4\.\d{3} por mês/.test(r.response.reply)
+          && /pelo que você informou/.test(r.response.reply) && /Nada foi registrado/.test(r.response.reply)))
+    }
+    const semRendaChat = await orchestrate({ state: comMeta('autonomo'), message: 'essa meta cabe no meu mês?', today: hoje, remoteEnabled: false })
+    out.push(result('GFE-assistente-sem-renda', semRendaChat.response.reply, 'não alarma e diz o que informar',
+      semRendaChat.response.engine === 'local' && semRendaChat.response.actions.length === 0 && /^Ainda não sei/.test(semRendaChat.response.reply)
+        && /Configurações/.test(semRendaChat.response.reply) && !/distante|apertad/.test(semRendaChat.response.reply)))
+    const okChat = await orchestrate({ state: comMeta('clt', 6000, viagem), message: 'essa meta cabe no meu mês?', today: hoje, remoteEnabled: false })
+    out.push(result('GFE-assistente-cabe', okChat.response.reply, 'começa por "Sim"', /^Sim: a meta Viagem pede R\$\s500 por mês/.test(okChat.response.reply)))
+    const mantidaChat = await orchestrate({ state: comMeta('autonomo', 6000, { ...casa, paceKeptAt: hoje }), message: 'essa meta cabe no meu mês?', today: hoje, remoteEnabled: false })
+    out.push(result('GFE-assistente-mantida', mantidaChat.response.reply, 'lembra que a escolha foi manter', /Você escolheu manter assim/.test(mantidaChat.response.reply)))
+    const outras = ['qual minha meta mensal?', 'quanto falta pra meta casa?', 'se eu guardar 500 cabe na meta?', 'minha meta de hoje cabe?']
+    out.push(result('GFE-nao-confunde', outras.map(q.isGoalFitQuestion), 'nenhuma é a pergunta de caber', outras.every(m => !q.isGoalFitQuestion(m))))
+  }
+
   return out
 }
 

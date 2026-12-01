@@ -30,6 +30,9 @@ export default function Onboarding() {
   const [platforms, setPlatforms] = useState<string[]>([])
   const [activity, setActivity] = useState('')
   const [target, setTarget] = useState('')
+  // Quanto entra por mês (não motorista). Sem isso o app não sabe se uma meta
+  // cabe no mês de quem ainda não tem histórico.
+  const [income, setIncome] = useState('')
   // Segunda a sábado já vêm MARCADOS na tela, à vista para ajustar. Começar
   // vazio deixava quem pulava a pergunta sem meta diária e com um aviso na Home.
   const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6])
@@ -38,6 +41,7 @@ export default function Onboarding() {
   const business = isBusiness({ profile })
   const choices = (values: string[]) => values.map((v) => ({ value: v, label: v }))
   const targetValid = !target.trim() || parseMoney(target) > 0
+  const incomeValid = !income.trim() || parseMoney(income) > 0
   const hasName = !!goalName.trim()
   const hasValue = parseMoney(goalValue) > 0
   // Vazio dos dois lados = pular. Só um preenchido = incompleto, não conclui em silêncio.
@@ -45,7 +49,7 @@ export default function Onboarding() {
     !hasName && !goalValue.trim() && !goalDeadline ? 'empty' : hasName && hasValue ? 'complete' : 'partial'
 
   const finish = () => {
-    if (goalState === 'partial' || invalidDeadline || !targetValid) return
+    if (goalState === 'partial' || invalidDeadline || !targetValid || !incomeValid) return
     const driverMode = isDriver({ profile })
     dispatch({
       type: 'settings',
@@ -58,6 +62,7 @@ export default function Onboarding() {
         workDays: days,
         monthlyProfitTarget: parseMoney(target) || 0,
         workPreferences: driver ? { vehicle, insurance, platforms } : { activity: activity.trim() },
+        ...(!driverMode && parseMoney(income) > 0 ? { monthlyIncomeEstimate: parseMoney(income) } : {}),
         // Motorista pensa por dia; os outros perfis, por mês (item 36).
         goalCadence: driverMode ? 'daily' : 'monthly',
       },
@@ -127,6 +132,7 @@ export default function Onboarding() {
                     setActivity('')
                     setDays([])
                     setTarget('')
+                    setIncome('')
                     setVehicle('')
                     setInsurance('')
                     setPlatforms([])
@@ -199,6 +205,15 @@ export default function Onboarding() {
             >
               <MoneyInput value={target} onChange={setTarget} />
             </Field>
+            {!driver && (
+              <Field
+                label="Quanto entra por mês, em média (R$)?"
+                help="Pode ser aproximado. É só para eu avisar quando uma meta não cabe no seu mês."
+                error={incomeValid ? undefined : 'Informe um valor positivo ou deixe em branco.'}
+              >
+                <MoneyInput value={income} onChange={setIncome} />
+              </Field>
+            )}
             <div className="field">
               <span>{business ? 'Dias de atendimento' : 'Dias de trabalho'}</span>
               <ChipRow label="Dias de trabalho" wrap>
@@ -215,7 +230,7 @@ export default function Onboarding() {
                 ))}
               </ChipRow>
             </div>
-            <Button disabled={!targetValid} onClick={() => setStep(3)}>
+            <Button disabled={!targetValid || !incomeValid} onClick={() => setStep(3)}>
               Continuar
             </Button>
             <Button
@@ -226,6 +241,7 @@ export default function Onboarding() {
                 setPlatforms([])
                 setActivity('')
                 setTarget('')
+                setIncome('')
                 setDays([1, 2, 3, 4, 5, 6])
                 setStep(3)
               }}

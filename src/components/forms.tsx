@@ -12,6 +12,8 @@ import { validPaymentDate } from '../services/cards'
 import { sentenceCase } from '../utils/text'
 import { guessCategory, isProfileChoice, initialCategory } from '../data/categories'
 import { defaultIncomeCategory, isBusiness, isDriver } from '../services/profile'
+import { goalFeasibility } from '../services/goalFeasibility'
+import { GoalPaceNotice } from './GoalPaceNotice'
 
 const PAYMENTS = ['Dinheiro', 'Pix', 'Débito', 'Crédito', 'Outro']
 
@@ -248,13 +250,24 @@ export function GoalForm({ onDone, goal, preset }: { onDone: () => void; goal?: 
   const [saved, setSaved] = useState(goal ? String(goal.saved) : '')
   const [deadline, setDeadline] = useState(goal?.deadline || preset?.deadline || '')
   const [askDuplicate, setAskDuplicate] = useState(false)
+  // "Manter assim" no aviso de ritmo. Editar valor ou prazo volta a avaliar.
+  const [keptFor, setKeptFor] = useState('')
 
   // Nome equivalente ignorando acento, caixa e espaços — "Casa" e "  cása" são a mesma coisa.
   const duplicate = findGoalByExactName(state, name, goal?.id)
 
+  const targetValue = parseMoney(target)
+  const paceKey = `${targetValue}|${deadline}`
+  const keptHere = keptFor === paceKey
+  const unchangedPace = !!goal && goal.target === targetValue && (goal.deadline || '') === deadline
+  const paceKeptAt = keptHere ? todayISO() : unchangedPace ? goal?.paceKeptAt : undefined
+  const feasibility = useMemo(() => targetValue > 0 && deadline && !invalidDeadline
+    ? goalFeasibility(state, { target: targetValue, saved: parseMoney(saved) || 0, deadline, paceKeptAt })
+    : null, [state, targetValue, saved, deadline, invalidDeadline, paceKeptAt])
+
   const commit = (mode: 'new' | 'existing') => {
     const t = parseMoney(target)
-    const patch = { target: t, saved: parseMoney(saved) || 0, deadline: deadline || undefined }
+    const patch = { target: t, saved: parseMoney(saved) || 0, deadline: deadline || undefined, paceKeptAt }
     if (mode === 'existing' && duplicate) {
       dispatch({ type: 'updateGoal', id: duplicate.id, patch })
       toast({ text: `Meta "${duplicate.name}" atualizada.` })
@@ -284,6 +297,9 @@ export function GoalForm({ onDone, goal, preset }: { onDone: () => void; goal?: 
         <div className="field"><label>Já guardado (R$)</label><MoneyInput aria-label="Já guardado (R$)" value={saved} onChange={setSaved} /></div>
         <div className="field full"><label>Prazo desejado (opcional)</label><DateField label="Prazo desejado" value={deadline} onChange={setDeadline} onInvalidChange={setInvalidDeadline}/></div>
       </div>
+      <GoalPaceNotice feasibility={feasibility} hideInvite
+        onExtend={setDeadline}
+        onKeep={() => setKeptFor(paceKey)} />
       {duplicate && !askDuplicate && (
         <p className="tiny" style={{ color: 'var(--warning)' }}>
           Já existe uma meta chamada “{duplicate.name}”. Vou confirmar com você antes de salvar.

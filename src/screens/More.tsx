@@ -186,12 +186,12 @@ export default function More() {
           <span className="grow"><span className="more-row-title">Configurações</span><span className="tiny">Perfil, metas, custos e notificações</span></span>
           <span className="more-chev">{Ic.chevron}</span>
         </Link>
-        <Link to="/config" className="more-row">
+        <Link to="/config?secao=backup" className="more-row">
           <span className="more-ic">{Ic.save}</span>
           <span className="grow"><span className="more-row-title">Backup e exportação</span><span className="tiny">{backupStatusText(backupStatus(state))}</span></span>
           <span className="more-chev">{Ic.chevron}</span>
         </Link>
-        <Link to="/config" className="more-row">
+        <Link to="/config?secao=privacidade" className="more-row">
           <span className="more-ic">{Ic.shield}</span>
           <span className="grow"><span className="more-row-title">Privacidade e assistente</span><span className="tiny">O que sai do aparelho e o que o assistente aprende</span></span>
           <span className="more-chev">{Ic.chevron}</span>

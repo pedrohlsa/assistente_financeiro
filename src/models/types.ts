@@ -176,6 +176,12 @@ export interface FinancialGoal {
   deadline?: string // YYYY-MM-DD
   createdAt: string
   done?: boolean
+  /**
+   * Dia (AAAA-MM-DD) em que o usuário viu que o ritmo da meta pesa no mês e
+   * escolheu "Manter assim". O card troca o alerta por uma nota calma.
+   * Ausente = nunca escolheu; editar valor ou prazo volta a avaliar.
+   */
+  paceKeptAt?: string
 }
 
 export interface Deficit {
@@ -498,6 +504,13 @@ export interface Settings {
   backupReminderSnoozedUntil?: string
   monthlyTargetConfirmed?: boolean
   monthlyProfitTarget: number // objetivo de lucro mensal
+  /**
+   * Quanto entra por mês, em média, dito pelo usuário (não motorista). Só serve
+   * de referência para avisar quando uma meta não cabe no mês; com dois meses
+   * completos de entradas registradas, o histórico vale mais. Ausente = não
+   * informado (dado antigo não tem o campo).
+   */
+  monthlyIncomeEstimate?: number
   safetyMarginPct: number
   workDays: number[] // 0-6 (dom-sáb)
   homeCards: string[]

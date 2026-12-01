@@ -15,6 +15,7 @@ import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
 import { answerBillDueStatement, answerFutureDailyGoal, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
 import { answerRentVsOwn } from './rentVsOwnQuestion'
+import { answerGoalFitQuestion } from './goalFitQuestion'
 import { answerVehicleDocQuestion } from './vehicleDocQuestions'
 import { answerWorldFact } from './worldFacts'
 import { answerSimpleArithmetic } from './arithmetic'
@@ -3604,6 +3605,10 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     const documento = answerVehicleDocQuestion(input.state, input.message, today)
     if (documento) return { draft: input.draft || null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: documento } }
+    // "Essa meta cabe no meu mês?": o mesmo cálculo do card de Metas, local.
+    const cabe = answerGoalFitQuestion(input.state, input.message, today)
+    if (cabe) return { draft: input.draft || null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: cabe } }
     const alugarOuTer = answerRentVsOwn(input.state, input.message)
     if (alugarOuTer) return { draft: input.draft || null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: alugarOuTer } }

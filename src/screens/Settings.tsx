@@ -2,8 +2,8 @@ import { stateForGoalDisplay } from '../services/displayTarget'
 import { Moon, Sun } from 'lucide-react'
 import { Avatar, Chip, ChipRow, Picker, ProfileCard } from '../components/design'
 // Configurações (seções 34, 35, 36 — backup/exportação/privacidade)
-import React, { useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { resetAllData, useStore } from '../store/store'
 import { monthKey, parseMoney, todayISO, uid } from '../utils/format'
 import { ConfirmDialog, MoneyInput, useToast } from '../components/ui'
@@ -28,6 +28,19 @@ export default function SettingsScreen() {
   const { state, dispatch } = useStore()
   const toast = useToast()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const secao = searchParams.get('secao')
+  // Mais → "Backup e exportação" abre direto na seção. O rAF espera o
+  // window.scrollTo(0, 0) que o App faz em toda navegação nova; a segunda
+  // passada corrige o deslocamento da animação de entrada (.fade-slide, 0,18 s),
+  // que ainda está em curso no primeiro quadro e deixava o card 17 px acima.
+  useEffect(() => {
+    if (!secao) return
+    const go = () => document.getElementById(`secao-${secao}`)?.scrollIntoView({ block: 'start' })
+    const frame = requestAnimationFrame(go)
+    const settle = window.setTimeout(go, 220)
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(settle) }
+  }, [secao])
   const s = stateForGoalDisplay(state).settings
   const driverMode = isDriver(s)
   const businessMode = isBusiness(s)
@@ -147,11 +160,19 @@ export default function SettingsScreen() {
           </div>
         </div>
       ) : businessMode ? (
-        <BusinessTargetField key={s.monthlyProfitTarget} label={monthlyTargetLabel(s)} value={s.monthlyProfitTarget} onSave={monthlyProfitTarget =>
-          dispatch({ type: 'settings', patch: { monthlyProfitTarget } })} />
+        <>
+          <BusinessTargetField key={s.monthlyProfitTarget} label={monthlyTargetLabel(s)} value={s.monthlyProfitTarget} onSave={monthlyProfitTarget =>
+            dispatch({ type: 'settings', patch: { monthlyProfitTarget } })} />
+          <div className="card stack" id="secao-renda">
+            <IncomeEstimateField key={s.monthlyIncomeEstimate ?? ''} value={s.monthlyIncomeEstimate}
+              onSave={monthlyIncomeEstimate => dispatch({ type: 'settings', patch: { monthlyIncomeEstimate } })} />
+          </div>
+        </>
       ) : (
-        <div className="card stack">
+        <div className="card stack" id="secao-renda">
           <h3>Planejamento mensal</h3>
+          <IncomeEstimateField key={s.monthlyIncomeEstimate ?? ''} value={s.monthlyIncomeEstimate}
+            onSave={monthlyIncomeEstimate => dispatch({ type: 'settings', patch: { monthlyIncomeEstimate } })} />
           <div className="field"><label>Quanto deseja guardar por mês (R$)</label>
             <SettingsMoney aria-label="Quanto deseja guardar por mês (R$)" key={s.monthlyProfitTarget} value={s.monthlyProfitTarget} onSave={v=>dispatch({type:'settings',patch:{monthlyProfitTarget:v}})}/></div>
           <div className="field"><label>Margem de segurança (%)</label>
@@ -259,7 +280,7 @@ export default function SettingsScreen() {
       </div>
 
       {/* PRIVACIDADE E IA (14.11) */}
-      <div className="card stack">
+      <div className="card stack" id="secao-privacidade">
         <h3>Privacidade e uso da IA</h3>
         <p className="tiny">
           <strong>Armazenados no seu aparelho:</strong> suas movimentações, contas, metas, categorias,
@@ -317,7 +338,7 @@ export default function SettingsScreen() {
         </div>
       </div>
 
-      <div className="card stack">
+      <div className="card stack" id="secao-backup">
         <h3>Dados, backup e exportação</h3>
         <div className="field"><span>Comprovante de renda: meses completos</span>
           <ChipRow label="Meses do comprovante">{[3, 6, 12].map(n => <Chip key={n} selected={reportMonths === n} onClick={() => setReportMonths(n)}>{n} meses</Chip>)}</ChipRow>
@@ -423,6 +444,23 @@ function BusinessTargetField({ label, value, onSave }: { label: string; value: n
         const amount = parseMoney(event.target.value)
         if (Number.isFinite(amount) && amount >= 0 && amount !== value) onSave(amount)
       }} />
+    </div>
+  )
+}
+
+/** Vazio = não informado (o campo some do estado), nunca "R$ 0,00 de renda". */
+function IncomeEstimateField({ value, onSave }: { value?: number; onSave: (value: number | undefined) => void }) {
+  const [text, setText] = useState(value ? String(value) : '')
+  return (
+    <div className="field">
+      <label htmlFor="income-estimate">Quanto entra por mês, em média (R$)?</label>
+      <MoneyInput id="income-estimate" value={text} onChange={setText} onBlur={e => {
+        const raw = e.target.value.trim()
+        if (!raw) { if (value !== undefined) onSave(undefined); return }
+        const n = parseMoney(raw)
+        if (Number.isFinite(n) && n > 0) { if (n !== value) onSave(n) } else setText(value ? String(value) : '')
+      }} />
+      <span className="tiny">Pode ser aproximado. É só para eu avisar quando uma meta não cabe no seu mês.</span>
     </div>
   )
 }
