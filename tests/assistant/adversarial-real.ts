@@ -16767,6 +16767,25 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
 
   }
 
+  // SLD — cobertura do saldo sem saldo informado: nem "Faltam" nem aviso de
+  // "saldo não cobre" (regra 50); com saldo informado, tudo como antes.
+  {
+    const { balanceOutlook, balanceOutlookText, notifications } = await import('../../src/services/calc')
+    const hoje = todayISO()
+    const st = buildState({ profile: 'driver' })
+    st.settings.balance = 0
+    delete st.settings.balanceAsOf
+    st.recurring = [{ id: 'al', name: 'Aluguel', amount: 900, frequency: 'monthly', dueDay: Number(addDays(hoje, 2).slice(8, 10)), startDate: addDays(hoje, 2), category: 'casa', kind: 'expense', active: true }] as AppState['recurring']
+    const o = balanceOutlook(st, 7)
+    const txt = balanceOutlookText(o)
+    out.push(result('SLD-cobertura-sem-saldo', { ok: o.ok, txt, aviso: notifications(st).some(n => n.id === 'balance-short') },
+      'sem veredito, pede o saldo, sem aviso de falta', o.ok === undefined && /Informe o saldo/.test(txt) && !/Faltam/.test(txt) && !notifications(st).some(n => n.id === 'balance-short')))
+    const com = { ...st, settings: { ...st.settings, balance: 100, balanceAsOf: `${addDays(hoje, -1)}T08:00` } }
+    const o2 = balanceOutlook(com, 7)
+    out.push(result('SLD-cobertura-com-saldo', { ok: o2.ok, txt: balanceOutlookText(o2) }, 'falta 800 e avisa',
+      o2.ok === false && /Faltam R\$\s?800,00/.test(balanceOutlookText(o2).replace(/ /g, ' ')) && notifications(com).some(n => n.id === 'balance-short')))
+  }
+
   return out
 }
 

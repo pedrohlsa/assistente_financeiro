@@ -1067,6 +1067,8 @@ export interface BalanceOutlook {
   leftover: number           // quanto sobra após as contas (0 se falta)
   needPerDay: number         // ritmo diário para cobrir o buraco até o vencimento
   ok?: boolean               // undefined quando não se pode afirmar cobertura
+  /** Saldo nunca informado: sem âncora, cobrir ou faltar é chute (regra 50). */
+  unknownBalance?: boolean
 }
 
 export function balanceOutlook(s: AppState, horizon = 7, today = todayISO()): BalanceOutlook {
@@ -1083,14 +1085,16 @@ export function balanceOutlook(s: AppState, horizon = 7, today = todayISO()): Ba
   const daysToCover = bills.length ? Math.max(Math.min(...bills.map(b => b.inDays)), 1) : horizon
   const needPerDay = shortfall > 0 ? shortfall / daysToCover : 0
   const uncertainTotal = unconfirmed.reduce((sum, b) => sum + b.amount, 0)
-  const ok = ambiguousBalance ? undefined : diff < -0.009 ? false : diff - uncertainTotal < -0.009 ? undefined : true
-  return { balance, billsSoon, horizon, bills, shortfall, leftover, needPerDay, ok, unconfirmed, ambiguousBalance }
+  const unknownBalance = !balanceInformed(s)
+  const ok = ambiguousBalance || unknownBalance ? undefined : diff < -0.009 ? false : diff - uncertainTotal < -0.009 ? undefined : true
+  return { balance, billsSoon, horizon, bills, shortfall, leftover, needPerDay, ok, unconfirmed, ambiguousBalance, ...(unknownBalance ? { unknownBalance } : {}) }
 }
 
 /** A mesma cobertura na Home, nos avisos e no resumo do chat. */
 export function balanceOutlookText(o: BalanceOutlook): string {
   if (o.ambiguousBalance) return 'Não consigo confirmar a cobertura: há saldo legado de cartão com pagamentos sem conciliação. Confira o saldo e reconcilie esses pagamentos.'
   const scope = `Compromissos vencidos e dos próximos ${o.horizon} dias: ${fmtBRL(o.billsSoon)}.`
+  if (o.unknownBalance) return `${scope} Informe o saldo da conta para eu dizer se ele cobre.`
   const verdict = o.ok === true ? ` O saldo cobre esse total; sobra ${fmtBRL(o.leftover)}.`
     : o.ok === false ? ` Faltam ${fmtBRL(o.shortfall)}.`
       : ' Ainda não dá para confirmar se o saldo cobre tudo.'
@@ -1341,7 +1345,7 @@ export function notifications(s: AppState): Insight[] {
   // MODO BANCO: saldo não cobre as contas próximas → aviso auto-adaptativo
   if (currentBalance(s) > 0 || s.recurring.length > 0 || s.cards?.length || s.installments?.length) {
     const bo = balanceOutlook(s, 7)
-    if (bo.bills.length && bo.shortfall > 1 && !bo.ambiguousBalance) {
+    if (bo.bills.length && bo.shortfall > 1 && !bo.ambiguousBalance && !bo.unknownBalance) {
       out.push({
         id: 'balance-short', icon: '🏦',
         title: 'Saldo não cobre os compromissos próximos',

@@ -180,8 +180,7 @@ export default function Home() {
         </div>
         {(outlook.bills.length > 0 || outlook.unconfirmed.length > 0 || outlook.ambiguousBalance) && (
           <p className="tiny" style={{ marginTop: 8, color: !informed ? 'var(--muted)' : outlook.ok === true ? 'var(--positive)' : outlook.ok === false ? 'var(--danger)' : 'var(--muted)' }}>
-            {informed ? balanceOutlookText(outlook)
-              : `Compromissos vencidos e dos próximos ${outlook.horizon} dias: ${fmtBRL(outlook.billsSoon)}. Informe o saldo para eu dizer se ele cobre.`}
+            {balanceOutlookText(outlook)}
           </p>
         )}
       </div>
