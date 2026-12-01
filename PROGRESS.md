@@ -8404,3 +8404,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Qual foi melhor no mês a Uber ou a 99 descontando gasolina?” explica que faltam custos separados por plataforma. Antes, a resposta podia classificar os aplicativos pelo total recebido.
 - A mesma limitação aparece em perguntas sobre “quanto sobrou”, pedágio e comparação entre valores brutos e líquidos. A continuação “e na semana passada?” conserva o pedido de resultado líquido.
 - Os nove casos falharam antes da correção. A varredura passou em 84 conversas, incluindo as consultas explícitas de faturamento antes dos custos.
+
+### Tempo e distância até o cliente na oferta (`GBO`)
+
+- “Corrida de 18,50, 3 km até o cliente e 8 km de viagem” usa 11 km. Se a frase informa 5 minutos para buscar e 16 de viagem, a projeção por hora usa 21 minutos.
+- “Com o cliente” e “levando a cliente” identificam o trecho com passageiro. Uma correção posterior de quilometragem da busca altera só esse trecho.
+- Os seis casos falharam antes da correção. Em 72 conversas simuladas, distância, duração e valor bruto por km bateram com a conta dos valores informados, inclusive após a correção.

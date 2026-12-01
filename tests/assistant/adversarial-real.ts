@@ -17257,6 +17257,34 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
         safe(first) && safe(later)))
     }
   }
+
+  // GBO — "cliente" nomeia o embarque e o trecho de viagem da oferta.
+  {
+    const today = '2026-11-25'
+    const state = motoristaRico(today)
+    const ask = (message: string, focus?: Awaited<ReturnType<typeof orchestrate>>['focus']) =>
+      orchestrate({ state, today, message, focus, remoteEnabled: false })
+    for (const [i, [message, km, minutes, gross]] of ([
+      ['corrida de 18,50 com 3 km até o cliente e 8 km de viagem, 5 min até o cliente e 16 min de viagem, vale a pena?', 11, 21, '1,68'],
+      ['corrida de 22 por 4 km pra cliente e 10 km de viagem, 7 min até a cliente e 15 min de viagem, compensa?', 14, 22, '1,57'],
+      ['corrida de 26,75 por 4 km até a cliente e 10 km até o destino, 6 min pra cliente e 18 com a cliente, vale a pena?', 14, 24, '1,91'],
+      ['corrida de 25 reais, 3 km para o cliente e 12 km levando a cliente, 7 min para o cliente e 17 min levando a cliente, compensa?', 15, 24, '1,67'],
+      ['corrida de 29,90, 8 km e 3 km até o cliente, 10 min até o cliente e 12 min no trecho com o cliente, compensa?', 11, 22, '2,72'],
+    ] as const).entries()) {
+      const { response } = await ask(message)
+      out.push(result('GBO-embarque-e-viagem-do-cliente-' + i, { message, response },
+        'Soma a ida até o cliente e o trecho da viagem tanto na distância quanto no tempo.',
+        response.mode === 'answer' && !response.actions.length && !response.unresolved.length
+        && response.reply.includes(km + ' km no total') && response.reply.includes(minutes + ' min informados')
+        && response.reply.includes(gross + '/km bruto')))
+    }
+    const before = await ask('corrida de 18,50 3 km até o passageiro e 8 km de viagem, 5 min até o passageiro e 16 min de viagem, compensa?')
+    const after = await ask('na verdade foram 4 km até o cliente', before.focus)
+    out.push(result('GBO-corrige-a-distancia-ate-o-cliente', { before: before.response, after: after.response },
+      'Muda só a distância até o cliente e conserva o tempo e o restante da oferta.',
+      before.response.reply.includes('11 km no total') && after.response.mode === 'answer' && !after.response.actions.length
+      && after.response.reply.includes('12 km no total') && after.response.reply.includes('21 min informados')))
+  }
   return out
 }
 
