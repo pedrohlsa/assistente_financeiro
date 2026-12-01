@@ -16570,6 +16570,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAR — horário ou plataforma antes do "não" não vira movimentação.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, message] of [
+      'hoje cedo não fiz 240,70 na 99',
+      'de manhã não ganhei 240,70 na 99',
+      'na 99 não fiz 240,70 hoje',
+      'ontem de manhã não rodei 160 km',
+      'de manhã não gastei 50 de etanol',
+      'outra hora não fiz 240,70 na 99',
+    ].entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('GAR-relato-negado-' + i, { message, response: r.response }, 'Relato negado não propõe ações',
+        r.response.mode === 'answer' && !r.response.actions.length && /não aconteceu|não registrei/i.test(r.response.reply)))
+    }
+    const mixed = await orchestrate({ state, today, message: 'outra hora não fiz 240,70 na 99 mas fiz 120 na Uber', remoteEnabled: false })
+    const [gain] = mixed.response.actions
+    out.push(result('GAR-receita-afirmada-apos-negacao', mixed.response, 'Prepara apenas R$ 120 da Uber',
+      mixed.response.mode === 'propose_actions' && mixed.response.actions.length === 1 && gain.action.kind === 'income'
+      && gain.action.amount === 120 && gain.action.description === 'Uber'))
+    const work = await orchestrate({ state, today, message: 'de noite não trabalhei 7h mas rodei 35 km', remoteEnabled: false })
+    const [distance] = work.response.actions
+    out.push(result('GAR-distancia-afirmada-apos-negacao', work.response, 'Conserva somente os 35 km informados',
+      work.response.mode === 'propose_actions' && work.response.actions.length === 1 && distance.action.kind === 'work'
+      && distance.action.km === 35 && !distance.action.hours))
+
+    const narrowed = await orchestrate({ state, today, message: 'ontem de manhã não rodei 160 km só rodei 110 km', remoteEnabled: false })
+    const [onlyDistance] = narrowed.response.actions
+    out.push(result('GAR-distancia-corrigida-com-so', narrowed.response, 'Propõe somente 110 km de ontem',
+      narrowed.response.mode === 'propose_actions' && narrowed.response.actions.length === 1 && onlyDistance.action.kind === 'work'
+      && onlyDistance.action.km === 110 && onlyDistance.action.date === '2026-11-24'))
+  }
+
   return out
 }
 

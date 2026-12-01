@@ -8267,3 +8267,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Quanto fiz na Uber ontem e na 99 hoje?” consulta cada plataforma no próprio dia. Antes, a resposta podia usar ontem para as duas ou recorrer ao mês em perguntas com “dia 24” e “dia 22”.
 - A resposta mostra o valor confirmado de cada plataforma com a data correspondente. Quando falta receita registrada para uma delas no dia pedido, avisa nessa linha.
 - Uma sondagem de 288 consultas variou os apps, os dias, a frase e a ausência de receita. Todas retornaram apenas os valores do aplicativo e do dia pedidos.
+
+### Negação depois de horário ou plataforma (`GAR`)
+
+- “Hoje cedo não fiz 240,70 na 99” já não propõe receita. O mesmo vale quando a frase começa pelo turno ou pela plataforma. Antes, a palavra antes do “não” permitia interpretar um fato negado como receita, abastecimento ou jornada.
+- Em “ontem de manhã não rodei 160 km, só rodei 110 km”, a proposta conserva os 110 km e o dia. Um ganho afirmado depois de “mas” também fica na proposta, enquanto o ganho negado fica de fora.
+- Em 96 sondagens avulsas, nenhuma parte negada gerou lançamento. Quando havia um ganho afirmado em seguida, a confirmação salvou só esse valor.

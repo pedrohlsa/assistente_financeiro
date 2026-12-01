@@ -5901,7 +5901,7 @@ Confirmar?`,
       // parte da correção — e nada pode sugerir registro.
       // "Na verdade foi ontem", "muda pra alimentação" sem nada na tela: é
       // CORREÇÃO sem alvo, não negação. "Isso não aconteceu" era falso.
-      reply = negadas.every(c => looksNegated(c.text))
+      reply = negadas.every(c => looksNegated(c.text, caps.isDriver))
         ? 'Entendi que isso não aconteceu — não registrei nada. Se quiser lançar outra coisa, é só me dizer.'
         // Com proposta na tela, dizer que não há proposta é falso: o conserto
         // não foi entendido, e a proposta continua lá.

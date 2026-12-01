@@ -314,7 +314,14 @@ const DENIED_PLATFORM_PAYMENT = /^\s*(?:[\p{Extended_Pictographic}\uFE0F\s]+)?(?
 // que NÃO saiu. Sem isso, a lista de itens gravava os R$ 30 negados.
 const DENIED_ITEM = /^\s*(?:(?:e|mas)\s+)?(?:(?:hoje|hj|ontem|anteontem)\s+)?(?:nada|zero|0)\s+de\s+\p{L}/iu
 
-export const looksNegated = (t: string): boolean => NEGATED_STATEMENT.test(t) || DENIED_PLATFORM_PAYMENT.test(t) || DENIED_ITEM.test(t)
+const DRIVER_NEGATION_LEAD = String.raw`(?:eu|e|mas|hoje|hj|ontem|anteontem|ainda|cedo|mais\s+cedo|outra\s+hora|(?:de|pela|na|[àa])\s+(?:manh[ãa]|tarde|noite|madrugada)|(?:n[ao]|pel[ao])\s+(?:uber|99|in\s*drive[r]?))`
+const DRIVER_NEGATED_STATEMENT = new RegExp(
+  String.raw`^\s*(?:${DRIVER_NEGATION_LEAD}[\s,]+){1,5}(?:${NEGATION_HEAD}|${SHORT_NEGATION_HEAD})`, 'i',
+)
+
+export const looksNegated = (t: string, driver?: boolean): boolean =>
+  NEGATED_STATEMENT.test(t) || DENIED_PLATFORM_PAYMENT.test(t) || DENIED_ITEM.test(t)
+  || (!!driver && DRIVER_NEGATED_STATEMENT.test(t))
 
 const CONTRAST_VERB = 'paguei|gastei|comprei|recebi|ganhei|faturei|abasteci|saiu|entrou|caiu'
 const CONTRAST_TIME = String.raw`(?<lead>(?:(?:eu|hoje|hj|ontem|ont|anteontem)\s+){0,3})`
@@ -618,7 +625,7 @@ const PROTECTED: RegExp[] = [
 
 const DIA_RELATIVO = /\b(?:n[ao]\s+)?(?:dia\s+seguinte|outro\s+dia|(?:um|1|dois|2|tr[êe]s|3)\s+dias?\s+(?:depois|antes)|dia\s+anterior|v[ée]spera)\b/i
 
-export function segment(text: string, today = todayISO()): { text: string; start: number; end: number }[] {
+export function segment(text: string, today = todayISO(), driver?: boolean): { text: string; start: number; end: number }[] {
   const guarded: [number, number][] = financedCardMentions(text).map(m => [m.index!, m.index! + m[0].length])
   for (const re of PROTECTED) {
     for (const m of text.matchAll(re)) {
@@ -667,9 +674,10 @@ export function segment(text: string, today = todayISO()): { text: string; start
     if (new RegExp(String.raw`^(?:(?:a|o|na|no)\s+)?(?:uber|99|in\s*driver?)\b|^(?:eu\s+)?(?:${PAST_MONEY_VERBS})\b`, 'iu').test(rest)) push(after)
   }
   // A ressalva afirmativa tem escopo próprio: “não gastei 100, só paguei 20”.
-  for (const m of text.matchAll(new RegExp(String.raw`\s+(?:s[óo]|apenas|somente)\s+(?=(?:eu\s+)?(?:${PAST_MONEY_VERBS})\b)`, 'gi'))) {
+  const affirmativeVerbs = driver ? `${PAST_MONEY_VERBS}|rodei|trabalhei|dirigi|andei|percorri` : PAST_MONEY_VERBS
+  for (const m of text.matchAll(new RegExp(String.raw`\s+(?:s[óo]|apenas|somente)\s+(?=(?:eu\s+)?(?:${affirmativeVerbs})\b)`, 'gi'))) {
     const previous = Math.max(...[...cuts].filter(cut => cut <= m.index))
-    if (looksNegated(text.slice(previous, m.index))) push(m.index + m[0].length)
+    if (looksNegated(text.slice(previous, m.index), driver)) push(m.index + m[0].length)
   }
   // Duas PERGUNTAS na mesma frase: "quanto gastei com combustível…, e quanto
   // isso representa do faturamento?". Juntas, o planejador lia uma consulta
@@ -1744,8 +1752,8 @@ export function analyzeMessage(
   const { text: digits } = normalizeNumberWords(original)
   const normalized = opts?.driver ? explicitDriverDistance(digits) : digits
 
-  const originalParts = segment(original, today)
-  const normalizedParts = segment(normalized, today)
+  const originalParts = segment(original, today, opts?.driver)
+  const normalizedParts = segment(normalized, today, opts?.driver)
   // Os dois textos podem ter contagens diferentes de cláusula quando a
   // conversão muda a pontuação; nesse caso analisamos o texto normalizado
   // inteiro como uma cláusula só, para nunca perder conteúdo.
@@ -1779,7 +1787,7 @@ export function analyzeMessage(
       || PROSPECTIVE_RIDE.test(part.text) || RIDE_CONDITIONAL.test(part.text) || NEXT_RIDE_DISTANCE.test(part.text))
     const compareOffers = RIDE_COMPARISON_REQUEST.test(part.text) && /\b(?:corridas?|ofertas?)\b/i.test(part.text)
     const isQuestion = !isConversation && (looksLikeQuestion(part.text) || evaluateOffer || compareOffers)
-    const negated = looksNegated(part.text)
+    const negated = looksNegated(part.text, opts?.driver)
     const following = parts[i + 1]?.text || ''
     const requestedPix = PIX_REQUEST.test(part.text)
     const previousClause = clauses[clauses.length - 1]
@@ -2108,7 +2116,7 @@ export function analyzeMessage(
     }
     if (canShareContext && date && !requestedPix && !rideCue && !relativo) { inheritedDate = date; inheritedLabel = dLabel }
     else if (canShareContext && !date && inheritedDate && !temporal && !dateAmbiguity) { date = inheritedDate; dLabel = inheritedLabel }
-    else if (canShareContext && !date && !temporal && !dateAmbiguity && previousClause?.date && looksNegated(previousClause.text)
+    else if (canShareContext && !date && !temporal && !dateAmbiguity && previousClause?.date && looksNegated(previousClause.text, opts?.driver)
       && /(?<![\wÀ-ÿ])(?:s[óo]|apenas|somente)\s+$/i.test(original.slice(0, part.start))) {
       date = previousClause.date; dLabel = previousClause.dateLabel
     }
