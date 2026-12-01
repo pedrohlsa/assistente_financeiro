@@ -8359,3 +8359,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Quanto recebi de aluguel da Casa Dois Irmãos no mês passado” procurava por “aluguel irmaos” e não encontrava o lançamento. Agora filtra pela categoria Aluguéis e pelo nome inteiro. O aluguel de R$ 875 aparece sem o freela de R$ 700 da mesma origem.
 - As formas “quanto entrou”, “quanto caiu” e “qnto que eu recebi” mantêm os dois filtros. “E da casa dois santos” troca a origem e mantém categoria e período.
 - “Quanto entrou da Casa Dois Irmãos” sem recorte de categoria soma as duas receitas, R$ 1.575. Uma origem numerada sem lançamento continua retornando ausência de dados.
+
+### Consulta de aluguéis em aberto no Planejamento (PAM)
+
+- “Qual dos aluguéis está pendente” e “quais aluguéis ainda não recebi este mês” mostravam despesas ou o total já recebido. Agora listam as ocorrências de aluguel sem recebimento confirmado até a data consultada.
+- “Aluguéis a receber este mês” inclui as próximas previsões daquele mês. “Aluguéis a receber hoje” limita a consulta ao dia. O que já foi baixado e os serviços de outras categorias ficam fora.
+- O cabeçalho identifica os valores como previsão. Se o período não tem aluguel em aberto no Planejamento, a resposta diz isso mesmo quando há aluguéis realizados no extrato.

@@ -234,6 +234,9 @@ export function composeAnswer(r: AssistantQueryResult): string {
     if ((r.missingDistance || p.metric === 'per-trip' || p.source === 'goals' && p.field === 'saved' || p.metric === 'avg' && p.group === 'month')
       && r.caveats.length) return r.caveats.join('\n\n')
     if (p.source === 'recurring' && p.filter.plannedOnly && p.filter.txType?.[0] === 'income') {
+      if (p.label === 'Aluguéis pendentes' || p.label === 'Aluguéis a receber') {
+        return `Não encontrei aluguéis em aberto no Planejamento ${periodo}.`
+      }
       return `Não há entradas recorrentes previstas em aberto ${periodo}. Cadastre as entradas em Planejamento para eu calcular essa previsão.`
     }
     // "Quanto eu ECONOMIZEI esse mês?" sem nada guardado: a sobra do mês não é

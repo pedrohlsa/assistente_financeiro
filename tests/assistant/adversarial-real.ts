@@ -16777,6 +16777,50 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && [empty, unfiltered].every(turn => turn.response.actions.length === 0)))
   }
 
+  // PAM — consultar aluguel pendente lê o Planejamento, sem contar recebido.
+  {
+    const today = todayISO()
+    const future = addDays(today, 1)
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring = [
+      { id: 'pam-a', name: 'Aluguel Casa das Flores', origin: 'Casa das Flores', amount: 875.5, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(today.slice(8)), startDate: today, active: true },
+      { id: 'pam-b', name: 'Aluguel Casa do Lago', origin: 'Casa do Lago', amount: 1200, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(today.slice(8)), startDate: today, active: true },
+      { id: 'pam-c', name: 'Aluguel Casa do Sol', origin: 'Casa do Sol', amount: 1300, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(future.slice(8)), startDate: future, active: true },
+      { id: 'pam-f', name: 'Serviço elétrico', origin: 'Cliente Ana', amount: 2000, category: 'freelance',
+        kind: 'income', frequency: 'monthly', dueDay: Number(today.slice(8)), startDate: today, active: true },
+    ]
+    state.transactions = [{ id: 'pam-recebido', type: 'income', amount: 1200, category: 'aluguel', date: today,
+      origin: 'Casa do Lago', recurringId: 'pam-b', occurrenceDate: today }]
+    const cases: [string, number][] = [
+      ['qual dos aluguéis está pendente', 875.5],
+      ['quais aluguéis estão pendentes este mês', 875.5],
+      ['quais aluguéis ficaram pendentes hoje', 875.5],
+      ['qual aluguel tá pendente neste mês', 875.5],
+      ['qual aluguel está em aberto este mês', 875.5],
+      ['quais aluguéis ainda não recebi este mês', 875.5],
+      ['qual dos aluguéis ainda não caiu', 875.5],
+      ['quais aluguéis estão a receber hoje', 875.5],
+      ['quais aluguéis faltam receber este mês', future.slice(0, 7) === today.slice(0, 7) ? 2175.5 : 875.5],
+      ['alugueis a receber este mês', future.slice(0, 7) === today.slice(0, 7) ? 2175.5 : 875.5],
+    ]
+    for (const [i, [message, amount]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result(`PAM-aluguel-pendente-${i}`, { message, response, focus }, amount,
+        response.mode === 'answer' && response.actions.length === 0 && response.reply.includes(fmtBRL(amount))
+        && /Casa das Flores/.test(response.reply) && /previs[aã]o|previstos/i.test(response.reply)
+        && !/Casa do Lago|Cliente Ana/.test(response.reply) && (amount > 875.5 ? /Casa do Sol/.test(response.reply) : !/Casa do Sol/.test(response.reply))
+        && focus?.lastQueryPlan?.source === 'recurring' && focus.lastQueryPlan.filter.plannedOnly === true
+        && state.transactions.length === 1))
+    }
+    const empty = await orchestrate({ state: { ...state, recurring: [] }, message: cases[0][0], today, remoteEnabled: false })
+    out.push(result('PAM-aluguel-pendente-vazio', empty, 'Fala da falta de previsão de aluguel em aberto',
+      empty.response.mode === 'answer' && empty.response.actions.length === 0 && /n[aã]o.*alugu[eé]is.*em aberto/i.test(empty.response.reply)
+      && !empty.response.reply.includes(fmtBRL(1200))))
+  }
+
   return out
 }
 

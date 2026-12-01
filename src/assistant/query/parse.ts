@@ -996,8 +996,36 @@ export function normalizePropertyNumber(state: AppState, text: string): string {
   })
 }
 
+const PENDING_RENT_QUERY = /^(?:e\s+)?(?:(?:qual|quais|que)(?:\s+d(?:os|e))?\s+)?alugue(?:l|is)\s+(?:(?:esta|estao|ta|tao|ficou|ficaram)\s+)?(?:(?<expected>a\s+receber|faltam?\s+(?:receber|entrar))|pendentes?|em\s+aberto|(?:ainda\s+)?nao\s+(?:recebi|recebemos|caiu|cairam|entrou|entraram))\b/
+
+function planPendingRent(text: string, today: string): PlannedQuery | undefined {
+  const pending = text.match(PENDING_RENT_QUERY)
+  if (!pending) return undefined
+  const tail = text.slice(pending[0].length).replace(/[?.!]+$/, '').trim()
+  const parsed = parsePeriod(tail, today)
+  const remaining = parsed ? tail.replace(normalizeName(parsed.span || parsed.matched), ' ').trim() : tail
+  if (remaining && !/^(?:n[oa]|em)$/.test(remaining)) return undefined
+  const period = parsed?.period || currentMonthToDate(today)
+  const expected = !!pending.groups?.expected
+  const withinCurrentMonth = period.grain === 'month' && period.from.slice(0, 7) === today.slice(0, 7)
+  const window = expected && withinCurrentMonth ? { ...period, to: monthPeriod(today, 0, today).to }
+    : !expected && period.from <= today && period.to > today ? { ...period, to: today } : period
+  return {
+    plan: {
+      version: QUERY_DSL_VERSION, source: 'recurring', field: 'amount', period: window,
+      filter: { txType: ['income'], categories: ['aluguel'], plannedOnly: true },
+      metric: 'sum', group: 'origin', limit: 8, label: expected ? 'Aluguéis a receber' : 'Aluguéis pendentes',
+    },
+    recognized: ['previsão de aluguéis em aberto'], confidence: 'high', beyondLegacy: true,
+  }
+}
+
 export function planQuery(state: AppState, input: string, ctx: PlanContext = {}): PlannedQuery | null {
   const hoje = ctx.today || todayISO()
+  if (state.settings.profile === 'autonomo' && /\balugu(?:el|[eé]is)\b/i.test(input)) {
+    const pendingRent = planPendingRent(normalizeQuery(input), hoje)
+    if (pendingRent) return pendingRent
+  }
   if (!looksLikeDataQuestion(input)) return null
 
   const driver = isDriver(state.settings)
