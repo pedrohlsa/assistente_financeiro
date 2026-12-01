@@ -8416,3 +8416,11 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Corrida de 18,50 por 11 km totais em 21 min no total, aceita?” entrega a análise. Antes, podia propor o registro de 11 km e uma viagem que ainda era só uma oferta.
 - “É boa?”, “pegaria?” e “recuso?” também vão para a avaliação com os dados informados. A decisão continua com o motorista.
 - Os sete casos falharam antes da correção. As 72 simulações conferiram distância, tempo e valor por km, com zero propostas de registro.
+
+### Total dos dias com registros (`GBQ`)
+
+- “Quanto gastei de estacionamento no sábado e domingo?” informa a ausência de registros por dia quando o histórico está vazio. Antes, terminava com “Total dos dois dias” de R$ 0,00.
+- Se só um dos dias tem dados, o total informa a cobertura. Um resultado realmente apurado em R$ 0,00 continua aparecendo. A mesma regra cobre quilômetros, horas e viagens registradas.
+- Os 12 casos falharam antes da correção. A varredura de 72 consultas conferiu períodos sem dados, com dados parciais e com todos os dias preenchidos.
+- Oito sondagens adicionais em 01/01/2027 e 29/02/2028 passaram. Foram conferidos os totais na virada do ano, no dia bissexto e com resultado apurado igual a zero.
+- O caso ZV manteve a soma de R$ 466,00 e explicita que o dia 22 estava sem registro. O caso UG passou a conferir os quilômetros e a cobertura conforme os dias com registro em cada data da matriz.

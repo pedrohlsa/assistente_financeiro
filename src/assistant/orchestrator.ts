@@ -943,11 +943,16 @@ function answerListedDays(state: AppState, question: string, today: string): str
   const additive = days.length > 1 && !separate && unit && ['BRL', 'km', 'hours', 'liters', 'count'].includes(unit)
     && readings.every(r => r.focus.lastQueryPlan?.metric === metric && r.focus.lastQueryPlan?.group === 'none')
     && summaries.every(s => s?.unit === unit)
-  const total = additive ? summaries.reduce((sum, s) => sum + s.total, 0) : undefined
+  // Um dia sem registro fica fora da soma do motorista. Um resultado
+  // calculado com dados pode valer zero e continua participando do total.
+  const observed = isDriver(state.settings) && metric !== 'count' ? summaries.filter(s => s && !s.empty) : summaries
+  const total = additive && observed.length ? observed.reduce((sum, s) => sum + s.total, 0) : undefined
   const viagens = readings[0]?.focus.lastQueryPlan?.field === 'trips'
   const totalTexto = total === undefined ? '' : metric === 'count' ? `${total} ${total === 1 ? 'lançamento' : 'lançamentos'}`
     : viagens ? `${total} ${total === 1 ? 'viagem' : 'viagens'}` : formatValue(total, unit as FactUnit)
-  const summary = total === undefined ? '' : `\n\nTotal dos ${days.length === 2 ? 'dois' : days.length} dias: ${totalTexto}.`
+  const totalLabel = observed.length < days.length ? `Total registrado em ${observed.length} dos ${days.length} dias`
+    : `Total dos ${days.length === 2 ? 'dois' : days.length} dias`
+  const summary = total === undefined ? '' : `\n\n${totalLabel}: ${totalTexto}.`
   return readings.map(r => r.reply).join('\n\n') + summary
 }
 

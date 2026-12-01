@@ -885,8 +885,9 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const results = await Promise.all(['qual foi o lucro dos dias 20 e 22?', 'quanto ganhei nos dias 20 e 22 de novembro?'].map(message =>
       orchestrate({ state, message, today, remoteEnabled: false })))
     out.push(result('ZV-lista-dias-numericos-sem-somar-o-intervalo', results.map(r => r.response), [fmtBRL(profit), fmtBRL(income)],
-      results.every((r, i) => r.response.mode === 'answer' && !r.response.actions.length && /Total dos dois dias/.test(r.response.reply)
-        && r.response.reply.includes('20/11/2026') && r.response.reply.includes('22/11/2026') && r.response.reply.includes(fmtBRL(i ? income : profit)))))
+      results.every((r, i) => r.response.mode === 'answer' && !r.response.actions.length
+        && r.response.reply.includes('20/11/2026') && /Não tenho[^\n]+22\/11\/2026/.test(r.response.reply)
+        && r.response.reply.includes('Total registrado em 1 dos 2 dias: ' + fmtBRL(i ? income : profit)))))
   }
 
   {
@@ -11493,7 +11494,13 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const semHistorico = await turnoHoje(buildState({ profile: 'driver', balance: 500 }), 'quantas corridas preciso pra fazer 300')
     out.push(result('UG-alvo-sem-amostra-cala', semHistorico.reply, 'sem amostra, não estima', !/^Cerca de/.test(semHistorico.reply) && /prefiro não inventar/.test(semHistorico.reply)))
     const km = await turnoHoje(rico, 'quanto rodei ontem e hoje')
-    out.push(result('UG-total-de-km-em-dois-dias', km.reply, 'os dois dias e o total em km', /Total dos dois dias: [\d.]+ km\./.test(km.reply)))
+    const dates = [addDays(hoje, -1), hoje]
+    const work = rico.workSessions.filter(w => dates.includes(w.date) && w.km > 0)
+    const observed = new Set(work.map(w => w.date)).size
+    const totalKm = fmtNum(work.reduce((sum, w) => sum + w.km, 0))
+    const label = observed === 2 ? 'Total dos dois dias' : 'Total registrado em 1 dos 2 dias'
+    out.push(result('UG-total-de-km-em-dois-dias', km.reply, 'soma os quilômetros e informa a cobertura',
+      observed ? km.reply.includes(label + ': ' + totalKm + ' km.') : !/Total dos|Total registrado/.test(km.reply)))
   }
 
   // ---- UH-: sugestões da própria tela do motorista ---------------------------
@@ -17304,6 +17311,38 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
         response.mode === 'answer' && !response.actions.length && !response.unresolved.length
         && response.reply.includes('Análise da corrida') && response.reply.includes(distance)
         && response.reply.includes(gross + '/km bruto') && (!minutes || response.reply.includes(minutes + ' min informados'))))
+    }
+  }
+
+  // GBQ — uma lista de dias não transforma ausência de dados em Total R$ 0.
+  {
+    const today = '2026-11-25'
+    const empty = buildState({ profile: 'driver' })
+    const partial = buildState({ profile: 'driver', transactions: [
+      { type: 'expense', category: 'pedagio', amount: 25.75, description: 'Pedágio', date: '2026-11-24' },
+      { type: 'income', category: 'corridas', amount: 25.75, description: 'Uber', date: '2026-11-24' },
+    ], workSessions: [{ date: '2026-11-24', km: 97, hours: 3, trips: 6 }] })
+    for (const [i, [message, value]] of ([
+      ['quanto gastei de estacionamento no sábado e domingo?', undefined],
+      ['quanto usei de gasolina ontem e hoje?', undefined],
+      ['quanto ganhei nos dias 23 e 25 de novembro?', undefined],
+      ['quanto rodei ontem e hoje?', undefined],
+      ['quantas horas trabalhei ontem e hoje?', undefined],
+      ['quanto gastei no pedágio anteontem, ontem e hoje?', undefined],
+      ['quanto gastei de pedágio ontem e hoje?', '25,75'],
+      ['quanto ganhei ontem e hoje?', '25,75'],
+      ['quanto rodei ontem e hoje?', '97 km'],
+      ['qual foi o lucro ontem e hoje?', '0,00'],
+      ['quantas corridas fiz ontem e hoje?', '6 viagens'],
+      ['quantas horas trabalhei ontem e hoje?', '3h'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state: value === undefined ? empty : partial, today, message, remoteEnabled: false })
+      const { reply } = response
+      const subtotal = reply.split('\n').find(line => /^Total registrado em 1 dos 2 dias/.test(line))
+      out.push(result('GBQ-total-dos-dias-com-registro-' + i, { message, response },
+        'Distingue dias sem dados, subtotal dos dias registrados e resultado apurado igual a zero.',
+        response.mode === 'answer' && !response.actions.length && !response.unresolved.length
+        && /Não tenho/.test(reply) && (value === undefined ? !/\bTotal dos\b|\bTotal registrado\b/.test(reply) : !!subtotal?.includes(value))))
     }
   }
   return out
