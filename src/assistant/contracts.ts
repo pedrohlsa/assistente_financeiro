@@ -445,8 +445,9 @@ export interface RideOfferQuote {
 }
 
 export interface PendingRideOffer extends RideOfferQuote {
-  missing: 'value' | 'distance' | 'pickup' | 'trip' | 'charge'
+  missing: 'value' | 'distance' | 'pickup' | 'trip' | 'charge' | 'route-unit'
   comparison?: { offers: RideOfferQuote[]; question: string }
+  routeLegs?: { pickup: number; trip: number }
 }
 
 export interface AssistantClarification {

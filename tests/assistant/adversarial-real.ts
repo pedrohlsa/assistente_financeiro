@@ -16801,6 +16801,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && shift.response.reply.includes(fmtBRL(110)) && /penden|ainda|quando/i.test(shift.response.reply)))
   }
 
+  // GAZ — o motorista detalha o embarque e o trajeto na oferta em análise.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    const ask = (message: string, before?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, today, message, remoteEnabled: false, focus: before?.focus,
+        pendingClarification: before?.response.mode === 'clarify' ? before.response.clarification : undefined })
+    const offer = await ask('corrida de 35 por 12 km, compensa?')
+    for (const [i, [message, answer, expected]] of ([
+      ['só 3 pra pegar e 9 até lá', 'são quilômetros', /12 km no total/],
+      ['2 pra pegar e 17 até o destino', 'minutos', /19 min informados/],
+      ['são 3 km pra pegar e 9 km até lá', '', /12 km no total/],
+      ['3 min pra pegar e 9 min até lá', '', /12 min informados/],
+      ['dá 0 km pra pegar e 12 km até lá', '', /12 km no total/],
+    ] as const).entries()) {
+      const first = await ask(message, offer)
+      const final = answer ? await ask(answer, first) : first
+      out.push(result('GAZ-trechos-e-unidade-' + i, { message, first: first.response, final: final.response },
+        'Mantém a oferta e separa a ida até o passageiro do trecho até o destino',
+        (!answer || (first.response.mode === 'clarify' && /quilômetros ou minutos/i.test(first.response.reply)))
+        && final.response.mode === 'answer' && expected.test(final.response.reply)
+        && !first.response.actions.length && !final.response.actions.length))
+    }
+    const incomplete = await ask('corrida de 35 por 9 km da viagem, compensa?')
+    const legs = await ask('só 3 pra pegar e 9 até lá', incomplete)
+    const route = await ask('km', legs)
+    out.push(result('GAZ-trechos-com-oferta-incompleta', [incomplete.response, legs.response, route.response],
+      'Retoma as duas medidas depois de perguntar a unidade',
+      incomplete.response.mode === 'clarify' && /passageiro/i.test(incomplete.response.reply)
+      && legs.response.mode === 'clarify' && /quilômetros ou minutos/i.test(legs.response.reply)
+      && route.response.mode === 'answer' && /12 km no total/.test(route.response.reply)
+      && [incomplete, legs, route].every(turn => !turn.response.actions.length)))
+  }
+
   return out
 }
 

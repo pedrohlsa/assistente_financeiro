@@ -427,11 +427,53 @@ function resolveOfferCharge(offer: Quote, treatment: RideOfferCharge['treatment'
   return { ...offer, charges: offer.charges?.map((charge, i) => i === index ? { ...charge, treatment } : charge) }
 }
 
+const ROUTE_UNIT = String.raw`(?:kms?|quilometros?|min(?:utos?)?)`
+const ROUTE_LEG_REPLY = new RegExp(String.raw`^(?:(?:so|sao|da|tem|e)\s+){0,2}${NUMBER}(?:\s*(${ROUTE_UNIT}))?\s+(?:${PICKUP}|(?:pra|para)\s+pegar)(?:,?\s+e\s+|,\s*)${NUMBER}(?:\s*(${ROUTE_UNIT}))?\s+(?:ate\s+la|${TRIP})$`)
+const ROUTE_UNIT_REPLY = new RegExp(String.raw`^(?:(?:sao|em|os\s+dois\s+em)\s+)?(${ROUTE_UNIT})$`)
+
+function offerMeasureField(unit: string): 'duration' | 'distance' {
+  return unit.startsWith('min') ? 'duration' : 'distance'
+}
+
+function replyToRideLegs(state: AppState, quote: Quote, text: string): RideOfferAnswer | undefined {
+  const match = text.match(ROUTE_LEG_REPLY)
+  if (!match) return undefined
+  const [, pickupValue, pickupUnit, tripValue, tripUnit] = match
+  const field = pickupUnit && offerMeasureField(pickupUnit)
+  if (field !== (tripUnit && offerMeasureField(tripUnit))) return undefined
+  const pickup = parseMoney(pickupValue)
+  const trip = parseMoney(tripValue)
+  if (!(pickup >= 0 && trip > 0 && Number.isFinite(pickup + trip))) return undefined
+  const legs = { pickup, trip }
+  return field ? offerWithRideLegs(state, quote, field, legs) : askRideLegUnit(quote, legs)
+}
+
+function askRideLegUnit(quote: Quote, routeLegs: NonNullable<PendingRideOffer['routeLegs']>): RideOfferAnswer {
+  const { pickup, trip } = routeLegs
+  return {
+    reply: `Os ${fmtNum(pickup)} até o passageiro e os ${fmtNum(trip)} até o destino são quilômetros ou minutos?`,
+    pending: { ...quote, routeLegs, missing: 'route-unit' },
+  }
+}
+
+function offerWithRideLegs(state: AppState, quote: Quote, field: 'duration' | 'distance', legs: NonNullable<PendingRideOffer['routeLegs']>): RideOfferAnswer {
+  return renderOffer(state, { ...quote, [field]: combineMeasures(quote[field], legs) })
+}
+
 /** Um dado curto responde apenas à pergunta sobre a oferta em aberto. */
 export function continueRideOffer(state: AppState, pending: PendingRideOffer, input: string): RideOfferAnswer | undefined {
   if (!isDriver(state.settings) || looksPast(input)) return undefined
   if (perceivesDrivingFatigue(input)) return { reply: PARE_PARA_DESCANSAR }
   const text = normalizeRideOfferText(input).replace(/[.!?]+$/, '').trim()
+  if (pending.missing === 'route-unit' && pending.routeLegs) {
+    const unit = text.match(ROUTE_UNIT_REPLY)?.[1]
+    if (unit) {
+      const { routeLegs, ...quote } = pending
+      return input.includes('?') ? askRideLegUnit(quote, routeLegs) : offerWithRideLegs(state, quote, offerMeasureField(unit), routeLegs)
+    }
+  }
+  const legs = pending.missing !== 'charge' ? replyToRideLegs(state, pending, text) : undefined
+  if (legs) return legs
   if (pending.missing === 'charge' && (pending.charges?.length || pending.comparison)) {
     const treatment: RideOfferCharge['treatment'] | undefined = /^(?:ja\s+)?(?:descontou|descontad[oa]|deduzid[oa])$/.test(text) ? 'included'
       : /^(?:(?:o|a)\s+)?passageir[oa]\s+(?:paga|cobre|reembolsa)$/.test(text) ? 'covered'
@@ -540,6 +582,8 @@ const PARTE_DA_ROTA = /\b(?:retorno|volta|voltando|embarque|passageiro|buscar|vi
 export function reviseRideOffer(state: AppState, last: Quote, input: string): RideOfferAnswer | undefined {
   if (!isDriver(state.settings) || looksPast(input)) return undefined
   const text = normalizeRideOfferText(input).replace(/[.!?]+$/, '').trim()
+  const legs = replyToRideLegs(state, last, text)
+  if (legs) return legs
   const changed = readOfferCharges(text).charges
   const revisesCharge = changed.length > 0 && (REVISAO.test(text) || /^e\s+/.test(text))
   const addMeasures = (/\d/.test(text) && onlyRideMeasures(text))
