@@ -8291,3 +8291,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Botei 100 de gasolina e ainda vou pagar 30 no pedágio” prepara só o abastecimento. Antes, podia propor também o pedágio.
 - A explicação separa o gasto futuro de outras ações já realizadas, como uma receita ou a distância rodada. O valor futuro fica fora da confirmação, mesmo quando a frase informa o dia em que será pago.
 - Em 72 confirmações simuladas, só o fato realizado foi salvo. Variei a separação da frase, o tipo de despesa e o dia de pagamento.
+
+### Comparação curta de duas ofertas de corrida (`GAV`)
+
+- “O que compensa mais 30 por 10 km ou 40 por 15 km?” e “compare a corrida de 30 por 10 km com a corrida de 40 por 15 km” mostram os dois valores e as duas distâncias. Antes, caíam na ajuda ou pediam os dados que já estavam na pergunta.
+- O assistente usa o cálculo de oferta que já existia, mostra o critério e reconhece empate. Consultar as ofertas não gera lançamentos.
+- Em 48 sondagens, o assistente mostrou os valores e distâncias corretos, incluindo perguntas com centavos e empate no valor por km.

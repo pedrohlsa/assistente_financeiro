@@ -43,13 +43,14 @@ const AMOUNT_PROSPECTIVE = new RegExp(String.raw`\b(?:tiraria|ganharia|receberia
 const AMOUNT_BEFORE_DISTANCE = new RegExp(String.raw`(?<![\w.,-])${NUMBER}\s+(?:por|em|pra|para|com|e)\s+\d+(?:[.,]\d+)*\s*(?:kms?|quilometros?|metros?)\b`, 'g')
 const ONE_OFFER_SHORT = new RegExp(String.raw`\b(?:tocou|apareceu|chegou)\s+uma\s+de\s+${NUMBER}(?!\s*(?:km|quilometros?|metros?|min|minutos?|horas?)\b)`)
 const OFFER_SEPARATOR = /\s+(?:ou|contra|versus|vs\.?|e(?=\s+(?:a\s+)?outra\b))\s+/
+const COMPARED_WITH_OFFER = /\s+com\s+(?=(?:(?:a|uma)\s+)?(?:outra\s+)?(?:corrida|oferta|proposta)\s+(?:de|por)\s+(?:r\$\s*)?\d)/
 const ENUMERATED_OFFERS = /\b(?:(?:2|duas)\s+(?:corridas|ofertas)|primeir[ao]\s+(?:corrida|oferta))\b/
 const SECOND_OFFER = /[\s.,;]+(?=(?:a\s+)?segund[ao]\s+(?:corrida|oferta)\b)/
 const FIRST_OFFER_WITH_AMOUNT = /^(?:a\s+)?primeira\s+(?:(?:e|paga|oferece|de)\s+)?(?:r\$\s*)?\d/
 const SECOND_OFFER_WITH_AMOUNT = /(?:[,.;]\s*|\s+e\s+)(?=(?:a\s+)?segunda\s+(?:(?:e|paga|oferece|de)\s+)?(?:r\$\s*)?\d)/
 const JOINED_OFFERS = new RegExp(String.raw`\s+e\s+(?=(?:(?:a\s+)?(?:corrida|oferta)\b|r\$\s*\d|\d+(?:[.,]\d+)*\s+reais?\b))`)
 const JOINED_ROUTE_QUOTES = /\s+e\s+(?=(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais?)?\s+(?:por|em|pra|para|com)\s+\d+(?:[.,]\d+)*\s*(?:kms?|quilometros?)\b)/
-const COMPARA_DOIS = /\bqual\s+(?:(?:das?\s+)?(?:corridas?|ofertas?)\s+)?(?:(?:da|tem)\s+(?:mais\s+lucro|maior\s+lucro)|(?:paga|rende|da)\s+mais|e\s+(?:a\s+)?(?:melhor|mais\s+lucrativ[ao])|(?:tem\s+)?[oa]\s+(?:(?:melhor|maior)\s+)?(?:ganho|lucro|rendimento|receita)\s+(?:(?:brut[oa]|liquid[oa])\s+)?por\s+(?:hora|minuto|km|quilometro))\b|\bqual\s+compensa\b|\bvale\s+mais\b|^vale\s+a\s+pena\s+a\s+de\b/
+const COMPARA_DOIS = /\bqual\s+(?:(?:das?\s+)?(?:corridas?|ofertas?)\s+)?(?:(?:da|tem)\s+(?:mais\s+lucro|maior\s+lucro)|(?:paga|rende|da)\s+mais|e\s+(?:a\s+)?(?:melhor|mais\s+lucrativ[ao])|(?:tem\s+)?[oa]\s+(?:(?:melhor|maior)\s+)?(?:ganho|lucro|rendimento|receita)\s+(?:(?:brut[oa]|liquid[oa])\s+)?por\s+(?:hora|minuto|km|quilometro))\b|\b(?:qual|o\s+que)\s+compensa\b|\bvale\s+mais\b|^vale\s+a\s+pena\s+a\s+de\b/
 const RIDER_ON_BOARD = String.raw`(?:(?:n[oa]\s+trecho\s+)?com\s+(?:[ao]\s+)?passageir[oa](?:\s+a\s+bordo)?|levando\s+(?:[ao]\s+)?passageir[oa])`
 const PICKUP = String.raw`(?:(?:de\s+)?busca|ate\s+(?:(?:o|a)\s+)?(?:passageir[oa]|embarque)|ate\s+(?:buscar|pegar|embarcar)(?:\s+(?:[ao]\s+)?passageir[oa])?|(?:(?:pra|para)\s+(?:(?:o|a)\s+)?(?:buscar|embarcar|embarque|passageir[oa])|(?:pro|pra)\s+passageir[oa])|(?:de|do|pro|para\s+o)\s+embarque|(?:de\s+)?aproximacao|passageir[oa])`
 const TRIP = String.raw`(?:(?:d[aeo]\s+)?(?:corrida|viagem|trajeto)|${RIDER_ON_BOARD}|ate\s+(?:o\s+)?destino)`
@@ -342,6 +343,10 @@ function splitOffers(text: string): string[] {
     const numbered = text.split(SECOND_OFFER)
     if (numbered.length > 1) return numbered
     const joined = text.split(JOINED_OFFERS)
+    if (joined.length > 1) return joined
+  }
+  if (RIDE_COMPARISON_REQUEST.test(text) || COMPARA_DOIS.test(text)) {
+    const joined = text.split(COMPARED_WITH_OFFER)
     if (joined.length > 1) return joined
   }
   return COMPARA_DOIS.test(text) ? text.split(JOINED_ROUTE_QUOTES) : alternatives

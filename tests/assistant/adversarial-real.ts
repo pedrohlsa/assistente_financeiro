@@ -16690,6 +16690,25 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAV — duas ofertas ditas de forma curta ou ligadas por "com".
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, first, second, lead]] of ([
+      ['o que compensa mais 30 por 10 km ou 40 por 15 km?', 'R$ 30,00 em 10 km', 'R$ 40,00 em 15 km', 'A primeira paga mais por km.'],
+      ['o que compensa 25,50 por 8 km totais ou 38,75 por 13 km totais?', 'R$ 25,50 em 8 km', 'R$ 38,75 em 13 km', 'A primeira paga mais por km.'],
+      ['compara a corrida de 30 por 10 km no total com uma corrida de 40 por 15 km no total', 'R$ 30,00 em 10 km', 'R$ 40,00 em 15 km', 'A primeira paga mais por km.'],
+      ['compare a oferta de 30 por 10 km no total com a oferta de 45 por 15 km no total', 'R$ 30,00 em 10 km', 'R$ 45,00 em 15 km', 'As duas têm o mesmo valor por km.'],
+      ['compara uma corrida de 30 por 10km com outra corrida de 40 por 15km', 'R$ 30,00 em 10 km', 'R$ 40,00 em 15 km', 'A primeira paga mais por km.'],
+      ['compare corrida de 25 por 10 km no total com proposta de 45 por 15 km no total', 'R$ 25,00 em 10 km', 'R$ 45,00 em 15 km', 'A segunda paga mais por km.'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const reply = r.response.reply.replace(/\u00a0/g, ' ')
+      out.push(result('GAV-ofertas-encadeadas-' + i, { message, response: r.response }, [lead, first, second],
+        r.response.mode === 'answer' && !r.response.actions.length && reply.startsWith(lead) && reply.includes(first) && reply.includes(second)))
+    }
+  }
+
   return out
 }
 
