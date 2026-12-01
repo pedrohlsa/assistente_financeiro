@@ -727,6 +727,7 @@ export function segment(text: string, today = todayISO(), driver?: boolean): { t
   for (const m of text.matchAll(/\s+(?=(?:ganhei|recebi|gastei|paguei|fiz|furando|furou|furei|tocou)\b)/gi)) {
     const prefix = text.slice(0, m.index || 0)
     const fragment = prefix.slice(Math.max(...[...cuts].filter(cut => cut <= prefix.length)))
+    if (driver && INCOME_PLATFORM_PREFIX.test(fragment + text.slice(m.index))) continue
     const date = /^(?:\s*(?:em|no|na)\s+)?\s*(?:dia\s+\d|\d{1,4}[/-])/i.test(fragment) ? findDate(fragment, today) : null
     const onlyDate = date && /^\s*(?:(?:em|no|na)\s*)?$/i.test(fragment.slice(0, date.start))
       && /^[\s,]*$/.test(fragment.slice(date.end))
@@ -843,7 +844,9 @@ export function segment(text: string, today = todayISO(), driver?: boolean): { t
     const right = text.slice(after).split(/[!?;]|,(?!\d)|\s+e\s+/i)[0]
     if (PIX_REQUEST.test(left) && PIX_CONTEXT_HEAD.test(right)) push(after)
     if (!looksPast(left) || looksLikeQuestion(left) || looksNegated(left)) continue
-    if (cashPair(normalizeNumberWords(right).text) || INCOME_PLATFORM_PREFIX.test(right)
+    const platformPrefix = right.match(INCOME_PLATFORM_PREFIX)
+    if (driver && platformPrefix) cuts.delete(after + platformPrefix[0].length)
+    if (cashPair(normalizeNumberWords(right).text) || platformPrefix
       || /^(?:o\s+)?(?:sal[áa]rio|freela|freelance|comiss[ãa]o)\s+(?:entrou|caiu|pingou)\s+(?:r\$\s*)?\d/i.test(right)
       || thirdPartyReference(right) || REFUND_VERB.test(right.slice(0, 55)) || RECIPIENT_OF_PAYMENT.test(right.slice(0, 55))) push(after)
   }

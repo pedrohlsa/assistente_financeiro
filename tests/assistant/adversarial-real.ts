@@ -16631,6 +16631,43 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAT — a plataforma antes do verbo fica junto do ganho que ela identifica.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, app, date, companionKind, companionValue]] of ([
+      ['rodei 160 km na Uber e na 99 fiz 240,70', 240.7, '99', undefined, 'work', 160],
+      ['ontem rodei 160 km e na 99 fiz 240,70', 240.7, '99', '2026-11-24', 'work', 160],
+      ['abasteci 80 e na Uber fiz 240,70', 240.7, 'Uber', undefined, 'fuel', 80],
+      ['gastei 40 com gasolina e no inDrive recebi 155,30', 155.3, 'inDrive', undefined, 'expense', 40],
+      ['ontem ganhei 200 na Uber e na 99 hoje fiz 240,70', 240.7, '99', today, 'income', 200],
+      ['paguei 12,50 de pedágio e pela 99 recebi 110,25', 110.25, '99', undefined, 'expense', 12.5],
+      ['hoje rodei 160 km, na 99 fiz 240,70', 240.7, '99', today, 'work', 160],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      out.push(result('GAT-plataforma-antes-do-ganho-' + i, { message, response: r.response },
+        'Conserva a plataforma e o dia do ganho, além da ação que abriu a frase',
+        r.response.mode === 'propose_actions' && !r.response.unresolved.length && actions.length === 2
+        && actions.some(a => a.kind === 'income' && a.amount === amount && a.description === app && a.date === date)
+        && actions.some(a => a.kind === companionKind && (a.kind === 'work' ? a.km === companionValue : a.amount === companionValue))))
+    }
+
+    for (const [i, [message, amount, date]] of ([
+      ['na 99 fiz 240,70', 240.7, undefined],
+      ['na 99 hoje fiz 240,70', 240.7, today],
+      ['pela 99 recebi 110,25', 110.25, undefined],
+      ['ontem na 99 fiz 240,70', 240.7, '2026-11-24'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [gain] = r.response.actions
+      out.push(result('GAT-plataforma-antes-de-um-ganho-' + i, { message, response: r.response },
+        'A única ação conserva data, valor e origem e não deixa fragmento pendente',
+        r.response.mode === 'propose_actions' && r.response.actions.length === 1 && !r.response.unresolved.length
+        && gain.action.kind === 'income' && gain.action.amount === amount && gain.action.description === '99' && gain.action.date === date))
+    }
+  }
+
   return out
 }
 

@@ -12,7 +12,6 @@
 | “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
-| “rodei 160 km na Uber e na 99 fiz 240,70” | Propôs os quilômetros e R$ 240,70 sem plataforma, e deixou “na 99” em aberto. | A plataforma antes do verbo pertence à receita que vem depois. |
 
 ## Negócio próprio
 

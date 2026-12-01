@@ -8279,3 +8279,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Abasteci 100,00 no etanol a 4,09” propõe R$ 100,00, R$ 4,09 por litro e 24,45 L calculados. Antes, o preço unitário ficava sem destino e abria uma pergunta sobre os R$ 4,09.
 - A leitura aceita variações como “na gasolina”, “em etanol” e “no diesel”. Quilômetros e pedágios ditos à parte permanecem na proposta com seus próprios valores.
 - Em 144 confirmações de teste, o total, o preço por litro, o volume calculado e o dia ficaram corretos no registro de abastecimento.
+
+### Plataforma antes do verbo de ganho (`GAT`)
+
+- “Na 99 fiz 240,70” prepara a receita da 99. Antes, a plataforma podia ficar solta e a receita entrava sem a origem informada.
+- A mesma leitura mantém o ganho na plataforma quando ele vem depois de distância, abastecimento, despesa ou outra receita. Cada ação conserva o dia aplicável.
+- Após 162 confirmações simuladas, a receita conservou o dia e a plataforma em todas as combinações testadas.
