@@ -42,4 +42,3 @@
 | “Quanto de aluguel do mês passado caiu este mês” | Respondeu o gasto de Casa no mês passado. | O mês de referência do aluguel e a data do recebimento são informações distintas. Lançamentos avulsos antigos podem não ter a referência. |
 | “Qual percentual do salário foi para o mercado ontem” | Respondeu que não havia lançamento com “o mercado”, apesar da cobrança registrada como Mercado. | A preposição e o artigo devem preservar a busca do estabelecimento. |
 | “Qual aluguel está atrasado este mês”, com um aluguel vencendo hoje e outro adiante | Respondeu sobre o total de aluguéis recebidos. | Atraso exige vencimento anterior a hoje e falta de confirmação. Conta prevista para hoje ainda não está atrasada. |
-| “A Ana pagou os 180 da manutenção de cílios no Pix ontem na minha conta” | Propôs despesa de R$ 180 em Manutenção. | O dinheiro entrou na conta da pessoa que fala. A proposta deve ser receita de atendimento vinculada à Ana. |

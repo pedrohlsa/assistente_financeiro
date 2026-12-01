@@ -16854,6 +16854,54 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // PAO — o destino do pagamento do atendimento define se ele entrou no caixa.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const cases = [
+      ['a Ana pagou os 180 da manutenção de cílios no pix ontem na minha conta', [180, 'Ana', yesterday]],
+      ['a cliente Ana me pagou os cento e oitenta da manutenção de cílios ontem', [180, 'Ana', yesterday]],
+      ['a Ana pagou 180 via pix pela manutenção de cílios na minha conta ontem', [180, 'Ana', yesterday]],
+      ['a Ana me pagou 180 via pix pela manutenção de cílios ontem', [180, 'Ana', yesterday]],
+      ['a Maria pagou 70 pelo design de sobrancelha no meu caixa hoje', [70, 'Maria', today]],
+      ['a Maria me pagou 70 pelo design de sobrancelha hoje', [70, 'Maria', today]],
+      ['a Cecília me pagou noventa vírgula cinquenta em dinheiro pela extensão de cílios ontem', [90.5, 'Cecília', yesterday]],
+      ['a Ana pagou 180 pela manutenção de cílios via pix pra mim', [180, 'Ana', today]],
+      ['a Ana pagou 180 pela manutenção de cílios para a Paula ontem', [], /outra pessoa/i],
+      ['a Ana pagou 180 pela manutenção de cílios no pix da outra profissional', [], /outra pessoa/i],
+      ['a Ana ainda não pagou os 180 da manutenção de cílios no pix na minha conta', [], /recebimento.*pendente/i],
+      ['a Ana pagou 180 via pix pela manutenção de cílios e ainda não entrou na minha conta', [], /recebimento.*pendente/i],
+      ['a Ana pagou 180 pela manutenção de cílios na minha conta de teste?', []],
+      ['a Ana pagou 180 pela manutenção de cílios para Paula ontem', [], /outra pessoa/i],
+      ['a Ana pagou 180 pela manutenção de cílios na conta da Paula ontem', [], /outra pessoa/i],
+      ['a Ana pagou 180 pela manutenção de cílios pra outra profissional', [], /outra pessoa/i],
+      ['a Ana pagou 180 pela manutenção de cílios no crédito na minha conta', [], /quanto entrou/i],
+      ['a Ana pagou os 180 da manutenção de cílios no cartão ontem na minha conta', [], /quanto entrou/i],
+    ] as const
+    for (const [i, [message, expected, reply]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const action = response.actions[0]?.action
+      out.push(result(`PAO-atendimento-destino-${i}`, { message, response }, expected,
+        state.transactions.length === 0 && (expected.length === 0
+          ? response.mode === 'answer' && response.actions.length === 0 && (!reply || reply.test(response.reply))
+          : response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === 'income'
+          && action.category === 'atendimentos' && action.amount === expected[0] && action.origin === expected[1]
+          && (action.date || today) === expected[2])))
+    }
+    const state = buildState({ profile: 'negocio' })
+    const first = await orchestrate({ state, message: cases[0][0], today, remoteEnabled: false })
+    const second = await orchestrate({ state, message: 'na verdade foi cento e cinquenta', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    const saved = applyBatchPure(state, second.response.actions, { now: { date: today, time: '12:00' } })
+    const [tx] = saved.state.transactions
+    out.push(result('PAO-atendimento-destino-corrige', { first, second, tx }, 'Receita de atendimento de R$ 150, Ana, ontem, após confirmar',
+      second.response.mode === 'propose_actions' && second.response.actions.length === 1 && saved.results.every(r => r.ok)
+      && state.transactions.length === 0 && saved.state.transactions.length === 1 && tx.type === 'income'
+      && tx.category === 'atendimentos' && tx.amount === 150 && tx.origin === 'Ana' && tx.date === yesterday))
+  }
+
   return out
 }
 

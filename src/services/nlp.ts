@@ -3,7 +3,7 @@
 // por um serviço de IA no backend (ver services/ai.ts).
 import { ParsedAction } from '../models/types'
 import { DEFAULT_CATEGORIES, guessCategory } from '../data/categories'
-import { fmtBRL, fmtHours, fmtNum, fromISO, parseMoney, todayISO } from '../utils/format'
+import { fmtBRL, fmtHours, fmtNum, fromISO, MESES_PT_BR, parseMoney, todayISO } from '../utils/format'
 import { normalizeName, sentenceCase } from '../utils/text'
 import { normalizeNumberWords } from '../assistant/numbers'
 import { workDuration } from '../assistant/semantic/clock'
@@ -36,7 +36,22 @@ const MACHINE_FEE = /\b(?:taxa|aluguel|mensalidade)\s+d[ae]\s+maquininha\b/
 const BUSINESS_BUY = /^(?:paguei|comprei|gastei|quitei)\b/
 const BUSINESS_UNCERTAIN = /\b(?:nao|nunca|nem|se|vou|vai|iria|custa|custaria|orcamento|cotacao|prometeu|marcou|agendou|parcel[ae]\w*|fatura|credito|cartao|cada)\b/
 const BUSINESS_AMOUNT = new RegExp(String.raw`(?<![\p{L}\d.,-])(?:R\$\s*)?${NUM}(?:\s+${MOEDA}\b)?(?![\d.,]\d)`, 'giu')
-const BUSINESS_PAYER = /^\s*(?:(?:hoje|ontem|anteontem|ja)\s+)*(?:(?:a|o)\s+)?(?:(?:cliente)\s+)?([\p{L}\p{M}][\p{L}\p{M}'’ -]*?)\s+(?:me\s+)?pagou\s+(.+)$/iu
+const BUSINESS_PAYER = /^\s*(?:(?:hoje|ontem|anteontem|j[áa])\s+)*(?:(?:a|o)\s+)?(?:cliente\s+)?([\p{L}\p{M}][\p{L}\p{M}'’ -]*?)\s+(?:(?<self>me)\s+)?pagou\s+(?<payment>.+)$/iu
+const OWN_BUSINESS_RECEIPT = /\b(?:na\s+minha\s+conta|na\s+nossa\s+conta|no\s+meu\s+caixa|no\s+nosso\s+caixa|no\s+pix\s+d[eo]\s+meu\s+salao|(?:pra|para)\s+mim)\b/
+const OTHER_BUSINESS_RECIPIENT = /\b(?:(?:n[oa]\s+(?:pix|conta)\s+d[ao]|pra|para)\s+outr[oa]\s+(?:profissional|pessoa|salao)|(?:pra|para)\s+[ao]\s+(?!(?:manutencao|extensao|alongamento|aplicacao|atendimento|design|retorno|remocao)\b)\p{L}{2,})\b/u
+const NAMED_OTHER_BUSINESS_RECIPIENT = /\b(?:(?:pra|para)|(?:na\s+conta|no\s+[Pp]ix)\s+da)\s+(\p{Lu}\p{Ll}{1,})(?![\p{L}\p{M}])/u
+const RECIPIENT_EXCEPTIONS = new Set(['caixa', ...MESES_PT_BR.map(normalizeName)])
+const SERVICE_RECEIPT_PREFIX = /^(?:(?:no|via|por|pelo)\s+pix\s+|em\s+dinheiro\s+)?(?:d[aeo]|pela|pelo|por)\s+(?:(?:uma?|a|o)\s+)?(?:manutencao|extensao|alongamento|aplicacao|remocao|atendimentos?|design\s+de\s+sobrancelhas?)\b/
+
+export function businessPaymentRecipient(text: string): 'self' | 'other' | undefined {
+  const payer = text.match(BUSINESS_PAYER)
+  if (!payer?.groups?.payment) return undefined
+  const payment = normalizeName(payer.groups.payment)
+  const named = payer.groups.payment.match(NAMED_OTHER_BUSINESS_RECIPIENT)?.[1]
+  if (OTHER_BUSINESS_RECIPIENT.test(payment) || (named && !RECIPIENT_EXCEPTIONS.has(normalizeName(named)))) return 'other'
+  if (payer.groups.self || OWN_BUSINESS_RECEIPT.test(payment)) return 'self'
+}
+
 
 const BUSINESS_SERVICE_PER_UNIT = /^(?:fiz|atendi)\s+(\d{1,4}|dois|duas)\s+(?:atendimentos|clientes)\s+(?:por|a)\s+(?:r\$\s*)?(\d+(?:[.,]\d+)*)(?:\s+reais?)?\s+cada[.!]*$/
 
@@ -58,7 +73,7 @@ export function parseBusinessEntry(input: string, readPayer: (name: string) => s
   if (service) return service
   if (text.includes('?') || BUSINESS_UNCERTAIN.test(normalized)) return undefined
   const payer = text.match(BUSINESS_PAYER)
-  const amountText = payer?.[2] ?? text
+  const amountText = payer?.groups?.payment ?? text
   const values = [...amountText.matchAll(BUSINESS_AMOUNT)].filter(m => {
     const after = normalizeName(amountText.slice((m.index ?? 0) + m[0].length))
     // "Atendi 3 clientes, 450": o primeiro número é a quantidade atendida.
@@ -71,9 +86,14 @@ export function parseBusinessEntry(input: string, readPayer: (name: string) => s
   const before = amountText.slice(0, match.index).trim()
   const after = amountText.slice((match.index ?? 0) + match[0].length).trim()
   const origin = payer && readPayer(payer[1])
-  if (origin && !before && (!after || /^(?:pela|pelo|por)\s+(?:(?:uma?|a|o)\s+)?(?:manuten|extens|alonga|atendimento)/.test(normalizeName(after))
-    || /^(?:hoje|ontem|anteontem)\b/i.test(after))) {
-    return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount, origin }
+  if (origin) {
+    const recipient = businessPaymentRecipient(text)
+    if (recipient === 'other') return undefined
+    const ownedService = recipient === 'self' && /^(?:(?:os|as|o\s+valor\s+de|um\s+pix\s+de))?$/i.test(before)
+      && SERVICE_RECEIPT_PREFIX.test(normalizeName(after))
+    const direct = !before && (!after || /^(?:pela|pelo|por)\s+(?:(?:uma?|a|o)\s+)?(?:manuten|extens|alonga|atendimento)/.test(normalizeName(after))
+      || /^(?:hoje|ontem|anteontem)\b/i.test(after))
+    if (ownedService || direct) return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount, origin }
   }
   const subject = `${before} ${after}`.trim().replace(/[,.!]+$/, '')
     .replace(/^(?:paguei|comprei|gastei|quitei|vendi|fiz|atendi)\s*/i, '')

@@ -11,7 +11,7 @@ import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
-import { alternateBalances, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
+import { alternateBalances, businessPaymentRecipient, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
 import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
@@ -1918,7 +1918,10 @@ export function analyzeMessage(
     const salonPayment = opts?.business && !isQuestion ? normalizeName(part.text).match(SALON_PAYMENT_CLAIM) : null
     const contradictsReceipt = /\b(?:mas|por[ée]m|s[oó]\s+que)\s*$/i.test(part.text)
     const salonCreditPending = !!salonPayment && (!!salonPayment.groups?.denied
-      || (contradictsReceipt && (PAYMENT_NOT_RECEIVED.test(following) || SALON_CREDIT_MISSING.test(following))))
+      || ((contradictsReceipt || /\be\s*$/i.test(part.text)) && (PAYMENT_NOT_RECEIVED.test(following) || SALON_CREDIT_MISSING.test(following))))
+    const salonRecipient = salonPayment ? businessPaymentRecipient(part.text) : undefined
+    const needsCardSettlement = salonRecipient === 'self'
+      && /\b(?:credito|parcelas?|cartao(?!\s+(?:de\s+)?debito))\b/.test(normalizeName(part.text))
     const paymentPending = deniedSpokenPix || standalonePending || PAYMENT_DENIED.test(part.text) || SOURCE_NOT_PAID.test(part.text)
       || salonCreditPending || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
         || (contradictsReceipt && PAYMENT_NOT_RECEIVED.test(following))))
@@ -1952,7 +1955,9 @@ export function analyzeMessage(
       : paymentPending ? 'O recebimento ainda está pendente. Quando o dinheiro entrar, diga o valor e a data.'
       : opts?.driver && !isQuestion && !negated && DISTANCE_ON_FOOT.test(normalizeNumberWords(part.text).text)
         ? 'A quilometragem do veículo conta os trechos dirigidos.'
-      : !businessPayer && !payrollClaim && thirdPartyReference(part.text) ? 'Esse trecho fala da movimentação de outra pessoa. Se afetou sua conta, diga se o dinheiro entrou ou saiu e qual foi o valor.'
+      : needsCardSettlement ? 'O pagamento foi no cartão. Se já houve repasse ao seu caixa, diga quanto entrou e em que dia.'
+      : salonRecipient === 'other' ? 'O pagamento foi descrito para outra pessoa. Se afetou seu caixa, diga como o dinheiro entrou ou saiu.'
+      : !businessPayer && salonRecipient !== 'self' && !payrollClaim && thirdPartyReference(part.text) ? 'Esse trecho fala da movimentação de outra pessoa. Se afetou sua conta, diga se o dinheiro entrou ou saiu e qual foi o valor.'
       : !isQuestion && !negated && (PRICE_PER_LITER.test(part.text) || PRICE_CHANGE.test(part.text))
         ? 'Isso é o preço do litro, não um abastecimento: não registrei nada. Quando abastecer, diga quanto pagou, por exemplo "abasteci 150", que eu lanço.'
       : !isQuestion && !negated && INCOMING_CASH.test(part.text) && /\d/.test(part.text) && DEBT_INFLOW.test(original)

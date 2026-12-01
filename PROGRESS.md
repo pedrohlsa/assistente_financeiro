@@ -8371,3 +8371,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “A Ana ainda não pagou os 180 da manutenção de cílios” virava uma despesa de manutenção. A forma abreviada com “n” fazia o mesmo. Agora o chat explica a pendência e deixa o caixa intacto.
 - “A Ana pagou 180 pela manutenção de cílios mas o Pix ainda não caiu” propunha R$ 180 de receita. Agora informa que o recebimento ainda está pendente. A leitura também cobre “não recebi” e “não entrou na conta”.
 - Se a frase inclui uma compra de cola já paga, ela aparece sozinha na proposta. Duas receitas efetivamente narradas continuam separadas com as datas respectivas.
+
+### Destino do pagamento no salão (PAO)
+
+- “A Ana pagou os 180 da manutenção de cílios no Pix ontem na minha conta” propunha despesa. Agora propõe R$ 180 de Atendimentos, com Ana como origem e a data de ontem.
+- A leitura cobre “me pagou”, “no meu caixa”, “via Pix” e “em dinheiro”, inclusive em design de sobrancelha. Centavos ditados são preservados. Corrigir o valor no turno seguinte conserva a receita, a data e o nome.
+- “Para a Paula”, “na conta da Paula” e “no Pix da outra profissional” ficam fora do caixa. Se o pagamento foi no cartão, o chat pede o valor e a data do repasse antes de propor a entrada.
