@@ -163,8 +163,8 @@ export function readPricedRideQuestion(message: string, today: string) {
   return { trips, gross, needsTarget: !!need }
 }
 
-const CLOSED_WORK_PERIOD = /^(?:(?:hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?:fechei|terminei|encerrei)\s+(?:a|o|uma|um)\s+(?<period>semana|mes)(?:\s+passad[ao])?(?:\s+de\s+trabalho)?\s+(?:com|em)\s+(?<totals>.+)$/
-const PERIOD_THEN_WORK = /^(?:nesta|nessa|esta|essa|na|no|neste|nesse|este|esse)\s+(?<period>semana|mes)(?:\s+passad[ao])?\s+(?:eu\s+)?(?:fiz|ganhei|faturei|rodei|trabalhei)\s+(?<totals>.+)$/
+const CLOSED_WORK_PERIOD = /^(?:(?:hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?:fechei|terminei|encerrei)\s+(?:a|o|uma|um|essa|esta|esse|este)\s+(?<period>semana|mes)(?:\s+(?:passad[ao]|inteir[ao]))?(?:\s+de\s+trabalho)?\s+(?:com|em)\s+(?<totals>.+)$/
+const PERIOD_THEN_WORK = /^(?:nesta|nessa|esta|essa|na|no|neste|nesse|este|esse)\s+(?<period>semana|mes)(?:\s+passad[ao])?\s+(?:ate\s+agora\s+)?(?:eu\s+)?(?:fiz|ganhei|faturei|rodei|trabalhei)\s+(?<totals>.+)$/
 
 export function readDriverPeriodReport(message: string, today: string): 'semana' | 'mês' | undefined {
   if (message.includes('?') || !/\b(?:semana|m[eê]s)\b/i.test(message)) return undefined

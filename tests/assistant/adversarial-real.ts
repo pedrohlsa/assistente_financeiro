@@ -16399,6 +16399,25 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAL — expressões de fechamento do período com "essa" e "até agora".
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, period]] of ([
+      ['fechei essa semana com 1830,75 e 57 corridas', /semana/i],
+      ['ontem fechei esse mês com 5700,30 e 173 corridas', /mês/i],
+      ['encerrei esta semana com 980,25 e 24 corridas', /semana/i],
+      ['fechei a semana inteira com 1830,75 e 57 corridas', /semana/i],
+      ['nesta semana até agora faturei 850,50 e fiz 20 corridas', /semana/i],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('GAL-fechamento-de-periodo-' + i, { message, response: r.response },
+        'Pede os dados de cada dia, sem propor o total para uma só data',
+        r.response.mode === 'clarify' && !r.response.actions.length && period.test(r.response.reply)
+        && /cada dia/i.test(r.response.reply) && !r.response.clarification.pendingActions?.length))
+    }
+  }
+
   return out
 }
 

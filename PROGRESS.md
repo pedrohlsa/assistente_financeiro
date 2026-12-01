@@ -8231,3 +8231,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Quanto no saldo ontem e quanto hoje?” e “quanto tinha na minha conta ontem?” mostram os dias pedidos pelo cálculo de saldo do app. Antes, podiam repetir o saldo atual como se fosse o de ontem ou responder sobre vencimentos.
 - O saldo histórico considera as movimentações confirmadas até aquele dia e exige um saldo de referência válido anterior ou do próprio dia. Se a referência foi atualizada hoje, ou falta no backup, o assistente explica por que o saldo de ontem está indisponível.
+
+### Variações faladas de fechamento semanal ou mensal (`GAL`)
+
+- “Fechei essa semana”, “encerrei o mês inteiro” e “nesta semana até agora” passaram a identificar totais do período quando o motorista informa corridas, horas ou distância. Antes, a variação de frase podia fazer a proposta concentrar as medidas no dia.
+- A resposta pede os dados de cada dia, como no lote GAE.
+- Uma sondagem avulsa passou em 36 formas de fechar a semana ou o mês. Antes da correção, 18 dessas formas pediam os dados por dia.
