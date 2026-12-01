@@ -16143,6 +16143,33 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       !empate && !!claro && /R\$\s?400,00/.test(claro.text.replace(/ /g, ' '))))
   }
 
+  // FIX — custo fixo do carro: o campo de Configurações manda; sem ele, valem
+  // seguro, IPVA e licenciamento anotados (o mais recente de cada um ÷ 12).
+  // Os dois nunca se somam, e toda leitura passa pela mesma função (regra 58).
+  {
+    const calcMod = await import('../../src/services/calc')
+    const hoje = todayISO()
+    const st = buildState({ profile: 'driver' })
+    st.vehicle = { brand: 'Fiat', model: 'Argo', odometer: 80000, averageDailyKm: 100 }
+    st.vehicleDocs = [
+      { id: 's1', kind: 'seguro', title: 'Seguro 2025', dueDate: addDays(hoje, -300), amount: 2000, createdAt: hoje },
+      { id: 's2', kind: 'seguro', title: 'Seguro 2026', dueDate: addDays(hoje, 60), amount: 2400, createdAt: hoje },
+      { id: 'i1', kind: 'ipva', title: 'IPVA', dueDate: addDays(hoje, 40), amount: 1200, createdAt: hoje },
+      { id: 'c1', kind: 'cnh', title: 'CNH', dueDate: addDays(hoje, 400), createdAt: hoje },
+    ]
+    const docs = calcMod.fixedMonthlyVehicleCosts(st)
+    out.push(result('FIX-dos-documentos', docs, '(2400 + 1200) / 12 = 300, só o seguro mais recente', docs.monthly === 300 && docs.source === 'documents'))
+    const perKm = calcMod.kmCost(st).fixedPerKm
+    out.push(result('FIX-entra-no-custo-por-km', perKm, '300 / 3000 km = 0,10', Math.abs(perKm - 0.1) < 1e-9))
+    const informado = { ...st, settings: { ...st.settings, fixedMonthlyCosts: 500 } }
+    const inf = calcMod.fixedMonthlyVehicleCosts(informado)
+    out.push(result('FIX-configuracoes-manda', inf, '500 do campo, sem somar os documentos', inf.monthly === 500 && inf.source === 'settings'))
+    const nada = calcMod.fixedMonthlyVehicleCosts(buildState({ profile: 'driver' }))
+    out.push(result('FIX-sem-nada', nada, 'zero', nada.monthly === 0 && nada.source === 'none'))
+    const r = (await orchestrate({ state: st, message: 'quais são minhas contas fixas?', today: hoje, remoteEnabled: false })).response.reply.replace(/ /g, ' ')
+    out.push(result('FIX-assistente-diz-a-fonte', r, 'R$ 300,00 tirado de Documentos e seguros', /tirado de Documentos e seguros é R\$\s300,00/.test(r)))
+  }
+
   return out
 }
 

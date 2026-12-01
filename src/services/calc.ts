@@ -739,6 +739,23 @@ export function projectedMonthlyKm(s: AppState, today = todayISO()): number {
   return km > 0 ? km / Math.max(cobertos, 1) * 30 : 0
 }
 
+/**
+ * Custo fixo mensal do veículo. O número informado em Configurações manda;
+ * sem ele, vale o que o usuário anotou com valor em Documentos e seguros
+ * (seguro, IPVA e licenciamento, o mais recente de cada um, por ano ÷ 12).
+ * Os dois nunca se somam: quem preencheu o campo já pôs o seguro ali.
+ */
+export function fixedMonthlyVehicleCosts(s: AppState): { monthly: number; source: 'settings' | 'documents' | 'none' } {
+  const informed = s.settings.fixedMonthlyCosts || 0
+  if (informed > 0) return { monthly: informed, source: 'settings' }
+  const yearly = (['seguro', 'ipva', 'licenciamento'] as const).reduce((sum, kind) => {
+    const latest = (s.vehicleDocs || []).filter(d => d.kind === kind && (d.amount || 0) > 0)
+      .sort((a, b) => b.dueDate.localeCompare(a.dueDate))[0]
+    return sum + (latest?.amount || 0)
+  }, 0)
+  return yearly > 0 ? { monthly: Math.round(yearly / 12 * 100) / 100, source: 'documents' } : { monthly: 0, source: 'none' }
+}
+
 export function kmCost(s: AppState): KmCost {
   // Sem dados do usuário, permanece zero: nunca inventa consumo ou preço.
   const { kmPerLiter, pricePerLiter } = fuelCostBasis(s)
@@ -747,7 +764,7 @@ export function kmCost(s: AppState): KmCost {
   const maintenancePerKm = s.maintenance.reduce((a, m) => a + (m.lifeKm > 0 ? m.cost / m.lifeKm : 0), 0)
 
   const kmMonth = projectedMonthlyKm(s)
-  const fixedPerKm = kmMonth > 0 ? (s.settings.fixedMonthlyCosts || 0) / kmMonth : 0
+  const fixedPerKm = kmMonth > 0 ? fixedMonthlyVehicleCosts(s).monthly / kmMonth : 0
 
   const operational = fuelPerKm + maintenancePerKm
   return {

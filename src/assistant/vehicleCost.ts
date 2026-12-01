@@ -1,5 +1,5 @@
 import type { AppState } from '../models/types'
-import { fuelSpend, kmCost, periodStats } from '../services/calc'
+import { fuelSpend, kmCost, periodStats, fixedMonthlyVehicleCosts } from '../services/calc'
 import { addDays } from '../utils/format'
 import { isDriver, VEHICLE_EXPENSE_CATEGORIES } from '../services/profile'
 import { fmtBRL, fmtNum, todayISO } from '../utils/format'
@@ -111,7 +111,7 @@ export function answerVehicleMonthly(s: AppState, input: string, hoje = todayISO
   const viagem = porCat('pedagio') + porCat('estacionamento')
   const aluguel = porCat('aluguel-veiculo')
   const realizado = combustivel + manutencao + viagem + aluguel
-  const fixos = s.settings.fixedMonthlyCosts || 0
+  const fixos = fixedMonthlyVehicleCosts(s).monthly
   if (realizado <= 0 && periodo && periodo.grain !== 'month') return `Não há gasto do veículo registrado ${rotulo}.`
   if (realizado <= 0 && fixos <= 0) {
     return `Ainda não tenho gasto do veículo registrado ${rotulo}. Registre abastecimentos e manutenções, ou configure os custos fixos (seguro, IPVA, parcela) em Veículo, que eu somo.`

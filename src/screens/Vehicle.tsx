@@ -5,7 +5,7 @@ import { ConfirmDialog } from '../components/ui'
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
-import { fuelEfficiency, kmCost, lastFuelPrice, monthStats } from '../services/calc'
+import { fixedMonthlyVehicleCosts, fuelEfficiency, kmCost, lastFuelPrice, monthStats } from '../services/calc'
 import { fmtBRL, fmtNum, fromISO, parseMoney } from '../utils/format'
 import { EmptyState, Progress, Sheet, useToast } from '../components/ui'
 import { FuelForm, MaintenanceForm } from '../components/forms'
@@ -74,6 +74,7 @@ export default function VehicleScreen() {
 
   const kc = useMemo(() => kmCost(state), [state])
   const kmPerDay = useMemo(() => carKmPerDay(state), [state])
+  const fixos = useMemo(() => fixedMonthlyVehicleCosts(state), [state])
   // Parte sem dado mostra travessão: "R$ 0,00/km" de combustível sem nenhum
   // abastecimento parece custo zero, e o total por km fica baixo sem aviso.
   const porKm = (v: number) => (v > 0 ? `${fmtBRL(v)}/km` : '—')
@@ -144,7 +145,7 @@ export default function VehicleScreen() {
         <div className="stack small">
           <div className="spread"><span className="muted">Combustível</span><span className="mono-num">{porKm(kc.fuelPerKm)}</span></div>
           <div className="spread"><span className="muted">Manutenção e desgaste</span><span className="mono-num">{porKm(kc.maintenancePerKm)}</span></div>
-          <div className="spread"><span className="muted">Custos fixos (seguro, IPVA...)</span><span className="mono-num">{porKm(kc.fixedPerKm)}</span></div>
+          <div className="spread"><span className="muted">Custos fixos (seguro, IPVA...){fixos.source === 'documents' ? ' · dos documentos' : ''}</span><span className="mono-num">{porKm(kc.fixedPerKm)}</span></div>
           <div className="divider" />
           <div className="spread" style={{ fontWeight: 700 }}><span>Custo operacional</span><span className="mono-num">{porKm(kc.operational)}</span></div>
           <div className="spread" style={{ fontWeight: 700 }}><span>Custo total</span><span className="mono-num">{porKm(kc.total)}</span></div>

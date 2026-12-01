@@ -23,7 +23,7 @@ import { MARGEM_EMPATE } from '../assistant/query/answer'
 import {
   avgDailyProfit, balanceOutlook, balanceOutlookText, cashObligationsUntil, dailySeries, fuelSpend, currentBalance, dailyGoal, fuelEfficiency, kmCost, monthlySavingGoal, upcomingIncomes,
   monthStats, periodStats, prevMonthStats, todayStats, upcomingBills, weekStats, monthlyProjections, budgetUsage,
-  describeRecurrence, occurrencesBetween, recurrenceStep, recurringActiveOn, recurringOccurrenceState, savedThisMonth, monthForecast, dailyGoalSetup, monthlyTarget, balanceInformed } from './calc'
+  describeRecurrence, occurrencesBetween, recurrenceStep, recurringActiveOn, recurringOccurrenceState, savedThisMonth, monthForecast, dailyGoalSetup, monthlyTarget, balanceInformed, fixedMonthlyVehicleCosts } from './calc'
 import { debtSummary, openDebts, openReceivables } from './debts'
 import type { CashObligation } from './calc'
 import {
@@ -3046,7 +3046,10 @@ function equivalenteMensal(r: RecurringExpense): number {
 function respostaDasContasFixas(s: AppState, driverMode: boolean, pedeMaior = false): AiReply {
   const hoje = todayISO()
   const contas = (s.recurring || []).filter(r => r.kind !== 'income' && r.active !== false && (!r.endDate || r.endDate >= hoje))
-  const carro = driverMode ? Math.max(s.settings.fixedMonthlyCosts || 0, 0) : 0
+  const fixosCarro = driverMode ? fixedMonthlyVehicleCosts(s) : undefined
+  const carro = fixosCarro?.monthly || 0
+  const daDocs = fixosCarro?.source === 'documents'
+  const deOnde = daDocs ? 'tirado de Documentos e seguros' : 'cadastrado em Configurações'
   if (!contas.length && !carro) {
     return { text: 'Você não tem conta fixa cadastrada. Cadastre em Planejamento que eu passo a acompanhar e avisar os vencimentos.' }
   }
@@ -3071,8 +3074,8 @@ function respostaDasContasFixas(s: AppState, driverMode: boolean, pedeMaior = fa
   }
   if (carro) {
     partes.push(contas.length
-      ? `Além disso, o custo fixo mensal cadastrado em Configurações é ${fmtBRL(carro)} — ao todo, ${fmtBRL(round2(somaContas + carro))} por mês.`
-      : `Seu custo fixo mensal cadastrado em Configurações é ${fmtBRL(carro)} (seguro, IPVA, financiamento e o que mais você somou ali).`)
+      ? `Além disso, o custo fixo mensal do carro ${deOnde} é ${fmtBRL(carro)} — ao todo, ${fmtBRL(round2(somaContas + carro))} por mês.`
+      : `Seu custo fixo mensal do carro ${deOnde} é ${fmtBRL(carro)} (${daDocs ? 'seguro, IPVA e licenciamento anotados, divididos por 12' : 'seguro, IPVA, financiamento e o que mais você somou ali'}).`)
   }
   return { text: partes.join('\n\n') }
 }

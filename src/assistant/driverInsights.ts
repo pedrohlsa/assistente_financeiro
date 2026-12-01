@@ -20,7 +20,7 @@
 // os outros perfis (regra 3).
 
 import type { AppState, Transaction, WorkSession } from '../models/types'
-import { fuelSpend } from '../services/calc'
+import { fuelSpend, fixedMonthlyVehicleCosts } from '../services/calc'
 import { isDriver, isDrivingExpense, RIDE_INCOME_CATEGORIES } from '../services/profile'
 import { addDays, fmtBRL, fmtNum, fromISO, todayISO } from '../utils/format'
 import { brDate } from './dates'
@@ -154,7 +154,7 @@ export function rodandoNoPrejuizo(s: AppState, today = todayISO(), pergunta = 'p
       + 'Registre o dia ("fiz 280 hoje, abasteci 80") que eu comparo o que entrou com o que o carro custou.'
   }
   const sobra = receita - gasto
-  const fixos = s.settings.fixedMonthlyCosts || 0
+  const fixos = fixedMonthlyVehicleCosts(s).monthly
   const comFixos = sobra - fixos
   const base = `Este mês as corridas renderam ${fmtBRL(receita)} e o carro custou ${fmtBRL(gasto)} em gastos registrados (combustível, manutenção, pedágio, estacionamento e aluguel do veículo) — ${sobra >= 0 ? `sobram ${fmtBRL(sobra)}` : `faltam ${fmtBRL(-sobra)}`} (dado real, ${amostra(ds)}).`
   const aluguelRegistrado = s.transactions.some(t => t.type === 'expense' && t.category === 'aluguel-veiculo'
