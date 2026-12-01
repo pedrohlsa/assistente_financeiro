@@ -16105,6 +16105,44 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       /perfil motorista/.test(autonomo.response.reply) && !/km/.test(autonomo.response.reply)))
   }
 
+  // INS — insights por perfil: carro, km e hora só no motorista (regra 3);
+  // ritmo diário e projeção do mês só para quem ganha todo dia (motorista e
+  // salão), nunca "R$ 15.475 acima do objetivo de lucro" para um CLT; melhor dia
+  // só com repetição e sem empate (regras 43 e 56); orçamento pelo NOME.
+  {
+    const { generateInsights } = await import('../../src/services/calc')
+    const hoje = todayISO()
+    const ids = (st: AppState) => generateInsights(st).map(i => i.id)
+    const clt = buildState({ profile: 'clt', monthlyProfitTarget: 800 })
+    clt.settings.monthlyTargetConfirmed = true
+    clt.transactions = [
+      { id: 'c1', type: 'income', amount: 3800, category: 'salario', date: addDays(hoje, -1) },
+      { id: 'c2', type: 'expense', amount: 60, category: 'combustivel', date: addDays(hoje, -2) },
+      { id: 'c3', type: 'expense', amount: 200, category: 'combustivel', date: addDays(hoje, -9) },
+    ] as AppState['transactions']
+    clt.budgets = [{ id: 'b1', category: 'alimentacao', limit: 100 }] as AppState['budgets']
+    clt.transactions.push({ id: 'c4', type: 'expense', amount: 90, category: 'alimentacao', date: hoje } as AppState['transactions'][number])
+    const cltIds = ids(clt)
+    out.push(result('INS-clt', cltIds, 'só o orçamento: nada de projeção, combustível ou melhor dia',
+      !cltIds.includes('month-proj') && !cltIds.includes('fuel-week') && !cltIds.includes('best-weekday') && cltIds.includes('budget-b1')))
+    const orcamento = generateInsights(clt).find(i => i.id === 'budget-b1')?.text || ''
+    out.push(result('INS-orcamento-pelo-nome', orcamento, 'orçamento de Alimentação', /orçamento de Alimentação/.test(orcamento)))
+    const mot = buildState({ profile: 'driver', monthlyProfitTarget: 6000 })
+    mot.settings.monthlyTargetConfirmed = true
+    mot.transactions = clt.transactions.map(t => t.category === 'salario' ? { ...t, category: 'corridas', amount: 300 } : t)
+    out.push(result('INS-motorista', ids(mot), 'combustível e projeção aparecem', ids(mot).includes('fuel-week') && ids(mot).includes('month-proj')))
+    const semana = (lucros: number[]) => {
+      const st = buildState({ profile: 'driver' })
+      st.transactions = []
+      lucros.forEach((v, i) => { for (const sem of [0, 7]) st.transactions.push({ id: `w${i}-${sem}`, type: 'income', amount: v, category: 'corridas', date: addDays(hoje, -(i + 1 + sem)) } as AppState['transactions'][number]) })
+      return generateInsights(st).find(x => x.id === 'best-weekday')
+    }
+    const empate = semana([300, 299, 200, 150])
+    const claro = semana([400, 250, 200, 150])
+    out.push(result('INS-melhor-dia', { empate: empate?.text, claro: claro?.text }, 'empate não coroa; 400 contra 250 coroa',
+      !empate && !!claro && /R\$\s?400,00/.test(claro.text.replace(/ /g, ' '))))
+  }
+
   return out
 }
 

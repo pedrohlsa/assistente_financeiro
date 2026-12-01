@@ -5,6 +5,7 @@ import { normalizeName, sentenceCase, weekdayName } from '../utils/text'
 import { installmentsThisMonth, monthlyCommitments, installmentsInMonth, chargesInMonth, cardInvoice, directInstallmentPaidAmount, installmentRemaining, invoiceOpenAmount, hasAmbiguousLegacyCardBalance, validPaymentDate } from './cards'
 import { businessMovementBucket, isBusiness, isDriver, RIDE_INCOME_CATEGORIES } from './profile'
 import { docsNeedingAttention } from './vehicleDocs'
+import { catById } from '../data/categories'
 
 export interface PeriodStats {
   income: number
@@ -1196,11 +1197,17 @@ export function generateInsights(s: AppState): Insight[] {
   const t = todayISO()
   const thisWeek = periodStats(s, addDays(t, -6), t)
   const prevWeek = periodStats(s, addDays(t, -13), addDays(t, -7))
+  // Carro, km e hora são do motorista (regra 3); ritmo por dia e projeção do
+  // mês só fazem sentido para quem ganha todo dia (motorista e salão). Para
+  // CLT e autônomo, o salário de um dia virava "R$ 15.475 acima do objetivo de
+  // lucro" — conceito do motorista aplicado a quem tem meta de guardar.
+  const driver = isDriver(s.settings)
+  const daily = driver || isBusiness(s.settings)
 
   // combustível semana x semana
   const fuelThis = s.transactions.filter(x => x.category === 'combustivel' && inRange(x.date, addDays(t, -6), t)).reduce((a, x) => a + x.amount, 0)
   const fuelPrev = s.transactions.filter(x => x.category === 'combustivel' && inRange(x.date, addDays(t, -13), addDays(t, -7))).reduce((a, x) => a + x.amount, 0)
-  if (fuelPrev > 20 && fuelThis > 0) {
+  if (driver && fuelPrev > 20 && fuelThis > 0) {
     const pct = Math.round(((fuelThis - fuelPrev) / fuelPrev) * 100)
     if (Math.abs(pct) >= 10)
       out.push({
@@ -1219,19 +1226,21 @@ export function generateInsights(s: AppState): Insight[] {
     const cur = byWeekday.get(wd) || { total: 0, n: 0 }
     byWeekday.set(wd, { total: cur.total + d.profit, n: cur.n + 1 })
   })
-  if (byWeekday.size >= 3) {
-    const best = [...byWeekday.entries()].map(([wd, v]) => ({ wd, avg: v.total / v.n })).sort((a, b) => b.avg - a.avg)[0]
+  // Um dia só entra se tiver se repetido (regra 43), e empate não coroa ninguém (regra 56).
+  const ranked = [...byWeekday.entries()].filter(([, v]) => v.n >= 2).map(([wd, v]) => ({ wd, avg: v.total / v.n })).sort((a, b) => b.avg - a.avg)
+  if (daily && ranked.length >= 3 && ranked[0].avg > 0 && ranked[0].avg - ranked[1].avg >= ranked[0].avg * 0.02) {
+    const best = ranked[0]
     const names = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado']
     out.push({ id: 'best-weekday', icon: '📅', title: 'Seu melhor dia', text: `${names[best.wd]} costuma ser seu dia mais lucrativo (média de ${fmtBRL(best.avg)}).`, tone: 'neutral' })
   }
 
   // lucro por km líquido
   const m = monthStats(s)
-  if (m.km > 50)
+  if (driver && m.km > 50)
     out.push({ id: 'net-km', icon: '🛣️', title: 'Ganho por km', text: `Você ganha em média ${fmtBRL(m.netPerKm)} líquido por km rodado este mês.`, tone: 'neutral' })
 
   // lucro/hora tendência
-  if (thisWeek.hours > 5 && prevWeek.hours > 5) {
+  if (driver && thisWeek.hours > 5 && prevWeek.hours > 5) {
     const pct = Math.round(((thisWeek.profitPerHour - prevWeek.profitPerHour) / prevWeek.profitPerHour) * 100)
     if (Math.abs(pct) >= 5)
       out.push({
@@ -1244,7 +1253,7 @@ export function generateInsights(s: AppState): Insight[] {
 
   // projeção do mês vs meta
   const avg = avgDailyProfit(s)
-  if (avg > 0 && monthlyTarget(s.settings) > 0) {
+  if (daily && avg > 0 && monthlyTarget(s.settings) > 0) {
     const dim = daysInMonth(t)
     const day = fromISO(t).getDate()
     const projected = m.profit + avg * (dim - day)
@@ -1254,18 +1263,18 @@ export function generateInsights(s: AppState): Insight[] {
       title: 'Projeção do mês',
       text: diff >= 0
         ? `Se continuar nesse ritmo, terminará o mês ${fmtBRL(diff)} acima do seu objetivo de lucro.`
-        : `Nesse ritmo, você terminaria o mês ${fmtBRL(-diff)} abaixo do objetivo. Sua meta diária já considera isso.`,
+        : `Nesse ritmo, você terminaria o mês ${fmtBRL(-diff)} abaixo do objetivo.${driver ? ' Sua meta diária já considera isso.' : ''}`,
       tone: diff >= 0 ? 'positive' : 'warning',
     })
   }
 
   // consumo do carro
-  const eff = fuelEfficiency(s)
+  const eff = driver ? fuelEfficiency(s) : null
   if (eff) out.push({ id: 'fuel-eff', icon: '🚗', title: 'Consumo do veículo', text: `Seu carro está fazendo ${fmtNum(eff)} km/L com base nos últimos abastecimentos.`, tone: 'neutral' })
 
   // manutenção próxima
   const odo = s.vehicle?.odometer || 0
-  for (const mi of s.maintenance) {
+  for (const mi of driver ? s.maintenance : []) {
     const used = odo - mi.kmInstalled
     const pct = mi.lifeKm > 0 ? used / mi.lifeKm : 0
     if (pct >= 0.8 && pct < 1.5)
@@ -1278,7 +1287,7 @@ export function generateInsights(s: AppState): Insight[] {
     const pct = b.limit > 0 ? used / b.limit : 0
     const daysRest = daysInMonth(t) - fromISO(t).getDate()
     if (pct >= 0.7)
-      out.push({ id: 'budget-' + b.id, icon: '🎯', title: 'Orçamento quase no limite', text: `Você já utilizou ${Math.round(pct * 100)}% do orçamento de ${b.category} e ainda faltam ${daysRest} dias para terminar o mês.`, tone: pct >= 1 ? 'negative' : 'warning' })
+      out.push({ id: 'budget-' + b.id, icon: '🎯', title: 'Orçamento quase no limite', text: `Você já utilizou ${Math.round(pct * 100)}% do orçamento de ${catById(s.categories, b.category).name} e ainda faltam ${daysRest} dias para terminar o mês.`, tone: pct >= 1 ? 'negative' : 'warning' })
   }
 
   return out.slice(0, 6)
