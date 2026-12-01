@@ -16844,6 +16844,26 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // QRY — pergunta de mundo com palavra de dinheiro por acaso ("onde fica o
+  // posto mais barato?", "quanto custa um iphone?", "previsão do tempo") e
+  // "me conta" (contar, não conta a pagar) não viram número de lançamento.
+  {
+    const today = todayISO()
+    for (const [perfil, m] of [['driver', 'onde fica o posto mais barato?'], ['driver', 'quanto custa um iphone?'], ['driver', 'quantos anos tem o lula?'],
+      ['driver', 'qual a previsão do tempo?'], ['autonomo', 'me conta uma piada'], ['autonomo', 'conta pra mim o que você faz']] as const) {
+      const st = perfil === 'driver' ? motoristaRico(today) : autonomoRico(today)
+      const r = (await orchestrate({ state: st, message: m, today, remoteEnabled: false })).response
+      out.push(result(`QRY-mundo-${normalizeName(m).replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')}`, r.reply,
+        'sem número de lançamento, sem "dado real", sem vencimentos', !/dado real|vence até|Projeção/.test(r.reply) && r.actions.length === 0))
+    }
+    for (const [perfil, m, re] of [['driver', 'onde gastei mais esse mês?', /dado real/], ['driver', 'quanto custa meu carro por mês?', /veículo custou/],
+      ['autonomo', 'me conta quais contas vencem', /Vence até/]] as const) {
+      const st = perfil === 'driver' ? motoristaRico(today) : autonomoRico(today)
+      const r = (await orchestrate({ state: st, message: m, today, remoteEnabled: false })).response
+      out.push(result(`QRY-segue-${normalizeName(m).replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')}`, r.reply, String(re), re.test(r.reply)))
+    }
+  }
+
   return out
 }
 

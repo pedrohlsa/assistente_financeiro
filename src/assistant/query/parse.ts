@@ -963,11 +963,27 @@ const janelaAberta = (hoje: string): QueryPeriod =>
 // Vocabulário mínimo de dinheiro, tempo ou registro. Sem nenhum termo daqui e
 // sem nada reconhecido pelo planejador, "qual o nome do meu cachorro?" virava
 // "Total gasto este mês (dado real)" — um número certo respondendo outra coisa.
-const VOCABULARIO_DE_DINHEIRO = /\b(?:gast\w*|despes\w*|receb\w*|receit\w*|entr(?:ou|ada|adas|aram)|sai\w*|lucr\w*|sobr\w*|ganh\w*|fatur\w*|pag\w*|compr\w*|vend\w*|cust\w*|valor\w*|dinheiro|reais|real|grana|saldo|contas?|cart(?:ao|oes)|parcel\w*|meta\w*|guard\w*|reserva|economi\w*|deb\w*|divid\w*|mes|meses|semana\w*|ano|anos|hoje|ontem|dia|dias|categori\w*|corrida\w*|viage\w*|km|combust\w*|gasolina|etanol|abastec\w*|aluguel\w*|salario|cliente\w*|atendiment\w*|total|media|maior|menor|mais|menos|quanto|quanta|quantos|quantas)\b|r\$|\d/
+const VOCABULARIO_DE_DINHEIRO = /\b(?:gast\w*|despes\w*|receb\w*|receit\w*|entr(?:ou|ada|adas|aram)|sai(?:u|da|das|ram)|lucr\w*|sobr\w*|ganh\w*|fatur\w*|pag\w*|compr\w*|vend\w*|dinheiro|reais|grana|saldo|contas?|cart(?:ao|oes)|parcel\w*|meta\w*|guard\w*|reserva|economi\w*|divid\w*|categori\w*|corrida\w*|viage\w*|km|combust\w*|gasolina|etanol|abastec\w*|aluguel\w*|salario|cliente\w*|atendiment\w*|lancament\w*|movimenta\w*|registr\w*)\b|r\$|\d/
+// Pergunta de mundo que usa palavra de dinheiro por acaso: lugar, clima, idade,
+// preço de coisa que não é do usuário. Sem plano reconhecido, não é consulta.
+const PERGUNTA_DE_MUNDO = /^(?:e\s+)?onde\s+(?:fica|tem|e|eh|acho|encontro|compro)\b|\bprevisao\s+do\s+tempo\b|\b(?:vai\s+chover|clima|temperatura)\b|\bquantos\s+anos\s+tem\b|\bquanto\s+(?:custa|custaria|sai|vale|ta|esta)\s+(?:um|uma|o|a)\s+(?!(?:minha|meu)\b)/
+
+/** O texto cita um cartão, meta, categoria ou origem que o usuário tem? Também é assunto de dinheiro. */
+function citaNomeDoUsuario(state: AppState, t: string): boolean {
+  const nomes = [...(state.cards || []).map(c => c.name), ...state.goals.map(g => g.name),
+    ...state.categories.map(c => c.name), ...state.transactions.map(x => x.origin || '')]
+  return nomes.some(n => {
+    const k = normalizeQuery(n || '')
+    return k.length >= 2 && new RegExp(`(?<![a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`).test(t)
+  })
+}
 
 export function planQuery(state: AppState, input: string, ctx: PlanContext = {}): PlannedQuery | null {
   const planned = planQueryInner(state, input, ctx)
-  if (planned && !planned.recognized.length && !VOCABULARIO_DE_DINHEIRO.test(normalizeQuery(input))) return null
+  if (!planned) return null
+  const t = normalizeQuery(input)
+  if (!planned.recognized.length && (!(VOCABULARIO_DE_DINHEIRO.test(t) || citaNomeDoUsuario(state, t)) || PERGUNTA_DE_MUNDO.test(t))) return null
+  if (PERGUNTA_DE_MUNDO.test(t) && !/\b(?:gastei|paguei|recebi|ganhei|meu|minha|meus|minhas)\b/.test(t)) return null
   return planned
 }
 

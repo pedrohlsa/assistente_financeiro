@@ -2215,7 +2215,11 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   // "Quanto falta pagar esse mês" é a mesma pergunta sem a palavra "conta".
   // Com borda de palavra: "desCONTAram 300 de INSS", "desconto", "contador"
   // caíam aqui e recebiam a lista de vencimentos.
-  if (/\bcontas?\b|\bvencimento\b|\bvence\b/.test(t) || pedeContasAPagar(t)) {
+  // "Me conta uma piada", "conta pra mim o que você faz": CONTAR, não conta a
+  // pagar. Respondia "Nada cadastrado vence até 16/12".
+  const contarVerbo = /\bme\s+conta\b|\bconta\s+(?:pra|para)\s+(?:mim|gente|nos)\b|^(?:e\s+)?conta\s+(?:um|uma|ai|isso|como|o\s+que|algo|mais|ate)\b/.test(t)
+    && !/\bcontas\b|\bvenc\w*|\bboletos?\b|\bfatura\b|\bpagar\b|\bpaga\b/.test(t)
+  if (!contarVerbo && (/\bcontas?\b|\bvencimento\b|\bvence\b/.test(t) || pedeContasAPagar(t))) {
     const ate = prazoDasContas(t, todayISO(), 15)
     const todas = cashObligationsUntil(s, ate)
     const certas = todas.filter(o => !o.unconfirmed)
