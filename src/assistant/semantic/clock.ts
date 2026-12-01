@@ -134,6 +134,18 @@ export function elapsedMinutes(token: string): number | undefined {
   return minutos <= 24 * 60 ? minutos : undefined
 }
 
+const SHIFT_PAUSE_AFTER = new RegExp(String.raw`\b(?:com|descontando|menos)\s+(?<duration>${ELAPSED})\s+de\s+(?:pausa|intervalo|almo[çc]o)\b`, 'i')
+const SHIFT_PAUSE_BEFORE = new RegExp(String.raw`\b(?:com|descontando|menos)\s+(?:uma?\s+)?(?:pausa|intervalo)\s+de\s+(?<duration>${ELAPSED})(?![\p{L}\p{M}\d]|[.,]\d)`, 'iu')
+
+export function readShiftPause(text: string): { remaining: string; minutes?: number } | undefined {
+  const match = text.match(SHIFT_PAUSE_AFTER) || text.match(SHIFT_PAUSE_BEFORE)
+  if (!match?.groups || match.index === undefined) return undefined
+  return {
+    remaining: `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`.replace(/\s{2,}/g, ' ').trim(),
+    minutes: elapsedMinutes(normalizeNumberWords(match.groups.duration).text),
+  }
+}
+
 const WORK_DURATION = new RegExp(
   String.raw`(?:\b(?:trabalhei|fiquei|rodei|andei|dirigi|percorri)(?:\s+(?:por|durante))?|(?<=[\d\s])(?:km|quil[oô]metros?|viagem|viagens|corridas?)\s+(?:em|durante|e)|\b(?:fiz|ganhei|faturei|tirei)\s+(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais?)?\s+(?:em|durante))\s+(${COMPOUND_DURATION}|(?:\d{1,3}|${MINUTE})\s*min(?:utos?)?)(?![\p{L}\p{M}\d]|[.,]\d)`,
   'iu',

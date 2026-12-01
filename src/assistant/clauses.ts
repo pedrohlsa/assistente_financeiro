@@ -17,7 +17,7 @@ import { findNumberWords, normalizeNumberWords } from './numbers'
 import { addDays, fmtBRL, MESES_PT_BR, nowTime, parseMoney, todayISO, toISO } from '../utils/format'
 import { normalizeName, sentenceCase } from '../utils/text'
 import { suspicionReasons } from './semantic/confidence'
-import { spokenClock, workDuration } from './semantic/clock'
+import { readShiftPause, spokenClock, workDuration } from './semantic/clock'
 import type { SuspicionReason } from './semantic/confidence'
 import { isInvoicePaymentStatement, readInvoiceReference } from './invoicePayment'
 import { RESERVE_WITHDRAWAL_REPLY, retiraDaReserva } from './cashQuestions'
@@ -1554,7 +1554,9 @@ function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolea
   if (clause.ambiguity || clause.temporal || clause.intention || clause.intent === 'question'
     || clause.intent === 'conversation' || clause.intent === 'correction'
     || /\bse\s+eu\b|\b(?:supondo|imagina)\b|%/.test(clause.text)) return []
-  const text = normalizeNumberWords(spokenClock(clause.text).remaining).text.replace(/\s+e\s*$/i, '')
+  const clock = spokenClock(clause.text)
+  const shiftPause = driver && clock.span ? readShiftPause(clock.remaining) : undefined
+  const text = normalizeNumberWords(shiftPause?.remaining ?? clock.remaining).text.replace(/\s+e\s*$/i, '')
   const bill = driver ? readPaidBillReference(text, today) : undefined
   const withoutClock = bill?.paymentText ?? text
   const distance = clause.actions.some(a => a.kind === 'work' && a.km) ? explicitDriverDistance(withoutClock) : withoutClock
@@ -1831,6 +1833,8 @@ export function analyzeMessage(
     const unrealized = !isQuestion && (abandoned || abandonedReply || onlyPlanned || declinedRide || refundDenied || RIDE_CONDITIONAL.test(part.text) || ALMOST_HAPPENED.test(part.text))
     const canShareContext = !isQuestion && !isConversation && !negated && !unrealized && !localExplanation
     let clock: ReturnType<typeof spokenClock> = isQuestion ? { remaining: part.text } : spokenClock(part.text)
+    const shiftPause = opts?.driver && canShareContext && clock.span ? readShiftPause(clock.remaining) : undefined
+    if (shiftPause) clock = { ...clock, remaining: shiftPause.remaining }
     const originalMoney = spokenMoney(expandWeekdayAlternatives(clock.remaining))
     const normalizedForParser = clock.remaining !== part.text ? normalizeNumberWords(clock.remaining).text : aligned ? normalizedParts[i].text : normalized
     const forParserRaw = spokenMoney(expandWeekdayAlternatives(normalizedForParser))
@@ -2400,8 +2404,14 @@ export function analyzeMessage(
       let dur = minutos(clock.span.end) - minutos(clock.span.start)
       const viraDia = dur <= 0
       if (viraDia) dur += 24 * 60
-      const horas = Math.round((dur / 60) * 100) / 100
-      if (horas > 0 && horas <= 20 && !actions.some(a => a.kind === 'work' && (a as any).hours)) {
+      const horas = Math.round(((dur - (shiftPause?.minutes ?? 0)) / 60) * 100) / 100
+      if (shiftPause && (shiftPause.minutes === undefined || shiftPause.minutes >= dur)) {
+        turnoAmbiguity = {
+          question: 'Confira a duração da pausa. Para corrigir, repita só o início, o fim e a pausa da jornada.',
+          options: [],
+        }
+        clock = { ...clock, range: undefined }
+      } else if (horas > 0 && dur <= 20 * 60 && !actions.some(a => a.kind === 'work' && (a as any).hours)) {
         const work = actions.find(a => a.kind === 'work') as Extract<ParsedAction, { kind: 'work' }> | undefined
         const comHoras: ParsedAction = work ? { ...work, hours: horas } : { kind: 'work', hours: horas, ...(date ? { date } : {}) }
         actions = work ? actions.map(a => (a === work ? comHoras : a)) : [...actions, comHoras]

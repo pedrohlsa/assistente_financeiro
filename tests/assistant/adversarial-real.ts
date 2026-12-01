@@ -16442,6 +16442,42 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAN — desconta uma pausa explícita da faixa de horário trabalhada.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, minutes, income]] of ([
+      ['ontem rodei das 7 às 15 com uma hora de pausa', 420, undefined],
+      ['trabalhei ontem das 7h às 15h com 45 minutos de intervalo', 435, undefined],
+      ['rodei ontem das 7 às 15 com meia hora de almoço', 450, undefined],
+      ['rodei ontem das 7 às 15 com pausa de 1h20', 400, undefined],
+      ['ontem rodei das 7 às 15 com uma hora de pausa e ganhei 240,50', 420, 240.5],
+      ['ontem rodei das 7h às 15h com pausa de quarenta e cinco minutos', 435, undefined],
+      ['ontem rodei das 7h às 15h descontando 30 minutos de pausa', 450, undefined],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      out.push(result('GAN-jornada-com-pausa-' + i, { message, response: r.response },
+        'Registra as horas efetivamente trabalhadas e preserva o ganho informado',
+        r.response.mode === 'propose_actions' && actions.length === (income === undefined ? 1 : 2)
+        && actions.some(a => a.kind === 'work' && Math.round((a.hours || 0) * 60) === minutes && a.date === '2026-11-24')
+        && (income === undefined || actions.some(a => a.kind === 'income' && a.amount === income && a.date === '2026-11-24'))))
+    }
+    for (const [i, [message, income]] of ([
+      ['rodei ontem das 7 às 15 com 9 horas de pausa', undefined],
+      ['ontem rodei das 7h às 15h com 1h85 de pausa', undefined],
+      ['ontem rodei das 7h às 15h com 8h de pausa e fiz 235,80', 235.8],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      out.push(result('GAN-pausa-invalida-' + i, { message, response: r.response },
+        'Pergunta a duração da pausa sem propor horas e preserva somente a receita dita',
+        r.response.mode === 'clarify' && /pausa/i.test(r.response.clarification.question)
+        && actions.length === (income === undefined ? 0 : 1)
+        && (income === undefined || actions.some(a => a.kind === 'income' && a.amount === income && a.date === '2026-11-24'))))
+    }
+  }
+
   return out
 }
 

@@ -8243,3 +8243,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Pagou ontem nove e setenta e cinco de estacionamento” pergunta se foi o motorista quem pagou. Antes, oferecia transformar o valor em receita ou despesa sem conservar a categoria e a data.
 - Se o motorista diz que pagou, a despesa fica pronta para confirmar com o tipo e a data ditos. Se outra pessoa pagou, a resposta encerra a dúvida sem ações.
 - Uma sondagem avulsa passou em 54 variações de valor e posição da data. A confirmação gravou a despesa correta e a resposta negativa ficou sem proposta em todas.
+
+### Pausa informada dentro da jornada (`GAN`)
+
+- “Ontem rodei das 7 às 15 com uma hora de pausa” prepara 7 horas trabalhadas. Antes, a proposta contava 8 horas. A duração dita continua separada de ganhos e quilômetros.
+- Quando a pausa é inválida ou ocupa toda a faixa, o assistente pede que o motorista repita os horários e a pausa. A receita já entendida fica na proposta.
+- Após confirmar, 108 sondagens avulsas verificaram data, duração, receita e distância salvas, variando os horários e o jeito de dizer a pausa.
