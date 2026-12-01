@@ -11,7 +11,7 @@ import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
-import { alternateBalances, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
+import { alternateBalances, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
 import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
@@ -1773,8 +1773,12 @@ export function analyzeMessage(
   const today = opts?.today || todayISO()
   if (opts?.business) input = countedBusinessItem(spokenBusinessPrice(input))
   // "Meu 13º caiu 1600": o 13 é o NOME do salário extra, não R$ 13,00.
-  const original = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(input.trim(), today)) : input.trim())
-    .replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1'))))))))))))
+  const reported = opts?.driver ? appAntesDoValor(expandDriverReport(input.trim(), today)) : input.trim()
+  const prepared = somaEscrita(reported)
+    .replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1')
+  const unitPriceInput = precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(prepared)))
+  const unitPrices = vendaPorUnidade(unitPriceInput, opts?.business)
+  const original = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(unitPrices)))))))
   // Números por extenso viram algarismos ANTES dos regex, para reaproveitar
   // todo o parser já testado em vez de duplicá-lo.
   const { text: normalized } = normalizeNumberWords(original)
@@ -1865,6 +1869,7 @@ export function analyzeMessage(
       : fixedPaymentStillDue && !negated
         ? 'Esse pagamento ainda está pendente. Acompanhe a previsão no Planejamento e confirme a saída quando pagar.'
       : businessCount ? 'Entendi a quantidade. Quanto você recebeu? Diga o valor total para eu preparar o lançamento.'
+      : opts?.business && UNIT_PURCHASE_PENDING.test(part.text) ? 'A compra ficou com pagamento pendente. Quando pagar, diga quanto saiu e em que dia.'
       : UNIT_SALE_PENDING.test(part.text) ? 'Há pagamento pendente nessa venda. Se recebeu uma parte, diga quanto entrou para eu preparar o lançamento.'
       : installmentCompletion ? 'Para baixar parcelas específicas, abra o plano em Cartões e parcelamentos e marque as parcelas que foram pagas.'
       : paymentPending ? 'O recebimento ainda está pendente. Quando o dinheiro entrar, diga o valor e a data.'

@@ -8284,3 +8284,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 
 - “Recebi mil e duzentos da casa dois e mil e duzentos da casa três” antes perdia um recebimento e inventava o nome Casa 2200. Agora preserva as duas entradas de R$ 1.200 e seus imóveis.
 - Variações com centavos e nomes numerados diferentes exercitam o mesmo pareamento.
+
+### Compra por unidade ainda não paga no salão (PAA)
+
+- “Comprei tres colas de vinte reais cada não paguei ainda” propunha R$ 60 de despesa. Agora informa que o pagamento está pendente, inclusive com “ainda não saiu do caixa” e “só pago semana que vem”.
+- “Comprei 2 pincéis a 8,50 cada vou pagar na sexta” chegava a propor R$ 17 na sexta anterior. Agora a previsão fica fora do extrato.
+- Em “comprei dois séruns a 30 cada e não paguei ainda e recebi 180 de cílios hoje”, a compra fica pendente e só os R$ 180 recebidos seguem para confirmação. Compras unitárias sem indicação de pendência mantêm o total.

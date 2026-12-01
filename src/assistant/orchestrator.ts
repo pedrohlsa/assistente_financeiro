@@ -5459,7 +5459,8 @@ Confirmar?`,
 
   // ---- 13) Intenção incompleta vira rascunho ------------------------------
   if (!candidates.length && !clarification && !notasDeContaFixa.length && !notasDeFatura.size) {
-    const incomplete = detectIncomplete(mensagem, caps, today)
+    const alreadyExplained = isBusiness(caps) && analysis.clauses.length > 0 && analysis.clauses.every(c => c.localExplanation)
+    const incomplete = alreadyExplained ? null : detectIncomplete(mensagem, caps, today)
     if (incomplete) {
       const d = newDraft(incomplete, input.message, caps)
       const q = d.missingFields[0]

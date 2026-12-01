@@ -39,5 +39,6 @@
 |---|---|---|
 | “A empresa depositou meu salário ontem dois mil e setecentos reais” | Caiu na ajuda genérica no CLT. | Reconhecer o depósito já realizado com o pagador explícito e conferir a data de ontem. |
 | “Paguei 80 na internet ontem e 80 no telefone hoje” | Propôs R$ 80 de internet ontem e deixou 80 do telefone sem ação. | Herdar o verbo de pagamento para o segundo item e preservar os dois valores iguais em datas diferentes. |
-| “Comprei tres colas de vinte reais cada não paguei ainda” | Propôs R$ 60 em Outros. | A descrição fala de compra com pagamento pendente. O cálculo unitário não deve virar saída já paga. |
 | “A Ana pagou 180 via pix pela manutenção de cílios ontem” | Respondeu que era movimentação de outra pessoa. | O texto identifica o serviço e a pagadora, mas pode faltar evidência de que o Pix entrou na conta de quem fala. |
+| “Comprei 2 tintas a 19 cada e paguei 20 de sinal” | Propôs R$ 38 da compra e R$ 20 do sinal. | O total contratado e o sinal pertencem à mesma compra. Só o desembolso confirmado deve virar despesa realizada. |
+| “Comprei 2 caixas de 15 reais cada paguei no pix” | Propôs R$ 30, mas também pediu o valor de “paguei no pix”. | A confirmação e a forma de pagamento se referem à mesma compra e não descrevem um segundo gasto. |

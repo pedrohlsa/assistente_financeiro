@@ -16234,6 +16234,34 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // PAA — preço unitário de compra pendente não é uma saída de caixa.
+  {
+    const today = todayISO()
+    const cases = [
+      ['comprei tres colas de vinte reais cada não paguei ainda', []],
+      ['comprei duas colas a dez reais cada mas não paguei', []],
+      ['comprei 2 kits a 35 cada até agora não saiu do caixa', []],
+      ['comprei 2 pincéis a 8,50 cada vou pagar na sexta', []],
+      ['comprei 2 kits a 20 cada só pago semana que vem', []],
+      ['comprei dois séruns a 30 cada e não paguei ainda e recebi 180 de cílios hoje', [['income', 180]]],
+      ['comprei duas colas a doze e oitenta cada', [['expense', 25.6]]],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const first = await orchestrate({ state, message, today, remoteEnabled: false })
+      const { response } = first
+      const actual = response.actions.map(({ action }) =>
+        action.kind === 'income' || action.kind === 'expense' ? [action.kind, action.amount] : action.kind)
+      const next = !expected.length ? await orchestrate({ state, message: 'confirmo', today, remoteEnabled: false,
+        pending: response.actions, pendingClarification: response.mode === 'clarify' ? response.clarification : undefined,
+        draft: first.draft ?? undefined, focus: first.focus }) : undefined
+      out.push(result(`PAA-compra-pendente-${i}`, { message, response, actual, next }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (expected.length ? response.mode === 'propose_actions' : response.mode === 'answer'
+          && /pagamento.*pendente/i.test(response.reply) && next?.response.actions.length === 0)))
+    }
+  }
+
   return out
 }
 

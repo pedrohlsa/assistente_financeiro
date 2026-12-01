@@ -393,7 +393,10 @@ const SALE_REMAINDER = new RegExp(String.raw`^\s*[,;]?\s*(?:e\s+|mas\s+)?(?:aind
 const UNPAID_SALE = new RegExp(String.raw`${AFTER_UNIT_SALE}(?:(?:um[a]?|1|alguns|algumas|ningu[ée]m|(?:o\s+)?cliente|(?:a\s+)?cliente)\s+)?(?:(?:ainda\s+)?n[ãa]o\s+(?:(?:me\s+)?pag(?:ou|aram)|recebi|caiu|entrou)|(?:ainda\s+)?va(?:i|o|ão)\s+(?:me\s+)?pagar|s[óo]\s+recebo)(?![\wÀ-ÿ])[^.;!?]*?(?=\s+(?:e\s+)?(?:paguei|gastei|comprei|abasteci|vendi|recebi)\b|[.;!?]|$)`, 'i')
 export const UNIT_SALE_PENDING = /^a\s+venda\s+d[aeo]\s+[^.;!?]+\s+ficou\s+com\s+pagamento\s+pendente\b/i
 
-export function vendaPorUnidade(input: string): string {
+const UNPAID_UNIT_PURCHASE = new RegExp(String.raw`${AFTER_UNIT_SALE}(?:(?:eu|ainda|at[ée]\s+agora)\s+)*(?:n[ãa]o\s+(?:paguei|quitei|saiu(?:\s+do\s+caixa)?)|(?:s[óo]\s+)?vou\s+pagar|s[óo]\s+pago)(?![\wÀ-ÿ])[^.;!?]*?(?=\s+(?:e\s+)?(?:paguei|quitei|gastei|comprei|vendi|recebi)\b|[.;!?]|$)`, 'i')
+export const UNIT_PURCHASE_PENDING = /^a\s+compra\s+ficou\s+com\s+pagamento\s+pendente\b/i
+
+export function vendaPorUnidade(input: string, business = false): string {
   if (!/\b(?:cada|unidade|pe[çc]a|kg)\b/i.test(input)) return input
   const m = normalizeNumberWords(input).text.match(UNIT_SALE)
   if (!m) return input
@@ -416,6 +419,10 @@ export function vendaPorUnidade(input: string): string {
     const unpaid = tail.match(UNPAID_SALE)
     if (unpaid) return pending + tail.slice(unpaid[0].length)
     if (SALE_REMAINDER.test(tail)) return pending + tail.replace(SALE_REMAINDER, '')
+  }
+  if (business && /^comprei$/i.test(verb)) {
+    const unpaid = tail.match(UNPAID_UNIT_PURCHASE)
+    if (unpaid) return 'a compra ficou com pagamento pendente' + tail.slice(unpaid[0].length)
   }
   // "...E 2 TORTAS A 50": o próximo item da mesma lista, no mesmo formato. O
   // preço "a 50" segue o "cada" do primeiro; sem isto, a descrição engolia o
