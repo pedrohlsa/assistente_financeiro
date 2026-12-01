@@ -12,6 +12,9 @@
 | “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
+| “ontem saí pra rodar às 7 da manhã e parei às 3 da tarde” | Caiu na ajuda, com a jornada sem proposta. | Reconhecer início e fim no mesmo dia. Quando o fim precede o início, pedir o segundo dia. |
+| “quanto fiz na Uber ontem e na 99 hoje?” | Listou as duas plataformas com os valores de ontem. | Limitar cada plataforma ao período pedido e mostrar quando falta registro naquele dia. |
+| “abasteci 100,00 no etanol a 4,09 e rodei 168 km” | Propôs o gasto e a distância, mas perguntou o que significavam os R$ 4,09. | Distinguir preço por litro de um segundo gasto e conservar o cálculo dos litros quando a unidade está clara. |
 
 ## Negócio próprio
 

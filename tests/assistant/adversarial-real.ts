@@ -16478,6 +16478,42 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAO — responde só com a pausa sem repetir o ganho, o dia ou o horário.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, answer, minutes, income]] of ([
+      ['ontem rodei das 7h às 15h com 1h85 de pausa', '45 minutos', 435, undefined],
+      ['ontem rodei das 7h às 15h com 8h de pausa e fiz 235,80', 'foi meia hora', 450, 235.8],
+      ['anteontem rodei das 6h às 14h com 10h de intervalo', 'na verdade foi 1h20', 400, undefined],
+      ['ontem rodei das 7h às 15h com 9 horas de pausa', 'sem pausa', 480, undefined],
+      ['ontem rodei das 7h às 15h com 8h de pausa', 'foram quarenta e cinco minutos', 435, undefined],
+    ] as const).entries()) {
+      const first = await orchestrate({ state, today, message, remoteEnabled: false })
+      const clarification = first.response.mode === 'clarify' ? first.response.clarification : undefined
+      const next = await orchestrate({ state, today, message: answer, remoteEnabled: false,
+        pendingClarification: clarification, pending: first.response.actions })
+      const ledger = next.response.mode === 'propose_actions'
+        ? applyBatchPure(state, next.response.actions, { now: { date: today, time: '15:00' } }).state : state
+      const date = i === 2 ? '2026-11-23' : '2026-11-24'
+      out.push(result('GAO-retoma-pausa-' + i, { message, first: first.response, next: next.response, work: ledger.workSessions },
+        'A confirmação grava somente o trabalho líquido no dia original e mantém o ganho já proposto',
+        first.response.mode === 'clarify' && first.response.actions.every(item => item.action.kind !== 'work')
+        && ledger.workSessions.length === 1 && ledger.workSessions[0].date === date
+        && Math.round(ledger.workSessions[0].hours * 60) === minutes
+        && ledger.transactions.length === (income === undefined ? 0 : 1)
+        && (income === undefined || ledger.transactions[0].amount === income && ledger.transactions[0].date === date)))
+    }
+    const first = await orchestrate({ state, today, message: 'ontem rodei das 7h às 15h com 9h de pausa', remoteEnabled: false })
+    const clarification = first.response.mode === 'clarify' ? first.response.clarification : undefined
+    for (const [i, message] of ['8 horas', '1h85', '45 minutos?'].entries()) {
+      const next = await orchestrate({ state, today, message, remoteEnabled: false, pendingClarification: clarification })
+      out.push(result('GAO-pausa-curta-invalida-' + i, { message, response: next.response },
+        'Uma leitura inválida ou em forma de pergunta conserva a dúvida sem preparar horas',
+        next.response.mode === 'clarify' && !next.response.actions.length && /pausa/i.test(next.response.clarification.question)))
+    }
+  }
+
   return out
 }
 

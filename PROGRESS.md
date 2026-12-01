@@ -8249,3 +8249,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Ontem rodei das 7 às 15 com uma hora de pausa” prepara 7 horas trabalhadas. Antes, a proposta contava 8 horas. A duração dita continua separada de ganhos e quilômetros.
 - Quando a pausa é inválida ou ocupa toda a faixa, o assistente pede que o motorista repita os horários e a pausa. A receita já entendida fica na proposta.
 - Após confirmar, 108 sondagens avulsas verificaram data, duração, receita e distância salvas, variando os horários e o jeito de dizer a pausa.
+
+### Correção da pausa em uma resposta curta (`GAO`)
+
+- Depois de uma pausa inválida, “45 minutos”, “foi meia hora” e “sem pausa” retomam a duração e o dia da jornada. Antes, o assistente caía na ajuda ou precisava receber a jornada inteira de novo.
+- O ganho já entendido continua na mesma proposta. Uma nova pausa maior ou igual à jornada, um número inválido ou uma pergunta não preparam horas.
+- Em 60 conversas avulsas, uma pausa inválida seguida de uma válida deixou a receita intacta e salvou a duração correta após confirmação.

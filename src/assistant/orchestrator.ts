@@ -37,7 +37,7 @@ import { formatValue } from './query/answer'
 import type { FactUnit } from './query/types'
 import { parseTypedPairs } from './semantic/pairs'
 import { clampMessage, describeRepairs, normalizeDriverShorthand, repairStructuralTypos, stripFillers } from './semantic/normalize'
-import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/clock'
+import { elapsedMinutes, readDatedShiftWork, readShiftPause, spokenClock } from './semantic/clock'
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
@@ -3994,6 +3994,21 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     const corrected = await correctPendingKeepingClarification(input, command, pc, caps, today)
     return corrected || keepPendingClarification(input, pc, measures?.kind === 'days'
       ? 'A divisão por dia ainda não bate com o total informado. ' + pc.question : undefined)
+  }
+  if (caps.isDriver && pc?.field === 'shift-pause') {
+    const [work] = pc.pendingActions || []
+    if (work?.kind === 'work' && work.hours) {
+      const said = normalizeName(input.message).trim()
+        .replace(/^(?:na verdade\s*,?\s+)?(?:(?:foi|foram|era|deu)\s+)?/, '').replace(/[.!?]+$/, '')
+      const pause = readShiftPause('com pausa de ' + said)
+      if (said === 'sem pausa' || pause?.remaining === '') {
+        const minutes = said === 'sem pausa' ? 0 : pause?.minutes
+        const span = Math.round(work.hours * 60)
+        if (minutes === undefined || minutes >= span || input.message.includes('?')
+          || (input.pending?.length || 0) >= MAX_ACTIONS_PER_BATCH) return keepPendingClarification(input, pc)
+        return proposeDatedActions(input, [{ ...work, hours: (span - minutes) / 60 }], caps, today)
+      }
+    }
   }
   if (pc?.field === 'work-duration' && pc.pendingActions?.length) {
     const said = normalizeNumberWords(input.message).text.trim()

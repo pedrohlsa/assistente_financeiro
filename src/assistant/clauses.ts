@@ -2406,8 +2406,13 @@ export function analyzeMessage(
       if (viraDia) dur += 24 * 60
       const horas = Math.round(((dur - (shiftPause?.minutes ?? 0)) / 60) * 100) / 100
       if (shiftPause && (shiftPause.minutes === undefined || shiftPause.minutes >= dur)) {
-        turnoAmbiguity = {
-          question: 'Confira a duração da pausa. Para corrigir, repita só o início, o fim e a pausa da jornada.',
+        turnoAmbiguity = !viraDia && dur <= 20 * 60 && !temporal && !dateAmbiguity ? {
+          field: 'shift-pause',
+          question: 'Quanto tempo durou a pausa? Diga as horas ou os minutos.',
+          options: [],
+          pendingActions: [{ kind: 'work', hours: dur / 60, date: date || today }],
+        } : {
+          question: 'Confira a duração da pausa. Para corrigir, repita o dia, os horários e a pausa da jornada.',
           options: [],
         }
         clock = { ...clock, range: undefined }
