@@ -16277,6 +16277,38 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAH — a data no fim preserva a distinção entre bruto e líquido.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, date]] of ([
+      ['fechei 320 bruto 260 líquido hoje', 260, today],
+      ['fechei 320 bruto 260 líquido hj', 260, today],
+      ['ontem faturei 400,15 bruto, líquido 311,95 hoje', 311.95, today],
+      ['faturei 400,15 bruto, líquido 311,95 ontem', 311.95, '2026-11-24'],
+      ['bruto 320,30 líquido 260,12 anteontem', 260.12, '2026-11-23'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [item] = r.response.actions
+      out.push(result('GAH-liquido-com-data-' + i, { message, response: r.response },
+        'Propõe só o valor líquido, no dia informado',
+        r.response.mode === 'propose_actions' && r.response.actions.length === 1
+        && item.action.kind === 'income' && item.action.reportedNet === true
+        && item.action.amount === amount && item.action.date === date))
+    }
+    const both = await orchestrate({ state, today, remoteEnabled: false,
+      message: 'fiz 320 bruto e 260 líquido hoje e gastei 10,45 no pedágio' })
+    const recorded = both.response.actions.map(item => item.action)
+    out.push(result('GAH-liquido-com-despesa', both.response, 'Preserva o pedágio e usa só o líquido',
+      both.response.mode === 'propose_actions' && recorded.length === 2
+      && recorded.some(a => a.kind === 'income' && a.amount === 260 && a.date === today)
+      && recorded.some(a => a.kind === 'expense' && a.amount === 10.45 && a.category === 'pedagio' && a.date === today)))
+    const inconsistent = await orchestrate({ state, today, remoteEnabled: false, message: 'fechei 320 bruto 360 líquido hoje' })
+    out.push(result('GAH-liquido-maior', inconsistent.response, 'Pede confirmação do valor sem preparar receita com valores divergentes',
+      inconsistent.response.mode === 'clarify' && !inconsistent.response.actions.length
+      && /qual.*entrou/i.test(inconsistent.response.reply)))
+  }
+
   return out
 }
 

@@ -49,6 +49,15 @@ const WITHHOLDING_SAID = [
 const NET_THEN_DEBIT = new RegExp(String.raw`^${DATE_LEAD}(?:ganhei|fiz|faturei|recebi|deu)\s+${MONEY('net')}\s+${NET}\s+(?:n[ao]|d[ao]|pel[ao])\s+${PLATFORM}${WITHHOLDING_JOIN}(?:a\s+)?taxa\s+j[áa]\s+saiu\s+${MONEY('fee')}${WITHHOLDING_WHEN}${TAIL}`, 'iu')
 const STATED_GROSS_AND_FEE = new RegExp(String.raw`^${DATE_LEAD}(?:fiz|faturei|ganhei|deu|foram)\s+${MONEY('gross')}\s+${GROSS}${WITHHOLDING_JOIN}(?:a\s+)?taxa\s+d[ao]\s+${PLATFORM}\s+(?:foi(?:\s+de)?|ficou\s+em)\s+${MONEY('fee')}${WHEN}[.!]*$`, 'iu')
 
+// As três ordens faladas para bruto e líquido sem identificar a plataforma.
+const GROSS_NET_HEADS = [
+  String.raw`^${DATE_LEAD}(?:(?:fiz|ganhei|faturei|deu|foram|tirei)\s+)?${MONEY('gross')}\s+${GROSS}\s*,?\s+(?:e\s+)?(?:(?:recebi|caiu|entrou|ficou|sobrou|deu|foram)\s+)?(?:o\s+)?${SO_LIQUIDO}\s+(?:(?:foi|deu|ficou)\s+)?${MONEY('net')}`,
+  String.raw`^${DATE_LEAD}(?:(?:fiz|ganhei|faturei|deu|foram|tirei)\s+)?${MONEY('gross')}\s+${GROSS}\s*,?\s+(?:e\s+)?(?:(?:recebi|caiu|entrou|ficou|sobrou|deu|foram)\s+)?${MONEY('net')}\s+${SO_LIQUIDO}`,
+  String.raw`^${DATE_LEAD}(?:o\s+)?${GROSS}\s+(?:(?:foi|deu)\s+)?${MONEY('gross')}\s*,?\s+(?:e\s+)?(?:o\s+)?${SO_LIQUIDO}\s+(?:(?:foi|deu|ficou)\s+)?${MONEY('net')}`,
+]
+const DATED_GROSS_NET = GROSS_NET_HEADS.map(head =>
+  new RegExp(String.raw`${head}\s+(?<whenTail>hoje|hj|hje|ontem|ontm|anteontem)${TAIL}`, 'iu'))
+
 const PAYOUT_PATTERNS = [
   ...WITHHOLDING_SAID,
   NET_THEN_DEBIT,
@@ -66,12 +75,7 @@ const PAYOUT_PATTERNS = [
   new RegExp(String.raw`^${DATE_LEAD}(?<reported>(?:recebi|caiu|entrou)\s+${MONEY('net')}(?:\s+(?:n[ao]|d[ao]|pel[ao])\s+${PLATFORM})?)\s+(?:j[áa]\s+)?descontad[oa]\s+(?:a\s+)?taxa\s+de\s+${MONEY('fee')}${TAIL}`, 'iu'),
   new RegExp(String.raw`^${DATE_LEAD}(?:recebi|caiu|entrou)\s+${MONEY('net')}(?:\s+${NET})?\s+(?:n[ao]|d[ao]|pel[ao])\s+${PLATFORM}(?:\s+${NET})?${WITHHELD_FEE}${TAIL}`, 'iu'),
   new RegExp(String.raw`^${DATE_LEAD}(?:(?:o\s+)?(?:saldo|dep[óo]sito)\s+d[ao]\s+|[oa]\s+)?${PLATFORM}\s+(?:veio|caiu|entrou|(?:me\s+)?pagou)\s+${MONEY('net')}(?:\s+${NET})?${WITHHELD_FEE}${TAIL}`, 'iu'),
-  // "Faturei 400 bruto, líquido 310", "400 bruto 310 líquido", "bruto 400
-  // líquido 310": sem plataforma. O bruto virava a receita e o líquido, que é
-  // o dinheiro que entrou, ficava como "o que aconteceu com ele?".
-  new RegExp(String.raw`^${DATE_LEAD}(?:(?:fiz|ganhei|faturei|deu|foram|tirei)\s+)?${MONEY('gross')}\s+${GROSS}\s*,?\s+(?:e\s+)?(?:(?:recebi|caiu|entrou|ficou|sobrou|deu|foram)\s+)?(?:o\s+)?${SO_LIQUIDO}\s+(?:(?:foi|deu|ficou)\s+)?${MONEY('net')}${TAIL}`, 'iu'),
-  new RegExp(String.raw`^${DATE_LEAD}(?:(?:fiz|ganhei|faturei|deu|foram|tirei)\s+)?${MONEY('gross')}\s+${GROSS}\s*,?\s+(?:e\s+)?(?:(?:recebi|caiu|entrou|ficou|sobrou|deu|foram)\s+)?${MONEY('net')}\s+${SO_LIQUIDO}${TAIL}`, 'iu'),
-  new RegExp(String.raw`^${DATE_LEAD}(?:o\s+)?${GROSS}\s+(?:(?:foi|deu)\s+)?${MONEY('gross')}\s*,?\s+(?:e\s+)?(?:o\s+)?${SO_LIQUIDO}\s+(?:(?:foi|deu|ficou)\s+)?${MONEY('net')}${TAIL}`, 'iu'),
+  ...GROSS_NET_HEADS.map(head => new RegExp(`${head}${TAIL}`, 'iu')),
 ]
 
 export type PlatformPayout = { text: string; amount: number } | { issue: string; description?: string }
@@ -79,10 +83,12 @@ export type PlatformPayout = { text: string; amount: number } | { issue: string;
 export const ridePayoutPlatformName = (platform: string): string => /^in\s*driv/i.test(platform) ? 'inDrive' : /^uber$/i.test(platform) ? 'Uber' : '99'
 
 /** Prepara o dinheiro que entrou quando a plataforma já reteve uma taxa. */
-export function readPlatformPayout(message: string): PlatformPayout | undefined {
+export function readPlatformPayout(message: string, driver = false): PlatformPayout | undefined {
   if (!/\b(?:brut[oa]s?|l[íi]quid[oa]s?|limp[oa]s?|taxa|retida|descont(?:ou|ad[oa]|ar|ando)|ficou\s+com|levou|comeu|tirou|reteve|pegou|abocanhou)\b/i.test(message) || message.includes('?')) return undefined
   const text = normalizeNumberWords(message).text.trim()
-  const match = PAYOUT_PATTERNS.map(pattern => text.match(pattern)).find(Boolean)
+  const existing = PAYOUT_PATTERNS.map(pattern => text.match(pattern)).find(Boolean)
+  const datedNet = !existing && driver ? DATED_GROSS_NET.map(pattern => text.match(pattern)).find(Boolean) : undefined
+  const match = existing || datedNet
   if (!match) {
     const kept = text.match(GROSS_THEN_KEPT) || text.match(STATED_GROSS_AND_FEE) || text.match(ONLY_KEPT_PERCENT) || text.match(ONLY_KEPT)
     if (kept) {
@@ -124,7 +130,8 @@ export function readPlatformPayout(message: string): PlatformPayout | undefined 
   const normalizedPlatform = description === 'inDrive' ? 'no inDrive' : description ? `na ${description}` : ''
   const cash = platform ? `recebi R$ ${net} ${normalizedPlatform} líquido` : reported ? `${reported} líquido` : gross ? `recebi R$ ${net} líquido` : undefined
   if (!cash) return undefined
-  const payment = [lead.trim(), whenNet, cash, whenTail].filter(Boolean).join(' ')
+  // A data junto do líquido é a do valor recebido, mesmo se o bruto veio com outro dia.
+  const payment = [datedNet ? undefined : lead.trim(), whenNet, cash, whenTail].filter(Boolean).join(' ')
   return { amount, text: `${payment}${tail && /^\s+\d/.test(tail) ? ',' + tail : tail || ''}`.trim() }
 }
 

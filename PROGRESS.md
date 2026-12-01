@@ -8209,3 +8209,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - A pergunta curta conserva o assunto do turno anterior. Depois de receita da Uber, quilometragem ou gasto com combustível, ela pede a data do feriado e usa os mesmos filtros. Antes, buscava a palavra “feriado” ou deixava “20/11” ser interpretado como um valor.
 - Uma data inválida mantém a pergunta em aberto. Uma nova consulta completa pode substituir o contexto do feriado.
 - Uma sondagem avulsa passou em 108 combinações de seis medidas, três maneiras de dizer “feriado” e seis maneiras de responder a data.
+
+### Valor líquido com data no fim do fechamento (`GAH`)
+
+- “Fechei 320 bruto 260 líquido hoje” e ditados com “ontem”, “anteontem” ou “hj” propõem apenas o líquido na data informada. Antes, podiam propor o bruto e perguntar o que significava o líquido.
+- Quando a data do líquido é diferente da data do bruto, a proposta usa a do líquido. Um pedágio declarado à parte continua como despesa. Líquido acima do bruto exige confirmação do valor efetivamente recebido.

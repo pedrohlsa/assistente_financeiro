@@ -3881,7 +3881,7 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
         reply: 'Quando o pagamento do aluguel do veículo acontecer, diga o valor pago e o dia para preparar o lançamento.' } }
   }
   if (!input.draft && (!input.pendingClarification || input.pendingClarification.field === 'reported-total')) {
-    const payout = readPlatformPayout(input.message)
+    const payout = readPlatformPayout(input.message, caps.isDriver)
     const reconciled = payout || reconcileSpokenTotals(input.message, today, isDriver(input.state.settings), caps.cardNames)
     const issue = reconciled && 'issue' in reconciled ? reconciled.issue : undefined
     if (issue) {
