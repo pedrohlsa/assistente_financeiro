@@ -8326,3 +8326,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Só na 99 fiz 65,50” prepara R$ 65,50 de receita da 99. Antes, podia separar a plataforma do ganho ou deixar a origem em branco.
 - As mesmas formas mantêm dias explícitos e preservam outros dados da mensagem, como a quilometragem.
 - Em 108 confirmações simuladas, a receita manteve o aplicativo e o dia, inclusive em ditados com “hj” e quilometragem.
+
+### Semanas e meses diferentes por plataforma (`GBB`)
+
+- “Quanto fiz na Uber essa semana e na 99 semana passada?” soma a receita de cada plataforma no período correspondente. Antes, as duas podiam usar a semana passada.
+- O mesmo vale para meses e para uma consulta que combina um dia com uma semana. A linha informa quando não há receita registrada para o aplicativo no período.
+- Uma sondagem de 96 consultas variou os aplicativos, os períodos e a ausência de receitas. Todos os totais foram conferidos contra o histórico simulado.

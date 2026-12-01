@@ -16857,6 +16857,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GBB — cada plataforma conserva sua semana ou seu mês na mesma consulta.
+  {
+    const today = '2026-11-25'
+    const transactions = ([
+      ['Uber', today, 201.11], ['Uber', '2026-11-24', 154.22], ['Uber', '2026-11-20', 110.22],
+      ['Uber', '2026-11-15', 90.99], ['Uber', '2026-10-20', 300.31],
+      ['99', today, 101.22], ['99', '2026-11-16', 84.25], ['99', '2026-11-13', 40.45], ['99', '2026-10-20', 125.47],
+    ] as const).map(([description, date, amount]) => ({ description, date, amount, type: 'income', category: 'corridas' }))
+    const state = buildState({ profile: 'driver', transactions })
+    for (const [i, [message, first, second]] of ([
+      ['quanto fiz na Uber essa semana e na 99 semana passada?', 'Uber nos últimos 7 dias: R$ 465,55', '99 na semana passada: R$ 124,70'],
+      ['compare na Uber este mês com na 99 mês passado', 'Uber este mês: R$ 556,54', '99 no mês passado: R$ 125,47'],
+      ['quanto a Uber pagou esta semana e quanto a 99 pagou semana passada?', 'Uber nos últimos 7 dias: R$ 465,55', '99 na semana passada: R$ 124,70'],
+      ['quanto fiz na Uber ontem e na 99 semana passada?', 'Uber ontem: R$ 154,22', '99 na semana passada: R$ 124,70'],
+      ['quanto fiz no inDrive semana passada e na Uber essa semana?', 'inDrive na semana passada: sem receita registrada', 'Uber nos últimos 7 dias: R$ 465,55'],
+      ['compara a 99 no mês passado com Uber hoje', '99 no mês passado: R$ 125,47', 'Uber hoje: R$ 201,11'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const reply = r.response.reply.replace(/\u00a0/g, ' ')
+      out.push(result('GBB-periodo-por-plataforma-' + i, { message, response: r.response }, [first, second],
+        r.response.mode === 'answer' && !r.response.actions.length && reply.includes(first) && reply.includes(second)))
+    }
+  }
+
   return out
 }
 

@@ -495,24 +495,29 @@ function rideAppIncomeGroups(state: AppState, period: QueryPeriod, today: string
 
 const APP_PAYMENT_QUESTION = /^quanto\s+(?:(?:a|o)\s+)?(?:uber|99|in\s*drive[r]?|i\s*food|rappi)\s+(?:me\s+)?(?:pagou|repassou|rendeu|deu)\b/
 
-function rideAppIncomeOnSeparateDays(state: AppState, text: string, today: string): string | undefined {
+function rideAppIncomeInSeparatePeriods(state: AppState, text: string, today: string): string | undefined {
   const parts = text.split(/\s+(?:e|com|contra|versus|vs\.?)\s+/)
   if (parts.length !== 2) return undefined
   const [first, second] = parts.map(part => {
     const apps = namedRideApps(part)
+    if (apps.length !== 1) return undefined
+    const period = parsePeriod(part, today)?.period
+    if (period) return period.future ? undefined : { app: apps[0], period }
     const dates = findAllDates(part, today)
     const [day] = dates
-    if (apps.length !== 1 || dates.length !== 1 || day.kind !== 'date' || day.date > today) return undefined
+    if (dates.length !== 1 || day.kind !== 'date' || day.date > today) return undefined
     const label = /^(?:hoje|ontem|anteontem)$/.test(day.label) ? day.label : 'em ' + brDate(day.date)
     return { app: apps[0], period: { from: day.date, to: day.date, label, grain: 'day' as const } }
   })
-  if (!first || !second || first.app === second.app || first.period.from === second.period.from) return undefined
+  if (!first || !second || first.app === second.app) return undefined
+  if (first.period.from === second.period.from && first.period.to === second.period.to) return undefined
   const rows = [first, second].map(({ app, period }) => {
     const amount = rideAppIncomeGroups(state, period, today).find(row => row.key === app)
     const total = amount ? fmtBRL(amount.value) : 'sem receita registrada'
     return '• ' + app + ' ' + period.label + ': ' + total
   })
-  return 'Receitas registradas nos dias pedidos.\n\n' + rows.join('\n')
+  const scope = [first, second].every(({ period }) => period.grain === 'day') ? 'dias' : 'períodos'
+  return 'Receitas registradas nos ' + scope + ' pedidos.\n\n' + rows.join('\n')
 }
 
 export function compareRideApps(state: AppState, input: string, today: string): string | undefined {
@@ -568,8 +573,8 @@ export function compareRideApps(state: AppState, input: string, today: string): 
   }
   if (!gap && !namedRate && /\bcomparad[oa]\s+(?:com|a)\b/.test(t)) return undefined
   if (names.length === 2 && !ranking && !gap && !direction && !metric && (APP_COMPARISON.test(t) || APP_PAYMENT_QUESTION.test(t))) {
-    const separateDays = rideAppIncomeOnSeparateDays(state, t, today)
-    if (separateDays) return separateDays
+    const separatePeriods = rideAppIncomeInSeparatePeriods(state, t, today)
+    if (separatePeriods) return separatePeriods
   }
   const sumPlatforms = allAppsTotal && !names.length
   if (!sumPlatforms && !ranking && !gap && !direction && !namedRate && !(names.length > 1 && APP_COMPARISON.test(t))) return undefined
