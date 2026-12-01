@@ -9,6 +9,7 @@ import { useStore } from '../store/store'
 import { cashObligationsUntil, kmCost, monthStats } from '../services/calc'
 import { cardsOverview } from '../services/cards'
 import { isBusiness, isDriver } from '../services/profile'
+import { backupStatus, backupStatusText } from '../services/backupReminder'
 import { RideOverlayStatus, rideOverlay, rideOverlayAvailable } from '../services/rideOverlay'
 import { addDays, fmtBRL, fmtNum, fromISO, todayISO } from '../utils/format'
 import { useToast } from '../components/ui'
@@ -177,7 +178,7 @@ export default function More() {
         </Link>
         <Link to="/config" className="more-row">
           <span className="more-ic">{Ic.save}</span>
-          <span className="grow"><span className="more-row-title">Backup e exportação</span><span className="tiny">Seus dados ficam só aqui: salve uma cópia de vez em quando</span></span>
+          <span className="grow"><span className="more-row-title">Backup e exportação</span><span className="tiny">{backupStatusText(backupStatus(state))}</span></span>
           <span className="more-chev">{Ic.chevron}</span>
         </Link>
         <Link to="/config" className="more-row">

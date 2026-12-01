@@ -425,6 +425,10 @@ export interface Settings {
   priority: string
   onboarded: boolean
   demo: boolean
+  /** Dia do último backup completo (AAAA-MM-DD). Ausente = nunca exportado aqui. */
+  lastBackupAt?: string
+  /** "Agora não" no lembrete de backup: ele volta a aparecer neste dia. */
+  backupReminderSnoozedUntil?: string
   monthlyTargetConfirmed?: boolean
   monthlyProfitTarget: number // objetivo de lucro mensal
   safetyMarginPct: number

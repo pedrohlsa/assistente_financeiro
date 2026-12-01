@@ -15579,9 +15579,15 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const analytics = files?.analyticsCsv(ledger, today, today)
     const monthly = files?.monthlySummaryCsv(ledger, today)
     out.push(result('SAL-export-CSV', { csv, analytics, monthly }, 'CSV com centavos, aspas, data e texto protegido em cada exportação',
-      !!csv?.includes('"38.90"') && csv.includes('"\'=2+2, ""cola"""') &&
+      !!csv?.includes('"38,90"') && csv.includes('"\'=2+2, ""cola"""') &&
       !!analytics?.includes('"38,90"') && analytics.includes('"\'=2+2, ""cola"""') &&
-      !!monthly?.includes('"Lucro do salão no mês","1001.80"') && !/NaN|Infinity|Viagens/.test(monthly)))
+      !!monthly?.includes('"Lucro do salão no mês";"1001,80"') && !/NaN|Infinity|Viagens/.test(monthly)))
+    // A planilha abre no Excel em português: ";" entre colunas, vírgula decimal
+    // e nada em inglês ("income", "manual") para quem lê.
+    const linhas = (csv || '').replace(/^﻿/, '').split('\n')
+    out.push(result('EXP-csv-pt-br', linhas.slice(0, 2), 'cabeçalho e linhas com ";", tipo e registro em português',
+      linhas[0].startsWith('"data";"hora";"tipo";"valor"') && linhas.slice(1).every(l => !/"(?:income|expense|saving|manual|quick|ai)"/.test(l)) &&
+      !/"\d+\.\d{2}"/.test(csv || '') && !/"\d+\.\d{2}"/.test(monthly || '')))
     const backup = files?.backupJson(ledger)
     const restored = backup && reducer(state, { type: 'hydrate', state: JSON.parse(backup) })
     const merged = backup && reducer(ledger, { type: 'mergeState', state: JSON.parse(backup) })
@@ -15782,6 +15788,35 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       out.push(result(`MET-sem-objetivo-${normalizeName(m).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`, r,
         'diz que não há meta, sem "R$ 0,00" nem "meta batida"',
         !/meta di[aá]ria atual [eé] R\$\s0,00|meta de R\$\s0,00|meta (?:do dia |de hoje )?est[aá] batida|j[aá] bateu/.test(r.replace(/ /g, ' '))))
+    }
+  }
+
+  // BKP — o app é local: sem cópia, perder o celular é perder o histórico.
+  // O lembrete aparece depois de uma semana de uso sem backup, ou 30 dias
+  // depois do último; "Agora não" adia uma semana; demonstração não conta.
+  {
+    const { backupStatus, backupStatusText } = await import('../../src/services/backupReminder')
+    const hoje = '2026-12-01'
+    const com = (dias: number, settings: Partial<AppState['settings']> = {}) => {
+      const st = buildState({ profile: 'driver' })
+      st.transactions = [{ id: 'b1', type: 'income', amount: 100, category: 'corridas', date: addDays(hoje, -dias) }] as AppState['transactions']
+      Object.assign(st.settings, settings)
+      return st
+    }
+    const casos: [string, AppState, boolean, string][] = [
+      ['BKP-sem-dados', buildState({ profile: 'driver' }), false, 'Seus dados ficam só aqui: salve uma cópia de vez em quando'],
+      ['BKP-primeira-semana', com(3), false, 'Você ainda não salvou nenhuma cópia'],
+      ['BKP-nunca-fez', com(10), true, 'Você ainda não salvou nenhuma cópia'],
+      ['BKP-recente', com(90, { lastBackupAt: addDays(hoje, -12) }), false, 'Último backup há 12 dias'],
+      ['BKP-antigo', com(90, { lastBackupAt: addDays(hoje, -45) }), true, 'Último backup há 45 dias'],
+      ['BKP-adiado', com(90, { lastBackupAt: addDays(hoje, -45), backupReminderSnoozedUntil: addDays(hoje, 3) }), false, 'Último backup há 45 dias'],
+      ['BKP-adiamento-venceu', com(90, { lastBackupAt: addDays(hoje, -45), backupReminderSnoozedUntil: hoje }), true, 'Último backup há 45 dias'],
+      ['BKP-hoje', com(90, { lastBackupAt: hoje }), false, 'Último backup hoje'],
+      ['BKP-demonstracao', com(90, { demo: true }), false, 'Seus dados ficam só aqui: salve uma cópia de vez em quando'],
+    ]
+    for (const [id, st, due, texto] of casos) {
+      const status = backupStatus(st, hoje)
+      out.push(result(id, { status, texto: backupStatusText(status) }, { due, texto }, !!status?.due === due && backupStatusText(status) === texto))
     }
   }
 

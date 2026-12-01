@@ -10,6 +10,7 @@ import { ConfirmDialog, MoneyInput, useToast } from '../components/ui'
 import { GOAL_CADENCE_LABEL, GoalCadence, goalCadenceOf, isBusiness, isDriver, monthlyTargetLabel, normalizeProfile, PROFILE_LABEL, PROFILE_OPTIONS } from '../services/profile'
 import { canShareFile, saveTextFile, shareTextFile } from '../services/exportFile'
 import { backupJson, monthlySummaryCsv, transactionsCsv } from '../services/financialExports'
+import { backupStatus, backupStatusText } from '../services/backupReminder'
 
 const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 
@@ -41,18 +42,20 @@ export default function SettingsScreen() {
    * app dizia "exportado" para um arquivo que nunca existiu. Agora a mensagem
    * só aparece quando o arquivo foi realmente escrito, e diz onde ele ficou.
    */
-  const download = async (content: string, filename: string, mime: string, rotulo: string) => {
+  const download = async (content: string, filename: string, mime: string, rotulo: string, onSaved?: () => void) => {
     const out = await saveTextFile(filename, mime, content)
     if (!out.ok) {
       toast({ text: `Não consegui salvar o arquivo. ${out.error || ''}`.trim() })
       return
     }
+    onSaved?.()
     setLastExport(canShareFile() ? { filename, mime, content } : null)
     toast({ text: out.where ? `${rotulo} salvo em ${out.where}.` : `${rotulo} exportado.` })
   }
 
   const exportBackup = () =>
-    download(backupJson(state), `assistfin-backup-${todayISO()}.json`, 'application/json', 'Backup')
+    download(backupJson(state), `assistfin-backup-${todayISO()}.json`, 'application/json', 'Backup',
+      () => dispatch({ type: 'settings', patch: { lastBackupAt: todayISO(), backupReminderSnoozedUntil: undefined } }))
 
   const exportCsv = () =>
     download(transactionsCsv(state), `assistfin-movimentacoes-${todayISO()}.csv`, 'text/csv;charset=utf-8', 'CSV')
@@ -301,7 +304,7 @@ export default function SettingsScreen() {
 
       <div className="card stack">
         <h3>Dados, backup e exportação</h3>
-        <p className="tiny">Seus dados ficam armazenados localmente no seu aparelho e funcionam offline.</p>
+        <p className="tiny">Seus dados ficam armazenados localmente no seu aparelho e funcionam offline. {backupStatusText(backupStatus(state))}{backupStatus(state) ? '.' : ''}</p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-soft btn-sm" onClick={exportBackup}>Backup completo (JSON)</button>
           <button className="btn btn-soft btn-sm" onClick={exportCsv}>Movimentações (CSV)</button>
