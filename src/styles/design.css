@@ -345,6 +345,10 @@ button:disabled {
   max-width: 100%;
   padding: 4px 2px;
 }
+.chips.chips-wrap {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
 .chip {
   display: inline-flex;
   align-items: center;

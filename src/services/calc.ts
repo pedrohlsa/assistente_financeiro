@@ -1,5 +1,5 @@
 // Motor de cálculos financeiros — todos os números do app saem daqui.
-import { AppState, Insight, IntervalUnit, ParsedAction, RecurrenceOccurrence, RecurringExpense, Transaction } from '../models/types'
+import { AppState, Insight, Settings, IntervalUnit, ParsedAction, RecurrenceOccurrence, RecurringExpense, Transaction } from '../models/types'
 import { addDays, dateForDayOfMonth, daysInMonth, dueLabel, fmtBRL, fmtNum, fromISO, isCalendarDate, MESES_PT_BR, monthKey, monthShortLabel, stampOf, todayISO, toISO } from '../utils/format'
 import { normalizeName, sentenceCase, weekdayName } from '../utils/text'
 import { installmentsThisMonth, monthlyCommitments, installmentsInMonth, chargesInMonth, cardInvoice, directInstallmentPaidAmount, installmentRemaining, invoiceOpenAmount, hasAmbiguousLegacyCardBalance, validPaymentDate } from './cards'
@@ -195,6 +195,33 @@ export function avgDailyProfit(s: AppState, lookback = 30): number {
   return st.days > 0 ? st.profit / st.days : 0
 }
 
+// ---------- OBJETIVO DO MÊS: fonte única para tela e assistente ----------
+/**
+ * O objetivo mensal que vale. Cadastros antigos recebiam R$ 4.500 sem pergunta,
+ * e o histórico não distingue esse padrão de um valor digitado igual: sem
+ * `monthlyTargetConfirmed`, 4.500 conta como "não definido". O valor guardado
+ * continua no estado e no backup; só a leitura muda. Toda tela e toda resposta
+ * leem daqui, senão a Home pede o objetivo e o assistente cita os 4.500.
+ */
+export function monthlyTarget(settings: Settings): number {
+  const v = settings.monthlyProfitTarget
+  if (!Number.isFinite(v) || v <= 0) return 0
+  if (v === 4500 && settings.monthlyTargetConfirmed !== true && !settings.demo) return 0
+  return v
+}
+
+/**
+ * A meta diária só existe com objetivo E dias de trabalho informados. Sem
+ * dias, dividir o mês por "pelo menos 1 dia" punha o objetivo inteiro num dia
+ * só (R$ 6.000 viravam "meta de hoje R$ 6.600").
+ */
+export type DailyGoalSetup = 'ready' | 'no-target' | 'no-days'
+export function dailyGoalSetup(s: AppState): DailyGoalSetup {
+  if (!(monthlyTarget(s.settings) > 0)) return 'no-target'
+  if (!s.settings.workDays.length) return 'no-days'
+  return 'ready'
+}
+
 // ---------- META DIÁRIA INTELIGENTE (seção 16) ----------
 export interface DailyGoalBreakdown {
   base: number      // contas fixas + custos / dias de trabalho
@@ -219,6 +246,7 @@ export function dailyGoal(s: AppState): DailyGoalBreakdown {
     if (s.settings.workDays.includes(d.getDay())) workDaysLeft++
   }
   workDaysLeft = Math.max(workDaysLeft, 1)
+  if (dailyGoalSetup(s) !== 'ready') return { base: 0, personal: 0, deficit: 0, installments: 0, margin: 0, total: 0, workDaysLeft }
 
   // contas fixas mensais (só saídas — entradas recorrentes não são "conta a cobrir")
   const monthlyRecurring = s.recurring.filter(r => r.kind !== 'income').reduce((a, r) => {
@@ -228,7 +256,7 @@ export function dailyGoal(s: AppState): DailyGoalBreakdown {
   }, 0)
 
   const workDaysPerMonth = Math.max(s.settings.workDays.length * 4.33, 1)
-  const base = (monthlyRecurring + s.settings.monthlyProfitTarget) / workDaysPerMonth
+  const base = (monthlyRecurring + monthlyTarget(s.settings)) / workDaysPerMonth
 
   // metas pessoais por dia
   const personal = s.goals.filter(g => !g.done).reduce((a, g) => {
@@ -301,7 +329,7 @@ export interface MonthlySavingGoal {
  */
 export function monthlySavingGoal(s: AppState, today = todayISO()): MonthlySavingGoal {
   const m = monthStats(s)
-  const target = Math.max(s.settings.monthlyProfitTarget || 0, 0)
+  const target = monthlyTarget(s.settings)
   const net = m.income - m.expense
   const saved = savedThisMonth(s, today)
   const installmentsDue = installmentsThisMonth(s)
@@ -374,7 +402,7 @@ export function monthForecast(s: AppState): MonthForecast {
     .reduce((a, i) => a + i.amount, 0)
 
   const estimatedEnd = balance + incomingLeft - billsLeft - installmentsLeft
-  const target = Math.max(s.settings.monthlyProfitTarget || 0, 0)
+  const target = monthlyTarget(s.settings)
   return {
     balance, received: m.income, incomingLeft, paid: m.expense, billsLeft, installmentsLeft,
     estimatedEnd,
@@ -475,7 +503,7 @@ export function monthlyProjections(s: AppState, months = 12, today = todayISO())
     const outflow = bills + installments
     const net = incomes - outflow
     running += net
-    const target = Math.max(s.settings.monthlyProfitTarget || 0, 0)
+    const target = monthlyTarget(s.settings)
     out.push({
       monthKey: mk,
       label: monthShortLabel(d),
@@ -1205,11 +1233,11 @@ export function generateInsights(s: AppState): Insight[] {
 
   // projeção do mês vs meta
   const avg = avgDailyProfit(s)
-  if (avg > 0 && s.settings.monthlyProfitTarget > 0) {
+  if (avg > 0 && monthlyTarget(s.settings) > 0) {
     const dim = daysInMonth(t)
     const day = fromISO(t).getDate()
     const projected = m.profit + avg * (dim - day)
-    const diff = projected - s.settings.monthlyProfitTarget
+    const diff = projected - monthlyTarget(s.settings)
     out.push({
       id: 'month-proj', icon: '📈',
       title: 'Projeção do mês',

@@ -133,7 +133,7 @@ export default function Home() {
         {isDriver ? <><StatTile label={'Meta '+cadenceLabel} value={hasTarget?<CountedMoney amount={cadenceGoal}/>:state.settings.monthlyProfitTarget>0?'Defina seus dias de trabalho':'Defina seu objetivo'}/>{hasTarget && <p>Faltam <strong>{fmtBRL(Math.max(0,cadenceGoal-cadenceStats.profit))}</strong> em lucro realizado.</p>}</> :
           msg.profitGoal ? <><StatTile label="Lucro do salão no mês" value={<CountedMoney amount={msg.profitGoal.realized}/>}/><Link to="/agenda"><CalendarDays size={17}/>{appointments.length} atendimento{appointments.length===1?'':'s'} hoje</Link></>:
           <StatTile label={sobra>=0?'Sobra do mês':'Déficit do mês'} value={<CountedMoney amount={Math.abs(sobra)}/>} change={hasTarget?'Meta mensal para guardar · '+fmtBRL(msg.target):undefined}/>}
-        {!hasTarget && <Link to="/config"><Target size={16}/>{isDriver?'Configurar objetivo':'Defina seu objetivo'}</Link>}
+        {!hasTarget && <Link to="/config"><Target size={16}/>{isDriver?(state.settings.monthlyProfitTarget>0?'Marcar dias de trabalho':'Configurar objetivo'):'Defina seu objetivo'}</Link>}
       </section>
       {priorityLink && <Link className="priority-link" to={priorityLink[0]}><CreditCard size={18}/><span>{priorityLink[1]}</span>→</Link>}
       <Link className="assistant-shortcut" to="/assistente"><Sparkles size={18}/><span><strong>Falar com o assistente</strong><small>{msg.profitGoal?'“Fiz uma extensão de cílios por 180”':isDriver?'“Fiz 320 de corridas hoje”':'“Quanto sobrou este mês?”'}</small></span></Link>

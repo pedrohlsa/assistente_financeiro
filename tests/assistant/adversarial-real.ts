@@ -15739,6 +15739,52 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       leap.findIndex(d => d.date === '2028-02-29') % 7 === 2 && jan === '2028-01-01'))
   }
 
+  // MET — a meta que o assistente diz é a mesma que a tela mostra. O cadastro
+  // novo não marca dias nem objetivo sozinho, e cadastros antigos receberam
+  // R$ 4.500 sem pergunta: a tela pede o objetivo, e o assistente dizia
+  // "meta diária de R$ 6.600" (o mês inteiro num dia só) ou usava os 4.500.
+  {
+    const today = todayISO()
+    const ask = async (st: AppState, message: string) =>
+      (await orchestrate({ state: st, message, today, remoteEnabled: false })).response.reply
+    const semDias = motoristaRico(today)
+    semDias.settings.monthlyProfitTarget = 6000
+    semDias.settings.monthlyTargetConfirmed = true
+    semDias.settings.workDays = []
+    for (const m of ['qual minha meta de hoje?', 'quanto falta pra meta?', 'paro ou continuo?', 'quanto falta pra meta do mês?']) {
+      const r = await ask(semDias, m)
+      out.push(result(`MET-sem-dias-${normalizeName(m).replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')}`, r,
+        'pede os dias de trabalho, sem inventar valor de meta',
+        /dias de trabalho/i.test(r) && !/6\.600|6\.000,00 por dia|meta de R\$/.test(r)))
+    }
+    const legado = motoristaRico(today)
+    legado.settings.monthlyProfitTarget = 4500
+    delete legado.settings.monthlyTargetConfirmed
+    legado.settings.demo = false
+    for (const m of ['qual minha meta de hoje?', 'quanto falta pra meta?', 'quanto falta pra meta do mês?']) {
+      const r = await ask(legado, m)
+      out.push(result(`MET-legado-${normalizeName(m).replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')}`, r,
+        'objetivo não definido, como na tela inicial', /n[aã]o (?:tem|definiu)/.test(r) && !/4\.500|meta de R\$/.test(r)))
+    }
+    out.push(result('MET-legado-tela-e-calc', dailyGoalCalc(legado).total, 0, dailyGoalCalc(legado).total === 0))
+    const confirmado = motoristaRico(today)
+    confirmado.settings.monthlyProfitTarget = 4500
+    confirmado.settings.monthlyTargetConfirmed = true
+    {
+      const r = await ask(confirmado, 'qual minha meta de hoje?')
+      out.push(result('MET-legado-confirmado', r, 'a meta de R$ 4.500 informada vale', dailyGoalCalc(confirmado).total > 0 &&
+        r.includes(fmtBRL(dailyGoalCalc(confirmado).total))))
+    }
+    const semObjetivo = motoristaRico(today)
+    semObjetivo.settings.monthlyProfitTarget = 0
+    for (const m of ['qual minha meta de hoje?', 'vale a pena trabalhar mais 3 horas hoje?', 'paro ou continuo?']) {
+      const r = await ask(semObjetivo, m)
+      out.push(result(`MET-sem-objetivo-${normalizeName(m).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`, r,
+        'diz que não há meta, sem "R$ 0,00" nem "meta batida"',
+        !/meta di[aá]ria atual [eé] R\$\s0,00|meta de R\$\s0,00|meta (?:do dia |de hoje )?est[aá] batida|j[aá] bateu/.test(r.replace(/ /g, ' '))))
+    }
+  }
+
   return out
 }
 

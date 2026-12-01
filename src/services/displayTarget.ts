@@ -1,9 +1,9 @@
 import type { AppState } from '../models/types'
+import { monthlyTarget } from './calc'
 
-/** Cadastros antigos recebiam 4.500 automaticamente. Sem confirmação, o histórico
- * não permite distinguir esse padrão de um objetivo digitado com o mesmo valor. */
+/** As telas que leem o campo direto veem o mesmo objetivo que o cálculo usa. */
 export function stateForGoalDisplay(state: AppState): AppState {
-  const s = state.settings
-  if (s.monthlyProfitTarget !== 4500 || s.monthlyTargetConfirmed === true || s.demo) return state
-  return { ...state, settings: { ...s, monthlyProfitTarget: 0 } }
+  const target = monthlyTarget(state.settings)
+  if (target === state.settings.monthlyProfitTarget) return state
+  return { ...state, settings: { ...state.settings, monthlyProfitTarget: target } }
 }

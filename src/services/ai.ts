@@ -23,8 +23,7 @@ import { MARGEM_EMPATE } from '../assistant/query/answer'
 import {
   avgDailyProfit, balanceOutlook, balanceOutlookText, cashObligationsUntil, dailySeries, fuelSpend, currentBalance, dailyGoal, fuelEfficiency, kmCost, monthlySavingGoal, upcomingIncomes,
   monthStats, periodStats, prevMonthStats, todayStats, upcomingBills, weekStats, monthlyProjections, budgetUsage,
-  describeRecurrence, occurrencesBetween, recurrenceStep, recurringActiveOn, recurringOccurrenceState, savedThisMonth, monthForecast,
-} from './calc'
+  describeRecurrence, occurrencesBetween, recurrenceStep, recurringActiveOn, recurringOccurrenceState, savedThisMonth, monthForecast, dailyGoalSetup, monthlyTarget } from './calc'
 import type { CashObligation } from './calc'
 import {
   alvoDaReserva, diaDaSemanaPedido, mesesAtePrazo, pedeAteOSalario, pedeFimDoMes, guardarEsteMes, pedeDividaTotal, pedeFimDoParcelamento, pedeListaDeParcelamentos, pedeQuantoPossoGastar, pedeLimite, pedeMaiorParcela, pedeContaQueAperta, pedeContasAPagar, pedeContasFixas, pedeReservaDeCaixa, pedeResumoDoDia, pedeSobraSemCombustivel, pedeTotalGuardado, perguntaDeConta,
@@ -637,7 +636,7 @@ export function respostaDeCorridasAMais(s: AppState, input: string): string | nu
   const unit = parseMoney(m[2] || m[3])
   if (!(n > 0) || !(unit > 0)) return null
   const g = dailyGoal(s)
-  if (!(g.total > 0)) return SEM_META_DIARIA
+  if (!(g.total > 0)) return semMetaDiaria(s)
   const extra = round2(n * unit)
   const ts = todayStats(s)
   const falta = round2(g.total - ts.profit)
@@ -668,10 +667,11 @@ export function respostaDaMetaDoMes(s: AppState, t: string, today: string): stri
   if (diasQueFaltam && !doMes) {
     return `Faltam ${corridos} ${corridos === 1 ? 'dia' : 'dias'} para o fim do mês, contando hoje — ${g.workDaysLeft} ${g.workDaysLeft === 1 ? 'é dia' : 'são dias'} de trabalho na sua configuração.`
   }
-  const alvo = s.settings.monthlyProfitTarget || 0
+  const alvo = monthlyTarget(s.settings)
   if (!(alvo > 0)) {
     return 'Você ainda não definiu o objetivo de lucro do mês. Defina em Configurações que eu passo a dizer quanto falta e quanto rodar por dia.'
   }
+  if (dailyGoalSetup(s) === 'no-days') return semMetaDiaria(s)
   const inicio = `${today.slice(0, 7)}-01`
   const resultado = round2(periodStats(s, inicio, today).profit)
   const contas = upcomingBills(s, corridos - 1, today).filter(b => b.date <= fimDoMes)
@@ -690,9 +690,18 @@ export function respostaDaMetaDoMes(s: AppState, t: string, today: string): stri
   return `Faltam ${fmtBRL(falta)} para o objetivo do mês. ${base}\n\n${contaPorDia}`
 }
 
-/** Sem objetivo configurado, a meta diária é zero — "bateu a meta de R$ 0,00" é número certo com cara de mentira. */
-const SEM_META_DIARIA = 'Você ainda não tem meta diária: ela sai do objetivo de lucro do mês e das contas que você cadastrar. '
-  + 'Defina o objetivo de lucro em Configurações que eu passo a dizer quanto falta a cada dia.'
+/**
+ * Sem objetivo ou sem dias de trabalho, a meta diária é zero — "bateu a meta de
+ * R$ 0,00" é número certo com cara de mentira. A frase segue o que falta, igual
+ * ao aviso da Home (`dailyGoalSetup`).
+ */
+function semMetaDiaria(s: AppState): string {
+  return dailyGoalSetup(s) === 'no-days'
+    ? 'Você ainda não tem meta diária: faltam os seus dias de trabalho para dividir o objetivo do mês. '
+      + 'Marque os dias de trabalho em Configurações que eu passo a dizer quanto falta a cada dia.'
+    : 'Você ainda não tem meta diária: ela sai do objetivo de lucro do mês, que ainda não foi definido. '
+      + 'Defina o objetivo de lucro em Configurações que eu passo a dizer quanto falta a cada dia.'
+}
 
 function resolveLocal(s: AppState, input: string, context?: { today?: string; message: string }): AiReply {
   const t = normalizeQuestion(input)
@@ -1171,6 +1180,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
     const goal = dailyGoal(s)
     const ts = todayStats(s)
     const missing = Math.max(goal.total - ts.profit, 0)
+    if (!(goal.total > 0)) return { text: `Com base na sua média real de ${fmtBRL(w.profitPerHour)}/hora (últimos 7 dias), mais ${hoursM[1]}h renderiam aproximadamente ${fmtBRL(extra)} (estimativa).\n\n${semMetaDiaria(s)}` }
     return {
       text: `Com base na sua média real de ${fmtBRL(w.profitPerHour)}/hora (últimos 7 dias), mais ${hoursM[1]}h renderiam aproximadamente ${fmtBRL(extra)} (estimativa).\n\n` +
         (missing > 0
@@ -1336,6 +1346,10 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   if (driverMode && /\b(?:paro|parar|encerro|encerrar|vou\s+embora)\b[^?]*\b(?:ou|continuo|continuar|sigo|seguir|rodo)\b|\bdevo\s+parar\b|\bja\s+da\s+(?:pra|para)\s+parar\b|\bposso\s+parar\b/.test(t)) {
     const ts = todayStats(s)
     const g = dailyGoal(s)
+    if (!(g.total > 0)) {
+      const semMeta = `Hoje: lucro de ${fmtBRL(ts.profit)} (dado real). ${semMetaDiaria(s)}`
+      return { text: perceivesDrivingFatigue(context?.message ?? t) ? `${PARE_PARA_DESCANSAR} ${semMeta}` : `${semMeta} A decisão de parar é sua — descanso também conta.` }
+    }
     const falta = round2(g.total - ts.profit)
     const w = weekStats(s)
     const conta = `Hoje: lucro de ${fmtBRL(ts.profit)} contra a meta de ${fmtBRL(g.total)} (dado real).`
@@ -1363,7 +1377,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
       || /\b(?:to|tou|estou|ta|esta|t[oa]\s+indo|estou\s+indo|vou)\s+(?:bem|mal|perto|longe)\s+(?:d?[ao]\s+|n[ao]\s+)?(?:minha\s+)?meta\b/.test(t)
       || /\bcomo\s+(?:eu\s+)?(?:to|tou|estou|ta|esta)\s+(?:n[ao]\s+|com\s+a\s+)?(?:minha\s+)?meta\b/.test(t))) {
     const g = dailyGoal(s)
-    if (!(g.total > 0)) return { text: SEM_META_DIARIA }
+    if (!(g.total > 0)) return { text: semMetaDiaria(s) }
     // A meta de um dia passado não fica guardada. A régua é a MESMA da Home,
     // que mede o déficit de ontem contra a meta de hoje — e a resposta diz
     // isso. Antes "bati a meta ontem?" e "quantos dias bati a meta?"
@@ -1437,7 +1451,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   if (driverMode && !metaCitadaPeloNome && !/\bamanha\b|\bpor\s+dia\b|\bmes\b|\bsemana\b|\d/.test(t)
     && /\b(?:quanto|qnto|qto)\s+(?:eu\s+)?(?:preciso|tenho\s+que|devo)\s+(?:fazer|tirar|faturar|ganhar|rodar)\b/.test(t)) {
     const g = dailyGoal(s)
-    if (!(g.total > 0)) return { text: SEM_META_DIARIA }
+    if (!(g.total > 0)) return { text: semMetaDiaria(s) }
     const ts = todayStats(s)
     const falta = round2(g.total - ts.profit)
     return { text: `Sua meta de hoje é ${fmtBRL(g.total)} de lucro. ${falta <= 0.009
@@ -1451,6 +1465,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
     // composição da meta diária.
     && /(?:preciso ganhar|\bmeta\b)\s*(de)?\s*(amanh[aã]|hoje)?/.test(t) && /\bpreciso\b|\bmeta\b/.test(t) && !/como est/.test(t)) {
     const g = dailyGoal(s)
+    if (!(g.total > 0)) return { text: semMetaDiaria(s) }
     return {
       text: `Sua meta diária atual é ${fmtBRL(g.total)}. Composição:\n\n` +
         `• Meta base (contas + objetivo de lucro): ${fmtBRL(g.base)}\n` +
@@ -2673,7 +2688,7 @@ function sobraMedia(s: AppState, meses = 3): { media: number; meses: number } | 
 function respostaDePlano(s: AppState, t: string, plano: PlanoDeGuardar, driverMode: boolean): AiReply | null {
   const hoje = todayISO()
   if (plano.kind === 'mensal') {
-    const alvo = Math.max(s.settings.monthlyProfitTarget || 0, 0)
+    const alvo = monthlyTarget(s.settings)
     if (driverMode) {
       return { text: alvo > 0
         ? `Você não tem uma meta de guardar por mês; o objetivo cadastrado é de lucro: ${fmtBRL(alvo)} por mês.`

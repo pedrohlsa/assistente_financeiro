@@ -8188,3 +8188,14 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Verificação final do redesign
 
 [Comparativos nos dois temas](docs/design/README.md) · [Portões, regras de dados, tamanho do build e limites verificados](docs/design/ENTREGA.md).
+
+### Revisão do redesign: a meta da tela e a do assistente são a mesma (01/12, Claude)
+
+- A revisão do redesign encontrou dois números diferentes para a mesma pergunta (regra 58):
+  - Motorista que não marca os dias no cadastro novo: a Home pedia os dias, e o assistente respondia "Sua meta diária atual é R$ 6.600,00", porque o mês inteiro era dividido por "pelo menos 1 dia".
+  - Cadastro antigo com os R$ 4.500 que ninguém informou: só quatro telas escondiam o valor; o assistente seguia dizendo "meta de R$ 190,53" e "objetivo de R$ 4.500".
+- O objetivo agora tem fonte única, `monthlyTarget()` em `calc.ts`, e `dailyGoalSetup()` diz se a meta diária existe (`ready`, `no-target` ou `no-days`). `dailyGoal()` devolve zero sem objetivo ou sem dias, e `stateForGoalDisplay()` passou a ler da mesma função.
+- O assistente diz o que falta, com a mesma lógica da Home: o objetivo ou os dias de trabalho. Também valem para "qual minha meta de hoje?", "paro ou continuo?" e "vale a pena trabalhar mais 3 horas?", que antes respondiam "meta de R$ 0,00" ou "meta batida" sem meta nenhuma (regra 43). O cenário não cita "Meta de hoje" quando ela não existe.
+- A Home do motorista com objetivo e sem dias mostra "Marcar dias de trabalho" no lugar de "Configurar objetivo". Em Análises, a linha da meta só aparece com meta.
+- Os dias da semana e os aplicativos quebram linha no cadastro e nas Configurações: na faixa que rolava de lado, sexta e sábado ficavam escondidos a 375 px.
+- Casos `MET-` em `tests/assistant/adversarial-real.ts` (12), escritos antes do conserto: 10 falhavam.

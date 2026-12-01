@@ -87,7 +87,7 @@ export default function Analytics() {
             {ts.hours > 0 && <div className="mini-card"><div className="mini-value">{fmtBRL(ts.profitPerHour)}</div><div className="mini-label">Líquido/hora</div></div>}
             </>}
           </div>
-          {driverProfile(state.settings) && state.settings.monthlyProfitTarget>0 && <p className="small" style={{ marginTop: 12 }}>
+          {driverProfile(state.settings) && goal.total>0 && <p className="small" style={{ marginTop: 12 }}>
             Meta: {fmtBRL(goal.total)} — {ts.profit >= goal.total
               ? <>você superou sua meta em <b>{fmtBRL(ts.profit - goal.total)}</b>.</>
               : <>faltam <b>{fmtBRL(goal.total - ts.profit)}</b>.</>}

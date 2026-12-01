@@ -125,7 +125,7 @@ h3 { font-size: 0.95rem; font-weight: 650; }
 
 /* ---------- Inputs ---------- */
 .field { display: flex; flex-direction: column; gap: 6px; }
-.field label { font-size: 0.8rem; font-weight: 650; color: var(--text-2); }
+.field label, .field > span:first-child { font-size: 0.8rem; font-weight: 650; color: var(--text-2); }
 .input, select.input, textarea.input {
   border: 1.5px solid var(--border); background: var(--surface-2); color: var(--text);
   border-radius: var(--radius-sm); padding: 13px 15px; font: inherit; width: 100%;

@@ -86,9 +86,10 @@ export function Chip({
     />
   )
 }
-export function ChipRow({ label, children }: { label: string; children: React.ReactNode }) {
+/** `wrap` quebra a linha em vez de rolar: os dias da semana não podem esconder sexta e sábado. */
+export function ChipRow({ label, wrap, children }: { label: string; wrap?: boolean; children: React.ReactNode }) {
   return (
-    <div role="group" aria-label={label} className="chips">
+    <div role="group" aria-label={label} className={wrap ? 'chips chips-wrap' : 'chips'}>
       {children}
     </div>
   )

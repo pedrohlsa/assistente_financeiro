@@ -161,7 +161,7 @@ export default function Onboarding() {
                 </Field>
                 <div className="field">
                   <span>Quais aplicativos usa?</span>
-                  <ChipRow label="Aplicativos">
+                  <ChipRow label="Aplicativos" wrap>
                     {['Uber', '99', 'inDrive', 'Outro'].map((app) => (
                       <Chip
                         key={app}
@@ -199,7 +199,7 @@ export default function Onboarding() {
             </Field>
             <div className="field">
               <span>{business ? 'Dias de atendimento' : 'Dias de trabalho'}</span>
-              <ChipRow label="Dias de trabalho">
+              <ChipRow label="Dias de trabalho" wrap>
                 {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d, i) => (
                   <Chip
                     key={d}

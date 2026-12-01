@@ -816,7 +816,8 @@ function simulaCenario(
         // Para decidir se vale ficar HOJE, a meta do dia é a referência que o
         // motorista já usa: falta quanto, ou já bateu.
         if (dias === 1) {
-          facts.push(fato('Meta de hoje', dailyGoal(state).total, 'BRL', 'meta diária do app'))
+          const metaHoje = dailyGoal(state).total
+          if (metaHoje > 0) facts.push(fato('Meta de hoje', metaHoje, 'BRL', 'meta diária do app'))
           facts.push(fato('Lucro de hoje até agora', todayStats(state).profit, 'BRL', 'lançamentos de hoje'))
         }
         caveats.push(`Estimativa no SEU ritmo dos últimos 30 dias (${st.days} dias com registro). Dia bom e dia ruim mudam isso.`)

@@ -108,9 +108,9 @@ export default function SettingsScreen() {
       <section className="card stack"><h3>Trabalho</h3>
         {driverMode?<><div className="field"><label>Veículo</label><Picker label="Veículo" value={prefs.vehicle||''} options={['Próprio','Financiado','Alugado'].map(v=>({label:v,value:v}))} onChange={vehicle=>dispatch({type:'settings',patch:{workPreferences:{...prefs,vehicle}}})}/></div>
         <div className="field"><label>Seguro</label><Picker label="Seguro" value={prefs.insurance||''} options={['Sim','Não'].map(v=>({label:v,value:v}))} onChange={insurance=>dispatch({type:'settings',patch:{workPreferences:{...prefs,insurance}}})}/></div>
-        <ChipRow label="Aplicativos">{['Uber','99','inDrive','Outro'].map(app=><Chip key={app} selected={prefs.platforms?.includes(app)} onClick={()=>{const apps=prefs.platforms||[];dispatch({type:'settings',patch:{workPreferences:{...prefs,platforms:apps.includes(app)?apps.filter(a=>a!==app):[...apps,app]}}})}}>{app}</Chip>)}</ChipRow></>:
+        <ChipRow label="Aplicativos" wrap>{['Uber','99','inDrive','Outro'].map(app=><Chip key={app} selected={prefs.platforms?.includes(app)} onClick={()=>{const apps=prefs.platforms||[];dispatch({type:'settings',patch:{workPreferences:{...prefs,platforms:apps.includes(app)?apps.filter(a=>a!==app):[...apps,app]}}})}}>{app}</Chip>)}</ChipRow></>:
         <label className="field">{businessMode?'Principal serviço':'Principal fonte de renda'}<input className="input" maxLength={80} value={prefs.activity||''} onChange={e=>dispatch({type:'settings',patch:{workPreferences:{...prefs,activity:e.target.value}}})}/></label>}
-        {!driverMode&&<ChipRow label="Dias de trabalho">{WD.map((d,i)=><Chip key={d} selected={s.workDays.includes(i)} onClick={()=>dispatch({type:'settings',patch:{workDays:s.workDays.includes(i)?s.workDays.filter(n=>n!==i):[...s.workDays,i]}})}>{d}</Chip>)}</ChipRow>}
+        {!driverMode&&<ChipRow label="Dias de trabalho" wrap>{WD.map((d,i)=><Chip key={d} selected={s.workDays.includes(i)} onClick={()=>dispatch({type:'settings',patch:{workDays:s.workDays.includes(i)?s.workDays.filter(n=>n!==i):[...s.workDays,i]}})}>{d}</Chip>)}</ChipRow>}
       </section>
       {driverMode ? (
         <div className="card stack">
@@ -120,7 +120,7 @@ export default function SettingsScreen() {
           <div className="field"><label>Margem de segurança (%)</label>
             <input aria-label="Margem de segurança (%)" className="input" inputMode="numeric" defaultValue={String(s.safetyMarginPct)} onBlur={e => dispatch({ type: 'settings', patch: { safetyMarginPct: num(e.target.value, s.safetyMarginPct) } })} /></div>
           <div className="field"><label>Dias em que você trabalha</label>
-            <div className="chips">
+            <div className="chips chips-wrap">
               {WD.map((d, i) => (
                 <button key={d} className={`chip ${s.workDays.includes(i) ? 'active' : ''}`}
                   onClick={() => dispatch({ type: 'settings', patch: { workDays: s.workDays.includes(i) ? s.workDays.filter(x => x !== i) : [...s.workDays, i] } })}>{d}</button>
