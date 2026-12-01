@@ -101,6 +101,46 @@ export interface MaintenanceItem {
   date: string
 }
 
+/** O que o usuário deve. Não é Transaction: pagar a parcela é que vira despesa. */
+export type DebtKind = 'cartao' | 'emprestimo' | 'cheque-especial' | 'acordo' | 'financiamento' | 'pessoa' | 'outro'
+
+export interface DebtPayment {
+  id: string
+  date: string
+  amount: number
+  /** Despesa criada no pagamento, para desfazer junto. */
+  txId?: string
+}
+
+export interface Debt {
+  id: string
+  name: string
+  kind: DebtKind
+  /** Quanto falta pagar hoje. */
+  balance: number
+  monthlyPayment?: number
+  /** Juro ao mês, em %. Sem ele, o app não ordena essa dívida. */
+  interestMonthlyPct?: number
+  dueDay?: number
+  payments?: DebtPayment[]
+  closedAt?: string
+  notes?: string
+  createdAt: string
+}
+
+/** Quem deve ao usuário. Emprestar e receber de volta não é ganho nem gasto (regra 69). */
+export interface Receivable {
+  id: string
+  person: string
+  amount: number
+  description?: string
+  /** Quando emprestou ou cobrou. */
+  date: string
+  dueDate?: string
+  receivedAt?: string
+  createdAt: string
+}
+
 /** Documento do veículo ou do motorista com data: seguro, IPVA, CNH, multa… */
 export type VehicleDocKind = 'seguro' | 'ipva' | 'licenciamento' | 'cnh' | 'vistoria' | 'multa' | 'outro'
 
@@ -582,6 +622,9 @@ export interface AppState {
   maintenance: MaintenanceItem[]
   /** Ausente em estados anteriores aos documentos do veículo. */
   vehicleDocs?: VehicleDoc[]
+  /** Ausentes em estados anteriores às dívidas. */
+  debts?: Debt[]
+  receivables?: Receivable[]
   goals: FinancialGoal[]
   deficits: Deficit[]
   recurring: RecurringExpense[]

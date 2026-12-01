@@ -15966,6 +15966,68 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       restaurado.vehicleDocs?.length === 5 && mesclado.vehicleDocs?.length === 5 && antigo.vehicleDocs === undefined))
   }
 
+  // DEB — dívidas e "quem me deve". Dívida não é Transaction: pagar a parcela
+  // é que vira despesa, junto com a baixa, no mesmo estado. Emprestar e
+  // receber de volta não é receita nem despesa (regra 69). A ordem de quitar
+  // é pelo maior juro; sem juro informado, o app não compara (regra 43).
+  {
+    const debts = await import('../../src/services/debts')
+    const today = todayISO()
+    const ask = async (st: AppState, message: string) => (await orchestrate({ state: st, message, today, remoteEnabled: false })).response.reply.replace(/ /g, ' ')
+    const st = buildState({ profile: 'driver' })
+    st.debts = [
+      { id: 'e1', name: 'Empréstimo do banco', kind: 'emprestimo', balance: 4000, monthlyPayment: 400, interestMonthlyPct: 2.5, createdAt: today },
+      { id: 'e2', name: 'Cheque especial', kind: 'cheque-especial', balance: 800, interestMonthlyPct: 8, createdAt: today },
+      { id: 'e3', name: 'Acordo da loja', kind: 'acordo', balance: 600, monthlyPayment: 100, createdAt: today },
+      { id: 'e4', name: 'Quitada', kind: 'outro', balance: 0, closedAt: today, createdAt: today },
+    ]
+    st.receivables = [
+      { id: 'r1', person: 'Carlos', amount: 50, description: 'pneu', date: addDays(today, -10), dueDate: addDays(today, -2), createdAt: today },
+      { id: 'r2', person: 'Bia', amount: 120, date: addDays(today, -3), createdAt: today },
+      { id: 'r3', person: 'Zé', amount: 30, date: addDays(today, -40), receivedAt: today, createdAt: today },
+    ]
+    const ordem = debts.payoffOrder(st).map(d => d.id)
+    out.push(result('DEB-ordem-por-juro', ordem, 'cheque especial (8%), empréstimo (2,5%), acordo sem juro no fim', ordem.join(',') === 'e2,e1,e3'))
+    const sum = debts.debtSummary(st)
+    out.push(result('DEB-resumo', sum, { total: 5400, monthly: 500, count: 3, first: 'e2', withoutRate: 1 },
+      sum.total === 5400 && sum.monthly === 500 && sum.count === 3 && sum.first?.id === 'e2' && sum.withoutRate === 1))
+    const prazos = [debts.monthsToPayOff(st.debts[0]), debts.monthsToPayOff(st.debts[1]), debts.monthsToPayOff(st.debts[2]),
+      debts.monthsToPayOff({ ...st.debts[0], monthlyPayment: 90 })]
+    out.push(result('DEB-prazo', prazos, '4000 a 2,5% com 400: 12 meses; sem parcela: sem prazo; 600 sem juro com 100: 6; parcela abaixo do juro: sem prazo',
+      JSON.stringify(prazos) === '[12,null,6,null]'))
+    const pago = reducer(st, { type: 'payDebt', id: 'e1', amount: 400, date: today, txId: 'tx-pg' })
+    const tx = pago.transactions.find(t => t.id === 'tx-pg')
+    out.push(result('DEB-pagar-parcela', { saldo: pago.debts?.find(d => d.id === 'e1')?.balance, tx },
+      'dívida cai para 3600 e nasce UMA despesa de 400', pago.debts?.find(d => d.id === 'e1')?.balance === 3600 &&
+      tx?.type === 'expense' && tx.amount === 400 && pago.transactions.length === st.transactions.length + 1))
+    const pagamento = pago.debts!.find(d => d.id === 'e1')!.payments![0]
+    const desfeito = reducer(pago, { type: 'undoDebtPayment', id: 'e1', paymentId: pagamento.id })
+    out.push(result('DEB-desfazer-pagamento', { saldo: desfeito.debts?.find(d => d.id === 'e1')?.balance, tx: desfeito.transactions.length },
+      'saldo volta a 4000 e a despesa some', desfeito.debts?.find(d => d.id === 'e1')?.balance === 4000 && desfeito.transactions.length === st.transactions.length))
+    const demais = reducer(st, { type: 'payDebt', id: 'e2', amount: 900, date: today, txId: 'x' })
+    const quita = reducer(st, { type: 'payDebt', id: 'e2', amount: 800, date: today, txId: 'y' })
+    out.push(result('DEB-pagar-mais-que-o-saldo', { recusado: demais === st, quitada: quita.debts?.find(d => d.id === 'e2')?.closedAt },
+      'acima do saldo é recusado; o saldo exato quita', demais === st && quita.debts?.find(d => d.id === 'e2')?.closedAt === today))
+    const emprestimo = reducer(st, { type: 'saveReceivable', receivable: { id: 'r9', person: 'Ana', amount: 70, date: today, createdAt: today } })
+    out.push(result('DEB-emprestimo-nao-e-movimento', emprestimo.transactions.length, st.transactions.length, emprestimo.transactions.length === st.transactions.length))
+    const quem = await ask(st, 'quem me deve?')
+    out.push(result('DEB-quem-me-deve', quem, 'R$ 170 de Carlos e Bia, Carlos passou do dia; Zé já pagou e não aparece',
+      /Te devem R\$\s170,00/.test(quem) && /Carlos: R\$\s50,00 \(pneu\).*passou do dia combinado/.test(quem) && /Bia: R\$\s120,00/.test(quem) && !/Zé/.test(quem)))
+    const quanto = await ask(st, 'quanto eu devo?')
+    out.push(result('DEB-quanto-devo', quanto, 'R$ 5.400 em 3 dívidas, R$ 500 por mês, quitar primeiro o cheque especial',
+      /Você deve R\$\s5\.400,00 em 3 dívidas anotadas, com R\$\s500,00 de parcelas por mês/.test(quanto) && /Quite primeiro Cheque especial/.test(quanto)))
+    const vazio = buildState({ profile: 'driver' })
+    const quemVazio = await ask(vazio, 'quem me deve?')
+    const emprestei = await ask(vazio, 'emprestei 50 pro carlos')
+    out.push(result('DEB-sem-anotacao', [quemVazio, emprestei], 'aponta a aba "Me devem" e não registra nada',
+      /Ninguém te deve/.test(quemVazio) && /Me devem/.test(emprestei) && /Nada foi registrado/.test(emprestei)))
+    const backup = JSON.parse(JSON.stringify({ ...st, debts: [...st.debts, { id: 'ruim', name: 'x', kind: 'agiota', balance: 1, createdAt: today }] }))
+    const restaurado = hydrateForTest(backup)
+    const mesclado = reducer(restaurado, { type: 'mergeState', state: backup })
+    out.push(result('DEB-backup', { d: restaurado.debts?.length, r: restaurado.receivables?.length, md: mesclado.debts?.length },
+      '4 dívidas válidas e 3 anotações; mesclar não duplica', restaurado.debts?.length === 4 && restaurado.receivables?.length === 3 && mesclado.debts?.length === 4))
+  }
+
   return out
 }
 

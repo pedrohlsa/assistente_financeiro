@@ -1,0 +1,227 @@
+// Dívidas e empréstimos: o que o usuário deve e quem deve a ele.
+import { useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { HandCoins, Landmark } from 'lucide-react'
+import type { Debt, DebtKind, Receivable } from '../models/types'
+import { useStore } from '../store/store'
+import { Chip, ChipRow, Field, ListRow } from '../components/design'
+import { DateField } from '../components/DateField'
+import { ConfirmDialog, MoneyInput, Sheet, useToast } from '../components/ui'
+import { DEBT_KIND_LABEL, daysSince, debtSummary, monthsToPayOff, openReceivables, payoffOrder, receivableSummary } from '../services/debts'
+import { fmtBRL, fmtNum, formatMoneyInput, fromISO, parseMoney, todayISO, uid } from '../utils/format'
+import { sentenceCase } from '../utils/text'
+
+const KINDS = Object.keys(DEBT_KIND_LABEL) as DebtKind[]
+const dateBR = (iso: string) => fromISO(iso).toLocaleDateString('pt-BR')
+const moneyText = (v?: number) => (v ? formatMoneyInput(String(v).replace('.', ',')) : '')
+const pctText = (v?: number) => (v === undefined ? '' : String(v).replace('.', ','))
+
+export default function DebtsScreen() {
+  const { state } = useStore()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [tab, setTab] = useState<'owe' | 'owed'>((location.state as { tab?: 'owed' } | null)?.tab === 'owed' ? 'owed' : 'owe')
+  const [debt, setDebt] = useState<Debt | 'new'>()
+  const [receivable, setReceivable] = useState<Receivable | 'new'>()
+  const sum = debtSummary(state)
+  const order = payoffOrder(state)
+  const closed = (state.debts || []).filter(d => d.closedAt || d.balance <= 0.009)
+  const rec = receivableSummary(state)
+  const open = openReceivables(state).slice().sort((a, b) => a.date.localeCompare(b.date))
+  const received = (state.receivables || []).filter(r => r.receivedAt)
+
+  return (
+    <div className="fade-slide">
+      <div className="page-header">
+        <button className="back-btn" aria-label="Voltar" onClick={() => navigate(-1)}>‹</button>
+        <h1>Dívidas e empréstimos</h1>
+      </div>
+      <div className="chips" style={{ marginBottom: 12 }}>
+        <button className={`chip ${tab === 'owe' ? 'active' : ''}`} onClick={() => setTab('owe')}>Eu devo</button>
+        <button className={`chip ${tab === 'owed' ? 'active' : ''}`} onClick={() => setTab('owed')}>Me devem</button>
+      </div>
+
+      {tab === 'owe' ? (
+        <div className="stack">
+          <section className="card stack">
+            <div className="spread"><span className="muted">Total que falta pagar</span><strong className="mono-num">{fmtBRL(sum.total)}</strong></div>
+            {sum.monthly > 0 && <div className="spread"><span className="muted">Parcelas por mês</span><span className="mono-num">{fmtBRL(sum.monthly)}</span></div>}
+            {sum.first
+              ? <p className="small">Quite primeiro <strong>{sum.first.name}</strong>: é a de juro mais alto ({fmtNum(sum.first.interestMonthlyPct!, 2)}% ao mês), a que mais cresce se ficar parada.</p>
+              : sum.count > 0 && <p className="small muted">Informe o juro ao mês de cada dívida que eu digo qual quitar primeiro.</p>}
+            {sum.first && sum.withoutRate > 0 && <p className="tiny muted">{sum.withoutRate === 1 ? '1 dívida está' : `${sum.withoutRate} dívidas estão`} sem juro informado e fica{sum.withoutRate === 1 ? '' : 'm'} fora da comparação.</p>}
+            <p className="tiny muted">Cartão de crédito com fatura e parcelas fica em Cartões e parcelamentos. Aqui entra o que não está lá: rotativo, empréstimo, cheque especial, acordo, dívida com alguém.</p>
+            <button className="btn btn-primary btn-sm" onClick={() => setDebt('new')}>Nova dívida</button>
+          </section>
+          {order.length === 0 && closed.length === 0 && <p className="small muted" style={{ textAlign: 'center' }}>Nenhuma dívida anotada.</p>}
+          {order.map((d, i) => {
+            const meses = monthsToPayOff(d)
+            return (
+              <ListRow key={d.id} icon={<Landmark size={18} aria-hidden="true" />} title={`${i + 1}. ${sentenceCase(d.name)}`}
+                subtitle={`${DEBT_KIND_LABEL[d.kind]}${d.interestMonthlyPct !== undefined ? ` · ${fmtNum(d.interestMonthlyPct, 2)}% ao mês` : ''}${d.monthlyPayment ? ` · parcela ${fmtBRL(d.monthlyPayment)}` : ''}${meses ? ` · quita em ${meses} ${meses === 1 ? 'mês' : 'meses'}` : d.monthlyPayment ? ' · a parcela não cobre o juro' : ''}`}
+                value={<span className="mono-num">{fmtBRL(d.balance)}</span>} onClick={() => setDebt(d)} />
+            )
+          })}
+          {closed.length > 0 && <>
+            <h3 className="muted">Quitadas</h3>
+            {closed.map(d => <ListRow key={d.id} title={sentenceCase(d.name)} subtitle={d.closedAt ? `Quitada em ${dateBR(d.closedAt)}` : 'Quitada'} onClick={() => setDebt(d)} />)}
+          </>}
+        </div>
+      ) : (
+        <div className="stack">
+          <section className="card stack">
+            <div className="spread"><span className="muted">Te devem</span><strong className="mono-num">{fmtBRL(rec.total)}</strong></div>
+            {rec.overdue > 0 && <p className="small" style={{ color: 'var(--warning)' }}>{rec.overdue === 1 ? '1 pessoa passou' : `${rec.overdue} pessoas passaram`} do dia combinado.</p>}
+            <p className="tiny muted">Emprestar e receber de volta não é ganho nem gasto: a lista só lembra quem deve. O saldo da conta continua sendo o que você informa.</p>
+            <button className="btn btn-primary btn-sm" onClick={() => setReceivable('new')}>Anotar quem me deve</button>
+          </section>
+          {open.length === 0 && received.length === 0 && <p className="small muted" style={{ textAlign: 'center' }}>Ninguém te deve por aqui.</p>}
+          {open.map(r => (
+            <ListRow key={r.id} icon={<HandCoins size={18} aria-hidden="true" />} title={sentenceCase(r.person)}
+              subtitle={`${r.description ? sentenceCase(r.description) + ' · ' : ''}desde ${dateBR(r.date)} (${daysSince(r.date)} dias)${r.dueDate ? ` · combinado para ${dateBR(r.dueDate)}` : ''}`}
+              value={<span className="mono-num">{fmtBRL(r.amount)}</span>} onClick={() => setReceivable(r)} />
+          ))}
+          {received.length > 0 && <>
+            <h3 className="muted">Já recebido</h3>
+            {received.map(r => <ListRow key={r.id} title={sentenceCase(r.person)} subtitle={`${fmtBRL(r.amount)} · recebido em ${dateBR(r.receivedAt!)}`} onClick={() => setReceivable(r)} />)}
+          </>}
+        </div>
+      )}
+
+      <Sheet open={!!debt} onClose={() => setDebt(undefined)} title={debt === 'new' ? 'Nova dívida' : 'Dívida'}>
+        {debt && <DebtForm key={debt === 'new' ? 'new' : debt.id} debt={debt === 'new' ? undefined : debt} onDone={() => setDebt(undefined)} />}
+      </Sheet>
+      <Sheet open={!!receivable} onClose={() => setReceivable(undefined)} title={receivable === 'new' ? 'Quem me deve' : 'Empréstimo'}>
+        {receivable && <ReceivableForm key={receivable === 'new' ? 'new' : receivable.id} receivable={receivable === 'new' ? undefined : receivable} onDone={() => setReceivable(undefined)} />}
+      </Sheet>
+    </div>
+  )
+}
+
+function DebtForm({ debt, onDone }: { debt?: Debt; onDone: () => void }) {
+  const { dispatch } = useStore()
+  const toast = useToast()
+  const [name, setName] = useState(debt?.name || '')
+  const [kind, setKind] = useState<DebtKind>(debt?.kind || 'emprestimo')
+  const [balance, setBalance] = useState(moneyText(debt?.balance))
+  const [monthly, setMonthly] = useState(moneyText(debt?.monthlyPayment))
+  const [rate, setRate] = useState(pctText(debt?.interestMonthlyPct))
+  const [payAmount, setPayAmount] = useState(moneyText(debt?.monthlyPayment && debt.monthlyPayment <= debt.balance ? debt.monthlyPayment : debt?.balance))
+  const [paying, setPaying] = useState(false)
+  const [removing, setRemoving] = useState(false)
+
+  const balanceValue = parseMoney(balance)
+  const monthlyValue = parseMoney(monthly)
+  const rateValue = rate.trim() ? parseMoney(rate) : undefined
+  const valid = !!name.trim() && Number.isFinite(balanceValue) && balanceValue >= 0 &&
+    (!monthly.trim() || monthlyValue > 0) && (rateValue === undefined || (rateValue >= 0 && rateValue <= 50))
+
+  const save = () => {
+    if (!valid) return
+    const next: Debt = {
+      ...(debt || { id: uid(), createdAt: todayISO() }),
+      name: name.trim().slice(0, 80), kind, balance: Math.round(balanceValue * 100) / 100,
+      monthlyPayment: monthlyValue > 0 ? monthlyValue : undefined,
+      interestMonthlyPct: rateValue,
+      closedAt: balanceValue <= 0.009 ? (debt?.closedAt || todayISO()) : undefined,
+    }
+    dispatch({ type: 'saveDebt', debt: next })
+    toast({ text: debt ? 'Dívida salva.' : `${next.name} anotada.` })
+    onDone()
+  }
+
+  const payValue = parseMoney(payAmount)
+  const canPay = !!debt && !debt.closedAt && payValue > 0 && payValue <= debt.balance + 0.009
+  const pay = () => {
+    if (!debt || !canPay) return
+    dispatch({ type: 'payDebt', id: debt.id, amount: Math.round(payValue * 100) / 100, date: todayISO(), txId: uid() })
+    toast({ text: `Pagamento de ${fmtBRL(payValue)} registrado.` })
+    setPaying(false)
+    onDone()
+  }
+
+  return (
+    <div className="stack">
+      <Field label="Nome"><input className="input" maxLength={80} placeholder="Ex.: empréstimo do banco" value={name} onChange={e => setName(e.target.value)} /></Field>
+      <div className="field"><span>Tipo</span>
+        <ChipRow label="Tipo de dívida" wrap>{KINDS.map(k => <Chip key={k} selected={kind === k} onClick={() => setKind(k)}>{DEBT_KIND_LABEL[k]}</Chip>)}</ChipRow>
+      </div>
+      <div className="form-grid">
+        <div className="field"><label>Falta pagar (R$)</label><MoneyInput aria-label="Falta pagar (R$)" value={balance} onChange={setBalance} /></div>
+        <div className="field"><label>Parcela por mês (R$)</label><MoneyInput aria-label="Parcela por mês (R$)" value={monthly} onChange={setMonthly} /></div>
+        <div className="field full"><label>Juro ao mês (%) (opcional)</label>
+          <input className="input" aria-label="Juro ao mês (%)" inputMode="decimal" placeholder="Ex.: 3,5" value={rate} onChange={e => setRate(e.target.value)} />
+        </div>
+      </div>
+      <button className="btn btn-primary btn-block" disabled={!valid} onClick={save}>Salvar</button>
+      {debt && !debt.closedAt && <>
+        <div className="divider" />
+        <div className="field"><label>Pagar agora (R$)</label><MoneyInput aria-label="Pagar agora (R$)" value={payAmount} onChange={setPayAmount} /></div>
+        <button className="btn btn-soft btn-block" disabled={!canPay} onClick={() => setPaying(true)}>Registrar pagamento</button>
+      </>}
+      {debt?.payments?.length ? (
+        <div className="stack" style={{ gap: 6 }}>
+          <h3 className="muted">Pagamentos</h3>
+          {debt.payments.slice().reverse().map(p => (
+            <div key={p.id} className="spread small">
+              <span>{dateBR(p.date)} · {fmtBRL(p.amount)}</span>
+              <button className="link tiny" onClick={() => { dispatch({ type: 'undoDebtPayment', id: debt.id, paymentId: p.id }); toast({ text: 'Pagamento desfeito.' }); onDone() }}>Desfazer</button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {debt && <button className="btn btn-ghost btn-block" onClick={() => setRemoving(true)}>Remover</button>}
+      <ConfirmDialog open={paying} onClose={() => setPaying(false)} title={`Registrar ${fmtBRL(payValue || 0)} pagos hoje?`}
+        text={`A dívida cai para ${fmtBRL(Math.max((debt?.balance || 0) - (payValue || 0), 0))} e eu lanço uma despesa de ${fmtBRL(payValue || 0)} em Outros.`}
+        actions={[{ label: 'Registrar pagamento', tone: 'primary', onClick: pay }]} />
+      <ConfirmDialog open={removing} onClose={() => setRemoving(false)} title="Remover esta dívida?"
+        text="A anotação sai da lista. Os pagamentos já lançados continuam nas movimentações."
+        actions={[{ label: 'Remover', tone: 'danger', onClick: () => { if (debt) dispatch({ type: 'removeDebt', id: debt.id }); setRemoving(false); onDone() } }]} />
+    </div>
+  )
+}
+
+function ReceivableForm({ receivable, onDone }: { receivable?: Receivable; onDone: () => void }) {
+  const { dispatch } = useStore()
+  const toast = useToast()
+  const [person, setPerson] = useState(receivable?.person || '')
+  const [amount, setAmount] = useState(moneyText(receivable?.amount))
+  const [description, setDescription] = useState(receivable?.description || '')
+  const [date, setDate] = useState(receivable?.date || todayISO())
+  const [dueDate, setDueDate] = useState(receivable?.dueDate || '')
+  const [invalid, setInvalid] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const value = parseMoney(amount)
+  const valid = !!person.trim() && value > 0 && !!date && !invalid && date <= todayISO()
+
+  const save = (patch: Partial<Receivable> = {}) => {
+    if (!valid) return
+    const next: Receivable = {
+      ...(receivable || { id: uid(), createdAt: todayISO() }),
+      person: person.trim().slice(0, 80), amount: Math.round(value * 100) / 100,
+      description: description.trim() ? description.trim().slice(0, 120) : undefined,
+      date, dueDate: dueDate || undefined, ...patch,
+    }
+    dispatch({ type: 'saveReceivable', receivable: next })
+    toast({ text: patch.receivedAt ? `${next.person}: marcado como recebido.` : receivable ? 'Salvo.' : `${next.person} anotado.` })
+    onDone()
+  }
+
+  return (
+    <div className="stack">
+      <Field label="Quem"><input className="input" maxLength={80} placeholder="Ex.: Carlos" value={person} onChange={e => setPerson(e.target.value)} /></Field>
+      <div className="form-grid">
+        <div className="field"><label>Valor (R$)</label><MoneyInput aria-label="Valor (R$)" value={amount} onChange={setAmount} /></div>
+        <div className="field"><label>Desde</label><DateField label="Desde" value={date} max={todayISO()} onChange={setDate} onInvalidChange={setInvalid} /></div>
+        <div className="field full"><label>Combinado para (opcional)</label><DateField label="Combinado para" value={dueDate} onChange={setDueDate} onInvalidChange={setInvalid} /></div>
+      </div>
+      <Field label="Do quê (opcional)"><input className="input" maxLength={120} placeholder="Ex.: emprestei para o pneu" value={description} onChange={e => setDescription(e.target.value)} /></Field>
+      <button className="btn btn-primary btn-block" disabled={!valid} onClick={() => save()}>Salvar</button>
+      {receivable && !receivable.receivedAt && <button className="btn btn-soft btn-block" disabled={!valid} onClick={() => save({ receivedAt: todayISO() })}>Recebi de volta</button>}
+      {receivable?.receivedAt && <button className="btn btn-soft btn-block" onClick={() => save({ receivedAt: undefined })}>Ainda não recebi</button>}
+      {receivable && <button className="btn btn-ghost btn-block" onClick={() => setRemoving(true)}>Remover</button>}
+      <ConfirmDialog open={removing} onClose={() => setRemoving(false)} title="Remover esta anotação?" text="Ela sai da lista de quem te deve."
+        actions={[{ label: 'Remover', tone: 'danger', onClick: () => { if (receivable) dispatch({ type: 'removeReceivable', id: receivable.id }); setRemoving(false); onDone() } }]} />
+    </div>
+  )
+}

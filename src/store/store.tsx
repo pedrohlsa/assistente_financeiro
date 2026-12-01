@@ -7,12 +7,13 @@ import {
   AppState, Transaction, WorkSession, FuelRecord, MaintenanceItem, FinancialGoal,
   Deficit, RecurringExpense, RecurrenceOccurrence, Budget, ChatMessage, ProposedAction, Settings, Vehicle, ParsedAction, Category,
   CreditCard, InstallmentPlan, Installment, CardPayment, RecurringCardCharge,
-  AssistantJournalEntry, AssistantPreference, BusinessClient, BusinessAppointment, VehicleDoc,
+  AssistantJournalEntry, AssistantPreference, BusinessClient, BusinessAppointment, VehicleDoc, Debt, Receivable,
 } from '../models/types'
 import { DEFAULT_CATEGORIES, mergeDefaultCategories } from '../data/categories'
 import { businessClientError, businessAppointmentError, validBusinessClient, validBusinessAppointment } from '../services/businessCalendar'
 import { buildDemoData } from '../data/demo'
 import { validVehicleDoc } from '../services/vehicleDocs'
+import { validDebt, validReceivable } from '../services/debts'
 import { addDays, monthKey, nowPaymentTime, nowStamp, nowTime, todayISO, uid } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
 import { defaultIncomeCategory, isBusiness, isLegacyBusinessProfile, normalizeProfile } from '../services/profile'
@@ -95,6 +96,8 @@ function normalizeState(raw: any): AppState {
     fuelRecords: savedObjects(raw?.fuelRecords),
     maintenance: savedObjects(raw?.maintenance),
     vehicleDocs: Array.isArray(raw?.vehicleDocs) ? savedObjects<VehicleDoc>(raw.vehicleDocs).filter(validVehicleDoc) : undefined,
+    debts: Array.isArray(raw?.debts) ? savedObjects<Debt>(raw.debts).filter(validDebt) : undefined,
+    receivables: Array.isArray(raw?.receivables) ? savedObjects<Receivable>(raw.receivables).filter(validReceivable) : undefined,
     goals: savedObjects(raw?.goals),
     deficits: savedObjects(raw?.deficits),
     recurring: savedObjects(raw?.recurring),
@@ -160,6 +163,12 @@ type Action =
   | { type: 'setVehicle'; v: Vehicle }
   | { type: 'addMaintenance'; m: MaintenanceItem }
   | { type: 'saveVehicleDoc'; doc: VehicleDoc }
+  | { type: 'saveDebt'; debt: Debt }
+  | { type: 'removeDebt'; id: string }
+  | { type: 'payDebt'; id: string; amount: number; date: string; txId: string }
+  | { type: 'undoDebtPayment'; id: string; paymentId: string }
+  | { type: 'saveReceivable'; receivable: Receivable }
+  | { type: 'removeReceivable'; id: string }
   | { type: 'removeVehicleDoc'; id: string }
   | { type: 'removeMaintenance'; id: string }
   | { type: 'addGoal'; g: FinancialGoal }
@@ -316,6 +325,32 @@ export function reducer(s: AppState, a: Action): AppState {
     case 'removeMaintenance': return { ...s, maintenance: s.maintenance.filter(m => m.id !== a.id) }
     case 'saveVehicleDoc': return validVehicleDoc(a.doc) ? { ...s, vehicleDocs: saveById(s.vehicleDocs || [], a.doc) } : s
     case 'removeVehicleDoc': return { ...s, vehicleDocs: (s.vehicleDocs || []).filter(d => d.id !== a.id) }
+    case 'saveDebt': return validDebt(a.debt) ? { ...s, debts: saveById(s.debts || [], a.debt) } : s
+    case 'removeDebt': return { ...s, debts: (s.debts || []).filter(d => d.id !== a.id) }
+    case 'payDebt': {
+      // Pagar a parcela: a dívida diminui e a saída de caixa vira despesa, no
+      // MESMO estado (as duas coisas acontecem juntas ou nenhuma).
+      const debt = (s.debts || []).find(d => d.id === a.id)
+      if (!debt || debt.closedAt || !(a.amount > 0) || a.amount > debt.balance + 0.009 || !validPaymentDate(a.date)) return s
+      const balance = Math.round((debt.balance - a.amount) * 100) / 100
+      const updated: Debt = { ...debt, balance: Math.max(balance, 0),
+        payments: [...(debt.payments || []), { id: uid(), date: a.date, amount: a.amount, txId: a.txId }],
+        ...(balance <= 0.009 ? { closedAt: a.date } : {}) }
+      const tx: Transaction = { id: a.txId, type: 'expense', amount: a.amount, category: 'outros-out',
+        description: `Parcela: ${debt.name}`.slice(0, 120), date: a.date, time: nowPaymentTime(), source: 'manual' }
+      return { ...s, debts: saveById(s.debts || [], updated), transactions: [tx, ...s.transactions] }
+    }
+    case 'undoDebtPayment': {
+      const debt = (s.debts || []).find(d => d.id === a.id)
+      const payment = debt?.payments?.find(p => p.id === a.paymentId)
+      if (!debt || !payment) return s
+      const updated: Debt = { ...debt, balance: Math.round((debt.balance + payment.amount) * 100) / 100,
+        payments: debt.payments!.filter(p => p.id !== payment.id), closedAt: undefined }
+      return { ...s, debts: saveById(s.debts || [], updated),
+        transactions: payment.txId ? s.transactions.filter(t => t.id !== payment.txId) : s.transactions }
+    }
+    case 'saveReceivable': return validReceivable(a.receivable) ? { ...s, receivables: saveById(s.receivables || [], a.receivable) } : s
+    case 'removeReceivable': return { ...s, receivables: (s.receivables || []).filter(r => r.id !== a.id) }
     case 'addGoal': return { ...s, goals: [a.g, ...s.goals] }
     case 'updateGoal': return { ...s, goals: s.goals.map(g => g.id === a.id ? { ...g, ...a.patch } : g) }
     case 'removeGoal': return { ...s, goals: s.goals.filter(g => g.id !== a.id) }
@@ -383,6 +418,8 @@ export function reducer(s: AppState, a: Action): AppState {
         fuelRecords: byId(s.fuelRecords, a.state.fuelRecords),
         maintenance: byId(s.maintenance, a.state.maintenance),
         ...(a.state.vehicleDocs && { vehicleDocs: byId(s.vehicleDocs || [], savedObjects<VehicleDoc>(a.state.vehicleDocs).filter(validVehicleDoc)) }),
+        ...(a.state.debts && { debts: byId(s.debts || [], savedObjects<Debt>(a.state.debts).filter(validDebt)) }),
+        ...(a.state.receivables && { receivables: byId(s.receivables || [], savedObjects<Receivable>(a.state.receivables).filter(validReceivable)) }),
         goals: byId(s.goals, a.state.goals),
         deficits: byId(s.deficits, a.state.deficits),
         recurring: byId(s.recurring, a.state.recurring),

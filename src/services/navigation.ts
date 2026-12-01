@@ -33,6 +33,7 @@ const ROUTE_TAB: Record<string, NavTabId> = {
   '/planejamento': '/mais',
   '/cartoes': '/mais',
   '/config': '/mais',
+  '/dividas': '/mais',
 }
 
 /** Aba da rota coringa (`path="*"`, que renderiza a Home). */

@@ -1,4 +1,4 @@
-import { CalendarDays, CarFront, ChevronRight, CreditCard, Download, Radar, Settings, ShieldCheck, Target } from 'lucide-react'
+import { CalendarDays, CarFront, ChevronRight, CreditCard, Download, HandCoins, Radar, Settings, ShieldCheck, Target } from 'lucide-react'
 import { Avatar } from '../components/design'
 // Aba "Mais" — hub de navegação (seção 4). Cada atalho mostra um dado vivo do
 // usuário no lugar de uma descrição fixa: o que vence, a fatura aberta, a
@@ -10,6 +10,7 @@ import { cashObligationsUntil, kmCost, monthStats } from '../services/calc'
 import { cardsOverview } from '../services/cards'
 import { isBusiness, isDriver } from '../services/profile'
 import { backupStatus, backupStatusText } from '../services/backupReminder'
+import { debtSummary, receivableSummary } from '../services/debts'
 import { RideOverlayStatus, rideOverlay, rideOverlayAvailable } from '../services/rideOverlay'
 import { addDays, fmtBRL, fmtNum, fromISO, todayISO } from '../utils/format'
 import { useToast } from '../components/ui'
@@ -91,6 +92,10 @@ export default function More() {
   const planejamento = contas.length
     ? `${contas.length} ${contas.length === 1 ? 'conta vence' : 'contas vencem'} em 7 dias · ${fmtBRL(contas.reduce((a, o) => a + o.amount, 0))}`
     : 'Nada vence nos próximos 7 dias'
+  const deb = debtSummary(state)
+  const rec = receivableSummary(state)
+  const dividas = deb.count === 0 && rec.count === 0 ? 'Nada anotado'
+    : [deb.count ? `Devo ${fmtBRL(deb.total)}` : '', rec.count ? `me devem ${fmtBRL(rec.total)}` : ''].filter(Boolean).join(' · ').replace(/^m/, 'M')
   const cartao = !temCartao ? 'Nenhum cartão cadastrado'
     : cartoes.openInvoicesTotal > 0 ? `Fatura aberta: ${fmtBRL(cartoes.openInvoicesTotal)}` : 'Nenhuma fatura em aberto'
   const veiculo = !state.vehicle ? 'Cadastre seu carro'
@@ -134,6 +139,11 @@ export default function More() {
           <span className="more-ic">{Ic.card}</span>
           <span className="more-tile-title">Cartões e parcelas</span>
           <span className="more-tile-live">{cartao}</span>
+        </Link>
+        <Link to="/dividas" className="card tappable more-tile">
+          <span className="more-ic"><HandCoins /></span>
+          <span className="more-tile-title">Dívidas e empréstimos</span>
+          <span className="more-tile-live">{dividas}</span>
         </Link>
         {isBusiness(state.settings) && <Link to="/metas" className="card tappable more-tile"><span className="more-ic"><Target/></span><span className="more-tile-title">Metas</span><span className="more-tile-live">{state.goals.length} objetivo(s) cadastrado(s)</span></Link>}
         {driver && (

@@ -85,7 +85,7 @@ export default function Home() {
   const avg = avgDailyProfit(state)
 
   const priorityLinks: Record<string, [string,string]> = {
-    'Sair das dívidas': ['/cartoes','Parcelas e faturas'],
+    'Sair das dívidas': ['/dividas','Minhas dívidas'],
     'Controlar gastos': ['/movimentacoes','Revisar meus gastos'],
     'Ganhar mais': ['/analises','Consultar meus ganhos'],
     'Comprar algo': ['/metas','Acompanhar objetivos'],

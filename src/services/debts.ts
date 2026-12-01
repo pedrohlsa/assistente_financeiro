@@ -1,0 +1,105 @@
+import type { AppState, Debt, DebtKind, Receivable } from '../models/types'
+import { fromISO, isCalendarDate, todayISO } from '../utils/format'
+
+// Dívidas (o que o usuário deve) e "quem me deve" (o que emprestou ou cobrou
+// e não recebeu). Nenhuma das duas listas é receita nem despesa por si só:
+// - pagar uma parcela de dívida é dinheiro saindo da conta, então vira despesa
+//   no momento em que o usuário confirma o pagamento;
+// - emprestar e receber de volta NÃO é ganho nem gasto (regra 69): a lista só
+//   lembra quem deve, e o saldo da conta continua sendo o que o usuário informa.
+
+export const DEBT_KIND_LABEL: Record<DebtKind, string> = {
+  cartao: 'Cartão (rotativo)', emprestimo: 'Empréstimo', 'cheque-especial': 'Cheque especial',
+  acordo: 'Acordo', financiamento: 'Financiamento', pessoa: 'Pessoa', outro: 'Outro',
+}
+
+const KINDS = Object.keys(DEBT_KIND_LABEL) as DebtKind[]
+const text = (v: unknown, max: number) => v === undefined || (typeof v === 'string' && v.length <= max)
+const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0
+const optPositive = (v: unknown) => v === undefined || positive(v)
+const nonNeg = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0
+const id = (v: unknown) => typeof v === 'string' && !!v.trim() && v.length <= 100
+
+export function validDebt(d: unknown): d is Debt {
+  if (!d || typeof d !== 'object') return false
+  const x = d as Record<string, unknown>
+  return id(x.id) && typeof x.name === 'string' && !!x.name.trim() && x.name.length <= 80 &&
+    KINDS.includes(x.kind as DebtKind) && nonNeg(x.balance) && optPositive(x.monthlyPayment) &&
+    (x.interestMonthlyPct === undefined || (typeof x.interestMonthlyPct === 'number' && Number.isFinite(x.interestMonthlyPct) && x.interestMonthlyPct >= 0 && x.interestMonthlyPct <= 50)) &&
+    (x.dueDay === undefined || (Number.isInteger(x.dueDay) && (x.dueDay as number) >= 1 && (x.dueDay as number) <= 31)) &&
+    isCalendarDate(x.createdAt) && (x.closedAt === undefined || isCalendarDate(x.closedAt)) && text(x.notes, 300) &&
+    (x.payments === undefined || (Array.isArray(x.payments) && x.payments.every(p => p && typeof p === 'object' &&
+      id((p as any).id) && isCalendarDate((p as any).date) && positive((p as any).amount))))
+}
+
+export function validReceivable(r: unknown): r is Receivable {
+  if (!r || typeof r !== 'object') return false
+  const x = r as Record<string, unknown>
+  return id(x.id) && typeof x.person === 'string' && !!x.person.trim() && x.person.length <= 80 &&
+    positive(x.amount) && isCalendarDate(x.date) && (x.dueDate === undefined || isCalendarDate(x.dueDate)) &&
+    (x.receivedAt === undefined || isCalendarDate(x.receivedAt)) && text(x.description, 120) && isCalendarDate(x.createdAt)
+}
+
+export const openDebts = (s: AppState) => (s.debts || []).filter(d => !d.closedAt && d.balance > 0.009)
+export const openReceivables = (s: AppState) => (s.receivables || []).filter(r => !r.receivedAt)
+
+/**
+ * Ordem para quitar: maior juro primeiro (é a que mais cresce), e no empate o
+ * menor saldo (sai da lista mais cedo). Dívida sem juro informado vai para o
+ * fim — o app não chuta taxa.
+ */
+export function payoffOrder(s: AppState): Debt[] {
+  return openDebts(s).slice().sort((a, b) => {
+    const ja = a.interestMonthlyPct, jb = b.interestMonthlyPct
+    if (ja === undefined && jb !== undefined) return 1
+    if (jb === undefined && ja !== undefined) return -1
+    if (ja !== undefined && jb !== undefined && Math.abs(ja - jb) > 1e-9) return jb - ja
+    return a.balance - b.balance
+  })
+}
+
+export interface DebtSummary {
+  total: number
+  monthly: number
+  count: number
+  first?: Debt
+  /** Dívidas sem juro informado: a ordem sugerida não as compara. */
+  withoutRate: number
+}
+
+export function debtSummary(s: AppState): DebtSummary {
+  const open = openDebts(s)
+  const order = payoffOrder(s)
+  return {
+    total: round2(open.reduce((a, d) => a + d.balance, 0)),
+    monthly: round2(open.reduce((a, d) => a + (d.monthlyPayment || 0), 0)),
+    count: open.length,
+    first: order[0]?.interestMonthlyPct !== undefined ? order[0] : undefined,
+    withoutRate: open.filter(d => d.interestMonthlyPct === undefined).length,
+  }
+}
+
+/**
+ * Meses para quitar no ritmo da parcela informada, com o juro mensal sobre o
+ * saldo. Sem parcela, ou com parcela que não cobre nem o juro, não há prazo:
+ * devolve null em vez de inventar.
+ */
+export function monthsToPayOff(d: Debt): number | null {
+  const pay = d.monthlyPayment || 0
+  if (!(pay > 0) || !(d.balance > 0)) return d.balance > 0 ? null : 0
+  const r = (d.interestMonthlyPct || 0) / 100
+  if (r === 0) return Math.ceil(d.balance / pay - 1e-9)
+  if (pay <= d.balance * r) return null
+  return Math.ceil(-Math.log(1 - (r * d.balance) / pay) / Math.log(1 + r) - 1e-9)
+}
+
+export function receivableSummary(s: AppState, today = todayISO()) {
+  const open = openReceivables(s)
+  const overdue = open.filter(r => r.dueDate && r.dueDate < today)
+  return { total: round2(open.reduce((a, r) => a + r.amount, 0)), count: open.length, overdue: overdue.length }
+}
+
+export const daysSince = (iso: string, today = todayISO()) =>
+  Math.round((fromISO(today).getTime() - fromISO(iso).getTime()) / 86400000)
+
+const round2 = (v: number) => Math.round(v * 100) / 100

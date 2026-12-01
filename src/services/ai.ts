@@ -24,6 +24,7 @@ import {
   avgDailyProfit, balanceOutlook, balanceOutlookText, cashObligationsUntil, dailySeries, fuelSpend, currentBalance, dailyGoal, fuelEfficiency, kmCost, monthlySavingGoal, upcomingIncomes,
   monthStats, periodStats, prevMonthStats, todayStats, upcomingBills, weekStats, monthlyProjections, budgetUsage,
   describeRecurrence, occurrencesBetween, recurrenceStep, recurringActiveOn, recurringOccurrenceState, savedThisMonth, monthForecast, dailyGoalSetup, monthlyTarget, balanceInformed } from './calc'
+import { debtSummary, openDebts, openReceivables } from './debts'
 import type { CashObligation } from './calc'
 import {
   alvoDaReserva, diaDaSemanaPedido, mesesAtePrazo, pedeAteOSalario, pedeFimDoMes, guardarEsteMes, pedeDividaTotal, pedeFimDoParcelamento, pedeListaDeParcelamentos, pedeQuantoPossoGastar, pedeLimite, pedeMaiorParcela, pedeContaQueAperta, pedeContasAPagar, pedeContasFixas, pedeReservaDeCaixa, pedeResumoDoDia, pedeSobraSemCombustivel, pedeTotalGuardado, perguntaDeConta,
@@ -964,6 +965,27 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
     }
   }
 
+  // ===== Quem me deve e dívidas anotadas (Mais → Dívidas e empréstimos) =====
+  if (/\bquem\s+(?:(?:e\s+)?que\s+)?(?:ainda\s+)?(?:me\s+deve|t[aá]\s+me\s+devendo|esta\s+me\s+devendo)\b|\bquanto\s+(?:ainda\s+)?me\s+devem\b|\bquem\s+(?:ainda\s+)?n[aã]o\s+me\s+pagou\b/.test(t)) {
+    const abertos = openReceivables(s)
+    if (!abertos.length) return { text: 'Ninguém te deve pelo que está anotado. Para lembrar de um empréstimo, anote em Mais → Dívidas e empréstimos, na aba "Me devem".' }
+    const total = round2(abertos.reduce((a, r) => a + r.amount, 0))
+    const linhas = abertos.slice().sort((a, b) => a.date.localeCompare(b.date))
+      .map(r => `• ${sentenceCase(r.person)}: ${fmtBRL(r.amount)}${r.description ? ` (${r.description})` : ''}, desde ${diaMes(r.date)}${r.dueDate && r.dueDate < todayISO() ? ' — passou do dia combinado' : ''}`)
+    return { text: `Te devem ${fmtBRL(total)} no total:\n\n${linhas.join('\n')}\n\nEmprestar e receber de volta não entra como receita nem despesa.` }
+  }
+  const dividasAnotadas = openDebts(s)
+  if (dividasAnotadas.length && (pedeDividaTotal(t) || /\bminhas\s+d[ií]vidas\b|\bquanto\s+(?:eu\s+)?devo\b|\b(?:qual|que)\s+d[ií]vida\b.*\b(?:primeiro|antes)\b|\bquitar\s+primeiro\b/.test(t))
+    && !/\bcart(?:[ãa]o|oes|ões)\b|\bfaturas?\b|\bparcel/.test(t)) {
+    const sum = debtSummary(s)
+    const ovDividas = cardsOverview(s)
+    const noCartao = round2(ovDividas.totalDebt + ovDividas.openInvoicesTotal)
+    return { text: `Você deve ${fmtBRL(sum.total)} em ${sum.count === 1 ? '1 dívida anotada' : `${sum.count} dívidas anotadas`}`
+      + (sum.monthly > 0 ? `, com ${fmtBRL(sum.monthly)} de parcelas por mês` : '') + '.'
+      + (noCartao > 0.009 ? ` No cartão, fora isso, há ${fmtBRL(noCartao)} em faturas e parcelas.` : '')
+      + (sum.first ? `\n\nQuite primeiro ${sum.first.name}: é a de juro mais alto (${fmtNum(sum.first.interestMonthlyPct!, 2)}% ao mês).` : '\n\nInforme o juro ao mês de cada dívida em Mais → Dívidas e empréstimos que eu digo qual quitar primeiro.') }
+  }
+
   // ===== Cartões, parcelas e faturas (todos os perfis) =====
   const ov = cardsOverview(s)
   // "Limite no Nubank" é pergunta de cartão mesmo sem a palavra "cartão"; e
@@ -978,7 +1000,8 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
     if (!ov.hasData) {
       // "Tô endividado?" sem cartão nenhum: a resposta começa pelo fato.
       const lead = /\bendividad[oa]\b/.test(t) || pedeDividaTotal(t) ? 'Não há dívida cadastrada. ' : ''
-      return { text: `${lead}Você ainda não cadastrou cartões nem parcelamentos. Você pode adicionar em Mais → Cartões e parcelamentos.` }
+      return { text: `${lead}Você ainda não cadastrou cartões nem parcelamentos. Você pode adicionar em Mais → Cartões e parcelamentos.`
+        + (lead && !(s.debts || []).length ? ' Empréstimo, acordo e outras dívidas ficam em Mais → Dívidas e empréstimos.' : '') }
     }
     if (pedeAntecipacaoDeFatura(t)) return { text: 'Para preparar uma antecipação no chat, diga qual cartão você já pagou, o valor e o mês de vencimento da fatura. Em Mais → Cartões e parcelamentos, você pode conferir a fatura desse mês.' }
     if (sobreFatura && s.cards?.length) return respostaDaFatura(s, t, sobreFatura)
@@ -1637,7 +1660,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   if (emprestimo && !/\b(?:quanto|quem|qual|quando)\b|\?/.test(t)) {
     const valor = parseMoney(emprestimo[1])
     if (valor > 0) {
-      return { text: `Empréstimo não é gasto: os ${fmtBRL(valor)} devem voltar, e eu ainda não acompanho quem te deve. Nada foi registrado.\n\n`
+      return { text: `Empréstimo não é gasto: os ${fmtBRL(valor)} devem voltar. Nada foi registrado. Para lembrar quem te deve, anote em Mais → Dívidas e empréstimos, na aba "Me devem".\n\n`
         + `Se o dinheiro saiu da sua conta e você quer o saldo certo, diga "paguei ${fmtNum(valor, valor % 1 ? 2 : 0)} de empréstimo" que eu registro como saída. Quando devolverem, "me devolveram ${fmtNum(valor, valor % 1 ? 2 : 0)}" registra a volta.` }
     }
   }

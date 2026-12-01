@@ -18,6 +18,7 @@ import Cards from './screens/Cards'
 import SettingsScreen from './screens/Settings'
 import Onboarding from './screens/Onboarding'
 import BusinessAgenda from './screens/BusinessAgenda'
+import DebtsScreen from './screens/Debts'
 
 /**
  * Aviso de que o aparelho parou de guardar.
@@ -76,6 +77,7 @@ function Shell() {
           <Route path="/planejamento" element={<Planning />} />
           <Route path="/cartoes" element={<Cards />} />
           <Route path="/config" element={<SettingsScreen />} />
+          <Route path="/dividas" element={<DebtsScreen />} />
           <Route path="*" element={<Home />} />
         </Routes>
       </div>
