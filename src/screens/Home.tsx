@@ -217,7 +217,7 @@ export default function Home() {
             <div className="grid-3" style={{ margin: '16px 0 14px' }}>
               <div><div className="tiny">Entradas recebidas</div><div className="mono-num amount-pos" style={{ fontWeight: 700 }}>{fmtBRL(msg.income)}</div></div>
               <div><div className="tiny">Despesas realizadas</div><div className="mono-num amount-neg" style={{ fontWeight: 700 }}>{fmtBRL(msg.expense)}</div></div>
-              <div><div className="tiny">Meta mensal</div><div className="mono-num" style={{ fontWeight: 700 }}>{fmtBRL(msg.target)}</div></div>
+              <div><div className="tiny">Meta mensal</div><div className="mono-num" style={{ fontWeight: 700 }}>{msg.target > 0 ? fmtBRL(msg.target) : 'Não definida'}</div></div>
             </div>
 
             {msg.target > 0 && (

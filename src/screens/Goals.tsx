@@ -213,7 +213,7 @@ export default function Goals() {
       {!driverMode && !msg.profitGoal && (
         <div className={`card ${msg.reached ? 'celebrate' : ''}`}>
           <h3 className="muted">Meta mensal para guardar</h3>
-          <div className="big-number" style={{ margin: '4px 0 10px' }}>{fmtBRL(msg.target)}</div>
+          <div className="big-number" style={{ margin: '4px 0 10px' }}>{msg.target > 0 ? fmtBRL(msg.target) : 'Não definida'}</div>
           <div className="stack" style={{ fontSize: '0.9rem' }}>
             <div className="spread"><span className="muted">Entradas recebidas</span><span className="mono-num amount-pos">{fmtBRL(msg.income)}</span></div>
             <div className="spread"><span className="muted">Despesas realizadas</span><span className="mono-num amount-neg">− {fmtBRL(msg.expense)}</span></div>
