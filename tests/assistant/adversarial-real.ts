@@ -16435,6 +16435,53 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && credit.draft?.partial.kind === 'card-purchase' && credit.draft.partial.total === 20 && state.transactions.length === 0))
   }
 
+  // PAF — ranking explícito de aluguéis compara as origens dessa receita.
+  {
+    const today = todayISO()
+    const state = autonomoRico(today)
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    state.transactions.push(
+      { id: 'paf-freela', type: 'income', amount: 4200, category: 'freelance', date: lastMonth, origin: 'Cliente Ana' },
+      { id: 'paf-aluguel-pago', type: 'expense', amount: 5100, category: 'casa', date: lastMonth, description: 'Aluguel', origin: 'Casa 3' },
+    )
+    const cases = [
+      ['qual aluguel rendeu mais no mês passado', 'Casa 1', 1800],
+      ['qual aluguel me rendeu mais no mês passado', 'Casa 1', 1800],
+      ['qual dos aluguéis rendeu mais no mês passado', 'Casa 1', 1800],
+      ['qual foi o aluguel que mais rendeu no mês passado', 'Casa 1', 1800],
+      ['quais aluguéis renderam mais no mês passado', 'Casa 1', 1800],
+      ['qual aluguel deu mais no mês passado', 'Casa 1', 1800],
+      ['qual aluguel rendeu menos no mês passado', 'Casa 2', 1200],
+      ['de quem recebi mais de aluguel no mês passado', 'Casa 1', 1800],
+    ] as const
+    for (const [i, [message, winner, amount]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const plan = focus?.lastQueryPlan
+      out.push(result(`PAF-ranking-aluguel-${i}`, { message, response, plan }, { winner, amount },
+        response.mode === 'answer' && response.actions.length === 0
+        && response.reply.startsWith(winner) && response.reply.includes(fmtBRL(amount))
+        && !/Cliente Ana|Casa 3/.test(response.reply) && plan?.group === 'origin'
+        && plan.filter.categories?.join() === 'aluguel' && plan.period.to === lastMonth))
+    }
+    const first = await orchestrate({ state, message: 'qual aluguel mais rendeu este mês', today, remoteEnabled: false })
+    const next = await orchestrate({ state, message: 'e no mês passado', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    out.push(result('PAF-ranking-aluguel-retoma', { first, next }, 'Ranking de aluguéis do mês passado',
+      next.response.mode === 'answer' && next.response.actions.length === 0 && next.response.reply.startsWith('Casa 1')
+      && next.response.reply.includes(fmtBRL(1800)) && next.focus?.lastQueryPlan?.period.to === lastMonth
+      && next.focus.lastQueryPlan.group === 'origin' && next.focus.lastQueryPlan.filter.categories?.join() === 'aluguel'))
+
+    const tied = buildState({ profile: 'autonomo', transactions: [
+      { type: 'income', amount: 510, category: 'aluguel', date: today, origin: 'Casa 1' },
+      { type: 'income', amount: 510, category: 'aluguel', date: today, origin: 'Casa 2' },
+    ] })
+    const equal = await orchestrate({ state: tied, message: 'qual aluguel rendeu mais hoje', today, remoteEnabled: false })
+    out.push(result('PAF-ranking-aluguel-empate', equal, 'Empate entre Casa 1 e Casa 2',
+      equal.response.mode === 'answer' && equal.response.actions.length === 0
+      && /empat/i.test(equal.response.reply) && /Casa 1/.test(equal.response.reply) && /Casa 2/.test(equal.response.reply)))
+  }
+
   return out
 }
 

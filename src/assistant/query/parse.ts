@@ -967,6 +967,10 @@ const SALARY_AMOUNT_QUESTION = new RegExp(
 )
 const EXPLICIT_SHARE_QUESTION = /\b(?:represent\w*|proporcao|percentual|porcentagem)\b|%/
 
+const RENT_RANK_VERB = String.raw`(?:rende|rendeu|rendem|renderam|deu|deram|trouxe|trouxeram|recebi)`
+const RENT_RANK_QUESTION = new RegExp(String.raw`^((?:e\s+)?)(?:qual|quais|que)\s+(?:(?:foi\s+)?(?:o|os|dos|dentre\s+os)\s+)?alugue(?:l|is)\s+(?:(?:que|eu|me)\s+)*(?:${RENT_RANK_VERB}\s+(?:a\s+)?(mais|menos)|(mais|menos)\s+(?:me\s+)?${RENT_RANK_VERB})\b`)
+const RENT_RANK_CATEGORY = /^((?:e\s+)?de\s+quem\s+(?:eu\s+)?recebi\s+(?:mais|menos)\s+de\s+)aluguel\b(?!\s+d[aeo]\s+)/
+
 export function planQuery(state: AppState, input: string, ctx: PlanContext = {}): PlannedQuery | null {
   const hoje = ctx.today || todayISO()
   if (!looksLikeDataQuestion(input)) return null
@@ -977,8 +981,13 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
   const salaryAsCategory = state.settings.profile === 'clt' && !EXPLICIT_SHARE_QUESTION.test(normalized)
     && SALARY_AMOUNT_QUESTION.test(normalized)
   if (salaryAsCategory) normalized = normalized.replace(SALARY_AMOUNT_QUESTION, '$1quanto recebi de salario')
-  if (state.settings.profile === 'autonomo' && /\b(?:recebi|entrou|entraram|caiu|ganhei)\b/.test(normalized)) {
-    normalized = normalized.replace(/\bde\s+cada\s+aluguel\b/, 'de aluguel por origem')
+  if (state.settings.profile === 'autonomo') {
+    if (!GASTO.test(normalized)) normalized = normalized.replace(RENT_RANK_QUESTION,
+      (_match, lead: string, after?: string, before?: string) => `${lead}de quem recebi ${after || before} de alugueis`)
+      .replace(RENT_RANK_CATEGORY, '$1alugueis')
+    if (/\b(?:recebi|entrou|entraram|caiu|ganhei)\b/.test(normalized)) {
+      normalized = normalized.replace(/\bde\s+cada\s+aluguel\b/, 'de aluguel por origem')
+    }
   }
   if (state.settings.profile === 'clt' && /\b(?:paguei|gastei)\b/.test(normalized)) {
     const fixedNames = new Set((state.recurring || []).filter(r => r.kind !== 'income').map(r => normalizeName(r.name)))

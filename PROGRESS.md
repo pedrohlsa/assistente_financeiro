@@ -8317,3 +8317,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Comprei 2 colas a 30 cada e paguei 30 de entrada e ficou faltando 30” lança somente o desembolso de R$ 30, após confirmação. Se o sinal estiver sem valor ou superar o total da compra, o chat pergunta quanto saiu.
 - “Comprei 2 caixas a 15 reais cada paguei no pix” propõe R$ 30 uma vez. “Já paguei ontem” usa a data da quitação. Com “paguei no pix mas ainda não saiu”, o chat informa a pendência.
 - “Comprei 2 colas a 30 cada e paguei 20 de sinal no cartão” prepara o rascunho de cartão de R$ 20 e pede as parcelas. Um gasto separado, como “paguei 25 de sinal da reforma”, continua independente da compra de colas.
+
+### Ranking dos aluguéis recebidos no autônomo (PAF)
+
+- “Qual aluguel rendeu mais no mês passado” e “quais aluguéis renderam mais” devolviam um total ou despesas. Agora comparam os recebimentos de aluguel por origem. “Rendeu menos” inverte a ordem.
+- As regressões incluem um freela de R$ 4.200 e um aluguel pago de R$ 5.100 no mesmo mês. O resultado continua sendo Casa 1 (R$ 1.800) seguida de Casa 2 (R$ 1.200).
+- “E no mês passado” mantém o recorte de aluguéis e a ordenação. Valores iguais mostram as origens empatadas.
