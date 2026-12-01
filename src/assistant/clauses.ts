@@ -205,6 +205,8 @@ const PIX_INCOMING = 'mandaram|enviaram|transferiram|mandou|enviou|transferiu'
 const GAVE_TO_ME = 'deu|deram|passou|passaram'
 const RECIPIENT_OF_PAYMENT = new RegExp(String.raw`\b(?:me|nos)\s+(?:pagou|pagaram|${PIX_INCOMING}|${GAVE_TO_ME})\b`, 'i')
 const PAYMENT_NOT_RECEIVED = /^(?:(?:o\s+)?(?:pix|dinheiro|pagamento)\s+)?(?:ainda\s+)?(?:n[ãa]o|nem|[nñ])\s+(?:caiu|entrou|foi\s+creditado)\b/i
+const SALON_PAYMENT_CLAIM = /^(?:(?:hoje|hj|ontem|anteontem|ja|tipo|eh)\s+)*(?:(?:a|o)\s+)?(?:cliente\s+)?[\p{L}][\p{L}'’ -]{1,50}?\s+(?<denied>(?:ainda\s+)?(?:nao|n|nem)\s+)?(?:me\s+)?pagou\b[^.;!?]*\b(?:manutencao|atendimentos?|extensao\s+de\s+cilios|alongamento\s+de\s+cilios|design\s+de\s+sobrancelhas?)\b/u
+const SALON_CREDIT_MISSING = /^(?:eu\s+)?(?:ainda\s+)?(?:n[ãa]o|n|nem)\s+(?:recebi|vi\s+na\s+conta|apareceu\s+no\s+caixa)\b/i
 const NAMED_PAYMENT_PENDING = /\b(?:pix|dinheiro|pagamento)\s+(?:ainda\s+)?n[ãa]o\s+(?:caiu|entrou|foi\s+creditado)\b/i
 // "A casa 3 ainda não pagou", "o cliente João não pagou": a fonte do usuário
 // ainda deve. Caía no menu de ajuda.
@@ -1913,8 +1915,13 @@ export function analyzeMessage(
     const receiptMention = RECIPIENT_OF_PAYMENT.test(part.text) || /\brecebi\b[^.;!?]*\bpix\b/i.test(part.text)
     const standalonePending = /^(?:o\s+)?(?:pix|dinheiro|pagamento)\s+/i.test(part.text) && PAYMENT_NOT_RECEIVED.test(part.text)
     const deniedSpokenPix = !opts?.driver && /\b(?:n[ãa]o|nem|nunca)\s+me\s+fez\s+(?:um|o)\s+pix\b/i.test(part.text)
-    const paymentPending = deniedSpokenPix || standalonePending || PAYMENT_DENIED.test(part.text) || SOURCE_NOT_PAID.test(part.text) || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
-      || (/\b(?:mas|por[ée]m|s[oó]\s+que)\s*$/i.test(part.text) && PAYMENT_NOT_RECEIVED.test(following))))
+    const salonPayment = opts?.business && !isQuestion ? normalizeName(part.text).match(SALON_PAYMENT_CLAIM) : null
+    const contradictsReceipt = /\b(?:mas|por[ée]m|s[oó]\s+que)\s*$/i.test(part.text)
+    const salonCreditPending = !!salonPayment && (!!salonPayment.groups?.denied
+      || (contradictsReceipt && (PAYMENT_NOT_RECEIVED.test(following) || SALON_CREDIT_MISSING.test(following))))
+    const paymentPending = deniedSpokenPix || standalonePending || PAYMENT_DENIED.test(part.text) || SOURCE_NOT_PAID.test(part.text)
+      || salonCreditPending || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
+        || (contradictsReceipt && PAYMENT_NOT_RECEIVED.test(following))))
     const businessPayment = opts?.business && !isQuestion && !negated
       ? parseBusinessEntry(part.text, spokenPayerName) : undefined
     const businessPayer = businessPayment?.kind === 'income' && !!businessPayment.origin

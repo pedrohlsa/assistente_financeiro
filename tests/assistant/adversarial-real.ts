@@ -16821,6 +16821,39 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && !empty.response.reply.includes(fmtBRL(1200))))
   }
 
+  // PAN — cliente que ainda não pagou ou Pix por cair não movimenta o caixa.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const cases = [
+      ['a Ana ainda não pagou os 180 da manutenção de cílios', []],
+      ['a Ana ainda n pagou os 180 da manutenção de cílios ontem', []],
+      ['a cliente Ana ainda não me pagou os cento e oitenta reais da extensão de cílios', []],
+      ['a Maria não pagou os 70 pelo design de sobrancelha', []],
+      ['a Ana pagou 180 pela manutenção mas não recebi ainda', []],
+      ['a Ana pagou 180 pela manutenção de cílios mas o pix ainda não caiu', []],
+      ['a Ana pagou os 180 da manutenção de cílios mas o pix ainda não caiu', []],
+      ['a Ana pagou 180 via pix pela manutenção de cílios mas ainda não entrou na conta', []],
+      ['a Ana ainda não pagou os 180 da manutenção e comprei 40 de cola', [['expense', 40, today]]],
+      ['a Ana pagou 180 pela manutenção de cílios mas não entrou e gastei 20 de cola', [['expense', 20, today]]],
+      ['a Ana pagou 180 pela manutenção ontem e recebi 120 de cílios hoje', [['income', 180, yesterday], ['income', 120, today]]],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const first = await orchestrate({ state, message, today, remoteEnabled: false })
+      const { response } = first
+      const actual = response.actions.map(({ action }) =>
+        action.kind === 'income' || action.kind === 'expense' ? [action.kind, action.amount, action.date || today] : action.kind)
+      const next = !expected.length ? await orchestrate({ state, message: 'confirma', today, remoteEnabled: false,
+        pending: response.actions, pendingClarification: response.mode === 'clarify' ? response.clarification : undefined,
+        draft: first.draft ?? undefined, focus: first.focus }) : undefined
+      out.push(result(`PAN-atendimento-pendente-${i}`, { message, actual, response, next }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (i === 10 || /recebimento.*pendente/i.test(response.reply))
+        && (expected.length ? response.mode === 'propose_actions' : response.mode === 'answer' && next?.response.actions.length === 0)))
+    }
+  }
+
   return out
 }
 

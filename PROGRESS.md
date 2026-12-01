@@ -8365,3 +8365,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Qual dos aluguéis está pendente” e “quais aluguéis ainda não recebi este mês” mostravam despesas ou o total já recebido. Agora listam as ocorrências de aluguel sem recebimento confirmado até a data consultada.
 - “Aluguéis a receber este mês” inclui as próximas previsões daquele mês. “Aluguéis a receber hoje” limita a consulta ao dia. O que já foi baixado e os serviços de outras categorias ficam fora.
 - O cabeçalho identifica os valores como previsão. Se o período não tem aluguel em aberto no Planejamento, a resposta diz isso mesmo quando há aluguéis realizados no extrato.
+
+### Pagamento de atendimento que ainda não entrou (PAN)
+
+- “A Ana ainda não pagou os 180 da manutenção de cílios” virava uma despesa de manutenção. A forma abreviada com “n” fazia o mesmo. Agora o chat explica a pendência e deixa o caixa intacto.
+- “A Ana pagou 180 pela manutenção de cílios mas o Pix ainda não caiu” propunha R$ 180 de receita. Agora informa que o recebimento ainda está pendente. A leitura também cobre “não recebi” e “não entrou na conta”.
+- Se a frase inclui uma compra de cola já paga, ela aparece sozinha na proposta. Duas receitas efetivamente narradas continuam separadas com as datas respectivas.
