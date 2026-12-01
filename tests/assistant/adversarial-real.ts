@@ -16108,6 +16108,25 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KL — obrigação ainda por pagar no CLT é previsão.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'clt' })
+    const cases: [string, number[]][] = [
+      ['preciso pagar oitenta da internet amanhã', []],
+      ['tipo tenho que pagar noventa vírgula noventa da conta de luz amanhã né', []],
+      ['ainda preciso pagar trezentos e vinte e cinco do aluguel', []],
+      ['preciso pagar oitenta da internet amanhã e gastei doze e oitenta no mercado hoje', [12.8]],
+      ['paguei oitenta e vinte na internet ontem né', [80.2]],
+    ]
+    for (const [i, [message, expected]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(a => a.action.kind === 'expense' ? a.action.amount : a.action.kind)
+      out.push(result(`KL-conta-a-pagar-${i}`, { message, response }, expected,
+        JSON.stringify(actual) === JSON.stringify(expected) && (i === 4 || /Planejamento/.test(response.reply))))
+    }
+  }
+
   return out
 }
 

@@ -1738,6 +1738,8 @@ function businessScheduleCommand(text: string): boolean {
     || /\b(?:hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)\s+as\s+/.test(normalized)
 }
 
+const FIXED_PAYMENT_STILL_DUE = /^(?:(?:eu|e|tipo|ainda|entao)\s+)*(?:preciso|tenho\s+(?:de|que)|falta)\s+(?:pagar|quitar)\b.*\b(?:internet|luz|energia|agua|aluguel|condominio|boleto)\b/
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; business?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
@@ -1785,7 +1787,8 @@ export function analyzeMessage(
     const evaluateOffer = RIDE_EVALUATION_REQUEST.test(part.text) && (RIDE_OFFER_NOTICE.test(part.text)
       || PROSPECTIVE_RIDE.test(part.text) || RIDE_CONDITIONAL.test(part.text) || NEXT_RIDE_DISTANCE.test(part.text))
     const compareOffers = RIDE_COMPARISON_REQUEST.test(part.text) && /\b(?:corridas?|ofertas?)\b/i.test(part.text)
-    const isQuestion = !isConversation && (looksLikeQuestion(part.text) || evaluateOffer || compareOffers)
+    const fixedPaymentStillDue = !opts?.driver && !part.text.includes('?') && FIXED_PAYMENT_STILL_DUE.test(normalizeName(part.text))
+    const isQuestion = !fixedPaymentStillDue && !isConversation && (looksLikeQuestion(part.text) || evaluateOffer || compareOffers)
     const negated = looksNegated(part.text)
     const following = parts[i + 1]?.text || ''
     const requestedPix = PIX_REQUEST.test(part.text)
@@ -1830,6 +1833,8 @@ export function analyzeMessage(
         ? 'O valor voltou pelo cartão. Confira se aparece como crédito na fatura do banco.'
       : opts?.business && !negated && businessScheduleCommand(part.text)
         ? 'Para agendar, remarcar ou cancelar um atendimento, abra a Agenda. Nenhuma movimentação foi preparada para esse horário.'
+      : fixedPaymentStillDue && !negated
+        ? 'Esse pagamento ainda está pendente. Acompanhe a previsão no Planejamento e confirme a saída quando pagar.'
       : businessCount ? 'Entendi a quantidade. Quanto você recebeu? Diga o valor total para eu preparar o lançamento.'
       : UNIT_SALE_PENDING.test(part.text) ? 'Há pagamento pendente nessa venda. Se recebeu uma parte, diga quanto entrou para eu preparar o lançamento.'
       : installmentCompletion ? 'Para baixar parcelas específicas, abra o plano em Cartões e parcelamentos e marque as parcelas que foram pagas.'
