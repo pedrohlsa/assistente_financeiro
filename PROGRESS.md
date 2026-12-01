@@ -8386,3 +8386,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “O pedágio deu 12,90 mas o passageiro pagou” explica quem assumiu o pedágio. Antes, podia propor R$ 12,90 de despesa do motorista.
 - Se o relato também traz o ganho da corrida, a receita continua na proposta com o aplicativo e a data informados. O pagamento direto fica fora do caixa do motorista.
 - Os dez casos falharam antes da correção. A varredura de 180 relatos conferiu pagamento direto, receita junto do relato e despesas efetivamente pagas pelo motorista.
+
+### Corridas concluídas e canceladas na mesma frase (`GBL`)
+
+- “Concluí 9 corridas na Uber e uma corrida foi cancelada” prepara nove viagens. Antes, o cancelamento podia descartar o relato inteiro.
+- Se a pessoa diz que a cancelada estava dentro do total, o assistente usa essa relação. Quando a frase deixa isso em aberto, pergunta quantas foram concluídas e mantém o dinheiro já recebido na proposta.
+- Os dez casos falharam antes da correção. Em 144 confirmações simuladas, os totais, as datas e o faturamento informado ficaram ligados ao relato original.

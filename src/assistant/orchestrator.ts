@@ -31,7 +31,7 @@ import { answerDailyWorkCheck, compareRideApps, readRideAppView, driverInsight, 
 import { buildRemoteConversation } from './conversation/remoteContext'
 import type { RemoteConversationContext, RemoteTurnRelation } from './conversation/remoteContext'
 import { buildTurnPlan, hasBlock } from './semantic/turn'
-import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readDriverPeriodReport, readPricedRideGroups, readPricedRideQuestion, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
+import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readDriverPeriodReport, readPricedRideGroups, readPricedRideQuestion, readRideStatusReport, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
 import { readRoadChargeWithoutPayer, readRoadReport, readRoundTripTolls } from './semantic/roadReport'
 import { formatValue } from './query/answer'
 import type { FactUnit } from './query/types'
@@ -2072,6 +2072,31 @@ function keepActionsAwaitingClarification(input: OrchestratorInput, result: Orch
     response: { ...result.response, mode: 'clarify', reply, clarification } }
 }
 
+function prepareRideStatusReport(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
+  const report = readRideStatusReport(input.message, today)
+  if (!report) return undefined
+  const { total, cancelled, completed, income, date } = report
+  const payments = income ? [income] : []
+  const work = (trips: number): ParsedAction => ({ kind: 'work', trips, date })
+  if (completed !== undefined) {
+    if (completed > 0) return proposeDatedActions(input, [work(completed), ...payments], caps, today)
+    if (payments.length) return proposeDatedActions(input, payments, caps, today)
+    return { draft: null, keepPending: true, focus: input.focus, response: {
+      version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
+      reply: 'Essa parte do relato ficou com zero corridas concluídas.',
+    } }
+  }
+
+  const question = `Das ${total} corridas, quantas foram concluídas? As ${cancelled} canceladas estavam dentro desse total ou foram além?`
+  const options = [total, total - cancelled].filter(count => count >= 0).map(count => ({
+    label: `${count} concluídas`, value: String(count), actions: count ? [work(count)] : [],
+    ...(count ? {} : { reply: 'Essa parte do relato ficou com zero corridas concluídas.' }),
+  }))
+  const clarification: AssistantClarification = { field: 'financial-event', question, options }
+  return payments.length ? keepActionsAwaitingClarification(input, proposeDatedActions(input, payments, caps, today), clarification)
+    : keepPendingClarification(input, clarification)
+}
+
 function prepareRoadReport(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
   const costWithoutPayer = readRoadChargeWithoutPayer(input.message, today)
   if (costWithoutPayer) {
@@ -3832,6 +3857,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     const settlement = prepareRideSettlement(input, caps, today)
     if (settlement) return settlement
     if (!input.draft && !input.pendingClarification) {
+      const rideStatus = prepareRideStatusReport(input, caps, today)
+      if (rideStatus) return rideStatus
       const rideGroups = readPricedRideGroups(input.message, today)
       if (rideGroups) {
         if (rideGroups.length + (input.pending?.length || 0) > MAX_ACTIONS_PER_BATCH) return {

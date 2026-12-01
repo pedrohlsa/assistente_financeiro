@@ -17157,6 +17157,39 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
         && (!income || (tx?.type === 'income' && tx.amount === income && tx.date === date && tx.description === platform))))
     }
   }
+
+  // GBL — viagem concluída e cancelamento têm contagens próprias.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, trips, date, amount, platform, choice]] of ([
+      ['fiz 10 corridas concluídas e uma corrida foi cancelada', 10, today, 0, undefined, undefined],
+      ['concluí 9 corridas na Uber e uma corrida foi cancelada', 9, today, 0, undefined, undefined],
+      ['completei 8 viagens e 1 corrida foi cancelada', 8, today, 0, undefined, undefined],
+      ['ontem fiz 12 corridas sem contar uma que foi cancelada', 12, '2026-11-24', 0, undefined, undefined],
+      ['fiz 11 corridas e uma dessas foi cancelada então foram 10 concluídas', 10, today, 0, undefined, undefined],
+      ['ontem 12 corridas tocadas, 10 concluídas e duas canceladas', 10, '2026-11-24', 0, undefined, undefined],
+      ['hoje fiz 11 corridas e uma dessas 11 foi cancelada', 10, today, 0, undefined, undefined],
+      ['fiz 11 corridas de Uber e uma foi cancelada', 10, today, 0, undefined, '10 concluídas'],
+      ['fiz 11 corridas e 2 foram canceladas, ganhei 150 na 99', 9, today, 150, '99', '9 concluídas'],
+      ['fiz 11 corridas concluídas e 2 foram canceladas, ganhei 150 na Uber', 11, today, 150, 'Uber', undefined],
+    ] as const).entries()) {
+      const first = await orchestrate({ state, today, message, remoteEnabled: false })
+      const r = choice ? await orchestrate({ state, today, message: choice, pending: first.response.actions,
+        pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined, remoteEnabled: false }) : first
+      const { state: saved } = applyBatchPure(state, r.response.actions, { now: { date: today, time: '12:00' } })
+      const [work] = saved.workSessions
+      const [tx] = saved.transactions
+      out.push(result('GBL-corridas-concluidas-e-canceladas-' + i, { message, first: first.response, response: r.response, work, tx },
+        'Só conta corridas concluídas, esclarece a quantidade ambígua e mantém a receita informada.',
+        (!choice || (first.response.mode === 'clarify' && first.response.reply.includes('quantas foram concluídas')
+          && first.response.actions.every(a => a.action.kind === 'income')))
+        && r.response.mode === 'propose_actions' && !r.response.unresolved.length
+        && saved.workSessions.length === 1 && work?.trips === trips && work.date === date
+        && saved.transactions.length === Number(!!amount)
+        && (!amount || (tx?.type === 'income' && tx.amount === amount && tx.description === platform))))
+    }
+  }
   return out
 }
 

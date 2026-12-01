@@ -15,7 +15,7 @@
 | “troquei o óleo ontem, ficou 140 e a próxima troca é aos 92.500 km” | GBJ preservou o custo e manteve o hodômetro atual do cadastro. | Para criar o lembrete, pedir o hodômetro da troca em uma conversa posterior ou aceitar um marco absoluto no modelo. |
 | “troquei o óleo aos 87.500 e paguei 185,50” | Propôs manutenção de R$ 87.500,00 e despesa de R$ 185,50. | A unidade ficou implícita. Ver como associar o pagamento à troca e esclarecer a quilometragem sem reclassificar valores ambíguos. |
 | “paguei 12,90 de pedágio e a Uber ressarciu 12,90” | Prepara o pedágio e pergunta o que aconteceu com o valor do reembolso. | GBK tratou pagamento direto do passageiro. Ainda falta reconhecer o ressarcimento realizado e ligar os dois fatos sem somá-lo à receita de corridas. |
-| “fiz 11 corridas da Uber e uma foi cancelada” | O aviso de cancelamento descartou a jornada inteira. | Perguntar se a cancelada estava dentro das 11. Quando a quantidade concluída for dita de forma explícita, conservar esse total. |
+| “fiz 10 corridas e ganhei 220 na Uber, a 11ª foi cancelada” | Preserva as dez viagens e a receita, mas pergunta o que aconteceu com R$ 11. | GBL separou as contagens explícitas. Ainda falta reconhecer o ordinal como referência à corrida cancelada. |
 | “ontem paguei 10 hoje paguei 20” | Propôs as duas despesas para ontem. | No ditado, separar a data que abre o segundo fato junto do verbo seguinte. |
 
 ## Negócio próprio
