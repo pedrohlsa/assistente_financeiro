@@ -101,6 +101,33 @@ export interface MaintenanceItem {
   date: string
 }
 
+/** Documento do veículo ou do motorista com data: seguro, IPVA, CNH, multa… */
+export type VehicleDocKind = 'seguro' | 'ipva' | 'licenciamento' | 'cnh' | 'vistoria' | 'multa' | 'outro'
+
+export interface VehicleDoc {
+  id: string
+  kind: VehicleDocKind
+  title: string
+  /** Vencimento do pagamento ou fim da validade (AAAA-MM-DD). */
+  dueDate: string
+  /** Valor a pagar, quando houver. É lembrete: só vira despesa ao marcar como pago. */
+  amount?: number
+  /** Multa: último dia para recorrer. */
+  appealUntil?: string
+  insurer?: string
+  policy?: string
+  /** Franquia do seguro. */
+  franchise?: number
+  /** Guincho e assistência 24h, para ligar com pressa. */
+  assistancePhone?: string
+  /** CNH com a observação EAR (exerce atividade remunerada). */
+  ear?: boolean
+  /** Dia em que foi pago; o lembrete some. */
+  paidAt?: string
+  notes?: string
+  createdAt: string
+}
+
 export interface FinancialGoal {
   id: string
   name: string
@@ -553,6 +580,8 @@ export interface AppState {
   fuelRecords: FuelRecord[]
   vehicle: Vehicle | null
   maintenance: MaintenanceItem[]
+  /** Ausente em estados anteriores aos documentos do veículo. */
+  vehicleDocs?: VehicleDoc[]
   goals: FinancialGoal[]
   deficits: Deficit[]
   recurring: RecurringExpense[]

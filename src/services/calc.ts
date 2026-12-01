@@ -4,6 +4,7 @@ import { addDays, dateForDayOfMonth, daysInMonth, dueLabel, fmtBRL, fmtNum, from
 import { normalizeName, sentenceCase, weekdayName } from '../utils/text'
 import { installmentsThisMonth, monthlyCommitments, installmentsInMonth, chargesInMonth, cardInvoice, directInstallmentPaidAmount, installmentRemaining, invoiceOpenAmount, hasAmbiguousLegacyCardBalance, validPaymentDate } from './cards'
 import { businessMovementBucket, isBusiness, isDriver, RIDE_INCOME_CATEGORIES } from './profile'
+import { docsNeedingAttention } from './vehicleDocs'
 
 export interface PeriodStats {
   income: number
@@ -1292,6 +1293,15 @@ export function notifications(s: AppState): Insight[] {
 
   if (ts.income === 0 && ts.expense === 0 && new Date().getHours() >= 12)
     out.push({ id: 'no-activity', icon: '👋', title: 'Sem registros hoje', text: 'Você ainda não registrou nenhuma atividade hoje.', tone: 'neutral' })
+
+  // Documentos do veículo (seguro, IPVA, CNH, multa): só no motorista (regra 3).
+  if (isDriver(s.settings)) {
+    for (const d of docsNeedingAttention(s, t)) {
+      const recurso = d.appealDays !== undefined ? ` Prazo para recorrer: ${d.appealDays === 0 ? 'termina hoje' : d.appealDays === 1 ? '1 dia' : `${d.appealDays} dias`}.` : ''
+      out.push({ id: 'doc-' + d.doc.id, icon: '📄', title: `${sentenceCase(d.doc.title)}: ${d.label.toLowerCase()}`,
+        text: `${d.doc.amount ? `${fmtBRL(d.doc.amount)}. ` : ''}Confira em Meu veículo.${recurso}`, tone: d.state === 'expired' ? 'negative' : 'warning' })
+    }
+  }
 
   // Meta diária é do motorista (regra 4): no negócio, a Home mostra a meta de
   // lucro do MÊS, e um aviso de "meta de hoje" contradizia o próprio cartão.

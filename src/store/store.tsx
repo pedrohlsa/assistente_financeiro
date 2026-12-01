@@ -7,11 +7,12 @@ import {
   AppState, Transaction, WorkSession, FuelRecord, MaintenanceItem, FinancialGoal,
   Deficit, RecurringExpense, RecurrenceOccurrence, Budget, ChatMessage, ProposedAction, Settings, Vehicle, ParsedAction, Category,
   CreditCard, InstallmentPlan, Installment, CardPayment, RecurringCardCharge,
-  AssistantJournalEntry, AssistantPreference, BusinessClient, BusinessAppointment,
+  AssistantJournalEntry, AssistantPreference, BusinessClient, BusinessAppointment, VehicleDoc,
 } from '../models/types'
 import { DEFAULT_CATEGORIES, mergeDefaultCategories } from '../data/categories'
 import { businessClientError, businessAppointmentError, validBusinessClient, validBusinessAppointment } from '../services/businessCalendar'
 import { buildDemoData } from '../data/demo'
+import { validVehicleDoc } from '../services/vehicleDocs'
 import { addDays, monthKey, nowPaymentTime, nowStamp, nowTime, todayISO, uid } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
 import { defaultIncomeCategory, isBusiness, isLegacyBusinessProfile, normalizeProfile } from '../services/profile'
@@ -93,6 +94,7 @@ function normalizeState(raw: any): AppState {
     workSessions: savedObjects(raw?.workSessions),
     fuelRecords: savedObjects(raw?.fuelRecords),
     maintenance: savedObjects(raw?.maintenance),
+    vehicleDocs: Array.isArray(raw?.vehicleDocs) ? savedObjects<VehicleDoc>(raw.vehicleDocs).filter(validVehicleDoc) : undefined,
     goals: savedObjects(raw?.goals),
     deficits: savedObjects(raw?.deficits),
     recurring: savedObjects(raw?.recurring),
@@ -157,6 +159,8 @@ type Action =
   | { type: 'addFuel'; f: FuelRecord }
   | { type: 'setVehicle'; v: Vehicle }
   | { type: 'addMaintenance'; m: MaintenanceItem }
+  | { type: 'saveVehicleDoc'; doc: VehicleDoc }
+  | { type: 'removeVehicleDoc'; id: string }
   | { type: 'removeMaintenance'; id: string }
   | { type: 'addGoal'; g: FinancialGoal }
   | { type: 'updateGoal'; id: string; patch: Partial<FinancialGoal> }
@@ -310,6 +314,8 @@ export function reducer(s: AppState, a: Action): AppState {
     case 'setVehicle': return { ...s, vehicle: a.v }
     case 'addMaintenance': return { ...s, maintenance: [a.m, ...s.maintenance.filter(m => m.name !== a.m.name)] }
     case 'removeMaintenance': return { ...s, maintenance: s.maintenance.filter(m => m.id !== a.id) }
+    case 'saveVehicleDoc': return validVehicleDoc(a.doc) ? { ...s, vehicleDocs: saveById(s.vehicleDocs || [], a.doc) } : s
+    case 'removeVehicleDoc': return { ...s, vehicleDocs: (s.vehicleDocs || []).filter(d => d.id !== a.id) }
     case 'addGoal': return { ...s, goals: [a.g, ...s.goals] }
     case 'updateGoal': return { ...s, goals: s.goals.map(g => g.id === a.id ? { ...g, ...a.patch } : g) }
     case 'removeGoal': return { ...s, goals: s.goals.filter(g => g.id !== a.id) }
@@ -376,6 +382,7 @@ export function reducer(s: AppState, a: Action): AppState {
         workSessions: byId(s.workSessions, a.state.workSessions),
         fuelRecords: byId(s.fuelRecords, a.state.fuelRecords),
         maintenance: byId(s.maintenance, a.state.maintenance),
+        ...(a.state.vehicleDocs && { vehicleDocs: byId(s.vehicleDocs || [], savedObjects<VehicleDoc>(a.state.vehicleDocs).filter(validVehicleDoc)) }),
         goals: byId(s.goals, a.state.goals),
         deficits: byId(s.deficits, a.state.deficits),
         recurring: byId(s.recurring, a.state.recurring),

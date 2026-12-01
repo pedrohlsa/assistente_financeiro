@@ -1,7 +1,7 @@
 import { stateForGoalDisplay } from '../services/displayTarget'
 // Tela inicial / "Hoje" (seções 5, 6, 7, 15, 18, 40, 41)
 import React, { useMemo, useState } from 'react'
-import { Banknote, CalendarDays, ChartNoAxesColumn, Clock, CreditCard, Landmark, PieChart, Receipt, Sparkles, Target, Wrench } from 'lucide-react'
+import { Banknote, CalendarDays, ChartNoAxesColumn, Clock, FileClock, CreditCard, Landmark, PieChart, Receipt, Sparkles, Target, Wrench } from 'lucide-react'
 import { CountedMoney, StatTile } from '../components/design'
 import { Link, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
@@ -36,6 +36,7 @@ function alertIcon(id: string) {
   if (id.startsWith('maint-')) return <Wrench size={20} />
   if (id.startsWith('budget-')) return <PieChart size={20} />
   if (id.startsWith('bill-')) return <Receipt size={20} />
+  if (id.startsWith('doc-')) return <FileClock size={20} />
   return <ChartNoAxesColumn size={20} />
 }
 

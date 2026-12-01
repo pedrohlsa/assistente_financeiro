@@ -9,6 +9,7 @@ import { fuelEfficiency, kmCost, lastFuelPrice, monthStats } from '../services/c
 import { fmtBRL, fmtNum, fromISO, parseMoney } from '../utils/format'
 import { EmptyState, Progress, Sheet, useToast } from '../components/ui'
 import { FuelForm, MaintenanceForm } from '../components/forms'
+import { VehicleDocsSection } from '../components/VehicleDocs'
 import { CAR_RESERVE_GOAL, carKmPerDay, carReserve } from '../services/carReserve'
 import { hasGoalNamed } from '../services/ownBenefits'
 import { Link } from 'react-router-dom'
@@ -239,7 +240,7 @@ export default function VehicleScreen() {
         </div>
       )}
 
-      <section className="card"><h3><FileClock size={18}/> Documentos e seguros</h3><p className="small muted">Área prevista para documentos do veículo e vencimentos do seguro.</p></section>
+      <VehicleDocsSection />
       <ConfirmDialog open={!!removal} title="Remover manutenção?" onClose={()=>setRemoval(undefined)} actions={[{label:'Remover',tone:'danger',onClick:()=>{if(removal)dispatch({type:'removeMaintenance',id:removal});setRemoval(undefined)}}]}/>
       {/* MODO MOTORISTA — resumo mês (seção 19) */}
       {m.km > 0 && (

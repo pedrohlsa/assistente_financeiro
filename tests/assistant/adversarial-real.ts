@@ -15922,6 +15922,50 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('NTF-meta-de-hoje-so-motorista', r, [true, false, false], JSON.stringify(r) === '[true,false,false]'))
   }
 
+  // DOC — documentos do veículo: lembrete com data, nunca lançamento sozinho
+  // (regra 18); avisos só no motorista (regra 3); backup leva e mescla sem
+  // duplicar; item inválido é barrado na fronteira (regra 46).
+  {
+    const docs = await import('../../src/services/vehicleDocs')
+    const { notifications } = await import('../../src/services/calc')
+    const hoje = todayISO()
+    const doc = (o: Partial<import('../../src/models/types').VehicleDoc>) => ({ id: 'd' + Math.random().toString(36).slice(2, 8), kind: 'seguro' as const, title: 'Seguro do Argo', dueDate: addDays(hoje, 40), createdAt: hoje, ...o })
+    const seguro = doc({ id: 'seg', dueDate: addDays(hoje, 20), amount: 2400, franchise: 3500 })
+    const cnh = doc({ id: 'cnh', kind: 'cnh', title: 'CNH', dueDate: addDays(hoje, -3), ear: true })
+    const multa = doc({ id: 'mul', kind: 'multa', title: 'Multa avanço de sinal', dueDate: addDays(hoje, 25), amount: 293.47, appealUntil: addDays(hoje, 2) })
+    const ipva = doc({ id: 'ipv', kind: 'ipva', title: 'IPVA 2027', dueDate: addDays(hoje, 90), amount: 1800 })
+    const pago = doc({ id: 'pg', kind: 'licenciamento', title: 'Licenciamento', dueDate: addDays(hoje, 5), amount: 160, paidAt: hoje })
+    const st = buildState({ profile: 'driver' })
+    st.vehicleDocs = [ipva, seguro, cnh, multa, pago]
+    const ordem = docs.vehicleDocsStatus(st, hoje).map(x => x.doc.id)
+    out.push(result('DOC-ordem', ordem, 'vencido, depois por data, pago no fim', ordem.join(',') === 'cnh,seg,mul,ipv,pg'))
+    const rotulos = [seguro, cnh, multa, pago].map(d => docs.docStatus(d, hoje).label)
+    out.push(result('DOC-rotulos', rotulos, ['Vence em 20 dias', 'Vencida há 3 dias', 'Vence em 25 dias', 'Pago'],
+      rotulos.join('|') === 'Vence em 20 dias|Vencida há 3 dias|Vence em 25 dias|Pago'))
+    const atencao = docs.docsNeedingAttention(st, hoje).map(x => x.doc.id)
+    out.push(result('DOC-atencao', atencao, 'CNH vencida, seguro a 20 dias e multa com recurso acabando; IPVA a 90 dias e pago ficam fora',
+      atencao.join(',') === 'cnh,seg,mul'))
+    const avisos = notifications(st).filter(n => n.id.startsWith('doc-')).map(n => n.title + ' ' + n.text)
+    out.push(result('DOC-avisos-motorista', avisos, 'três avisos, a multa cita o prazo de recurso',
+      avisos.length === 3 && avisos.some(a => /Prazo para recorrer: 2 dias/.test(a))))
+    const outro = buildState({ profile: 'autonomo' }); outro.vehicleDocs = st.vehicleDocs
+    out.push(result('DOC-sem-aviso-fora-do-motorista', notifications(outro).filter(n => n.id.startsWith('doc-')).length, 0,
+      notifications(outro).every(n => !n.id.startsWith('doc-'))))
+    const semDespesa = reducer(st, { type: 'saveVehicleDoc', doc: doc({ id: 'novo', amount: 999 }) })
+    out.push(result('DOC-lembrete-nao-e-despesa', { tx: semDespesa.transactions.length, docs: semDespesa.vehicleDocs?.length }, 'salvar com valor não cria movimentação',
+      semDespesa.transactions.length === st.transactions.length && semDespesa.vehicleDocs?.length === 6))
+    const invalidos = [doc({ dueDate: '2026-02-30' }), doc({ amount: -5 }), doc({ kind: 'iptu' as never }), doc({ title: '   ' }), { ...doc({}), ear: 'sim' }]
+    out.push(result('DOC-fronteira', invalidos.map(d => docs.validVehicleDoc(d)), 'todos recusados',
+      invalidos.every(d => !docs.validVehicleDoc(d)) && reducer(st, { type: 'saveVehicleDoc', doc: invalidos[1] as never }) === st))
+    const backup = JSON.parse(JSON.stringify({ ...st, vehicleDocs: [...st.vehicleDocs, null, { id: 'x' }] }))
+    const restaurado = hydrateForTest(backup)
+    const mesclado = reducer(restaurado, { type: 'mergeState', state: backup })
+    const antigo = hydrateForTest({ settings: { profile: 'driver' }, transactions: [] })
+    out.push(result('DOC-backup', { restaurado: restaurado.vehicleDocs?.length, mesclado: mesclado.vehicleDocs?.length, antigo: antigo.vehicleDocs },
+      'restaura os 5 válidos, mesclar de novo não duplica, backup antigo carrega sem a lista',
+      restaurado.vehicleDocs?.length === 5 && mesclado.vehicleDocs?.length === 5 && antigo.vehicleDocs === undefined))
+  }
+
   return out
 }
 
