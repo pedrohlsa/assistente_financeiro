@@ -170,7 +170,9 @@ function lerCompra(t: string): { total: number; installments: number } | { issue
 }
 
 function lerValor(t: string): number {
-  const m = t.match(new RegExp(String.raw`(?:r\$\s*)?${NUM}`))
+  // "Até 2040" é o prazo: virava "Guardando R$ 2.040,00 por mês".
+  const semAno = t.replace(/\b(?:ate|em|no\s+ano\s+de)\s+(?:o\s+(?:fim|final)\s+de\s+)?(?:(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+)?20\d{2}\b(?!\s*(?:reais|real|conto|r\$|por\s+mes|mil\b|k\b))/g, ' ')
+  const m = semAno.match(new RegExp(String.raw`(?:r\$\s*)?${NUM}`))
   return m ? parseMoney(m[1]) : NaN
 }
 

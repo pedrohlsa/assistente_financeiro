@@ -21,6 +21,13 @@ export function normalizeProfile(profile: unknown): ProfileId {
 
 export const isBusiness = (s: Pick<Settings, 'profile'>): boolean => s.profile === 'negocio'
 
+/**
+ * Segunda a sábado: o padrão do estado inicial e de todo recomeço do cadastro.
+ * Trocar de perfil no cadastro zerava os dias, e quem seguia sem mexer ficava
+ * sem nenhum dia de trabalho.
+ */
+export const DEFAULT_WORK_DAYS: readonly number[] = [1, 2, 3, 4, 5, 6]
+
 /** Único perfil que enxerga corridas, km, veículo, combustível e taxa da 99. */
 export const isDriver = (s: Pick<Settings, 'profile'>): boolean => s.profile === 'driver'
 

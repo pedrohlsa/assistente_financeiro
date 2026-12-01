@@ -2,6 +2,7 @@
 // Parser local em pt-BR — funciona offline. Preparado para ser substituído/complementado
 // por um serviço de IA no backend (ver services/ai.ts).
 import { ParsedAction } from '../models/types'
+import { goalDeadlineFromMonths, monthYearLabel } from './goalFeasibility'
 import { DEFAULT_CATEGORIES, guessCategory } from '../data/categories'
 import { fmtBRL, fmtHours, fmtNum, fromISO, parseMoney, todayISO } from '../utils/format'
 import { normalizeName, sentenceCase } from '../utils/text'
@@ -1360,6 +1361,27 @@ const FINANCED_CARD = new RegExp(
   String.raw`(?<![\wÀ-ÿ])(?:passei|passou|fiz)\s*(?:r\$)?\s*${NUM}\s*${MOEDA}?\s*(?:no cart[ãa]o\s*)?(?:em|x|vez(?:es)?)?\s*(\d+)?\s*(?:vez(?:es)?|x|parcelas?)?[^\d.;!?]*?(?:recebi|receber|peguei|caiu)\s*(?:r\$)?\s*${NUM}(?!\d|[.,]\d)`, 'gi')
 
 /** Só protege a frase inteira quando a entrada realmente pertence à dívida. */
+
+/**
+ * "Até dezembro (do ano que vem)", "até o fim do ano", "até 2040": o PRAZO da
+ * meta, não parte do nome — nascia "Moto ate dezembro", sem prazo. O prazo é o
+ * último dia do mês dito, em meses de 30 dias (como a execução conta).
+ */
+function prazoDaMetaEmMeses(text: string): number | undefined {
+  const ate = text.match(/\b(?:ate|até)\s+(?:o\s+)?(?:(?:fim|final)\s+d[oe]\s+)?(?:(ano)|(janeiro|fevereiro|marco|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)|(?=20\d{2}\b))(?:\s*(?:(?:do|de)\s+)?(?:(ano\s+que\s+vem|pr[oó]ximo\s+ano)|(20\d{2})))?/i)
+  if (!ate || (!ate[1] && !ate[2] && !ate[4])) return undefined
+  const hoje = fromISO(todayISO())
+  const MESES = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+  const mes = ate[2] ? MESES.indexOf(ate[2].toLowerCase().replace('ç', 'c')) : 11
+  const ano = ate[4] ? Number(ate[4]) : hoje.getFullYear() + (ate[3] || mes < hoje.getMonth() ? 1 : 0)
+  const dias = Math.round((new Date(ano, mes + 1, 0).getTime() - hoje.getTime()) / 86400000)
+  return dias > 0 ? dias / 30 : undefined
+}
+
+// `\b` depois de "é" não existe em regex sem /u: "até" nunca casava e a
+// meta nascia "Notebook até junho", sem prazo no nome.
+const semPrazoDaMeta = (s: string) => s.replace(/\s*(?<![\wà-ú])(?:ate|até)(?![\wà-ú]).*$/i, '').trim()
+
 export function financedCardMentions(text: string): RegExpMatchArray[] {
   return [...text.matchAll(FINANCED_CARD)].filter(match => {
     const start = match.index
@@ -1678,22 +1700,8 @@ function parseClause(input: string): ParsedAction[] {
       const n = parseInt(g[4])
       months = /dia/.test(g[5]) ? n / 30 : /semana/.test(g[5]) ? n / 4.33 : n
     }
-    // "Até dezembro (do ano que vem)", "até o fim do ano": o PRAZO, não parte
-    // do nome — nascia a meta "Moto ate dezembro", sem prazo. O prazo é o
-    // último dia do mês dito, em meses de 30 dias (como a execução conta).
-    const ate = text.match(/\b(?:ate|até)\s+(?:o\s+)?(?:(?:fim|final)\s+d[oe]\s+)?(?:(ano)|(janeiro|fevereiro|marco|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro))(?:\s+(?:do|de)\s+(?:(ano\s+que\s+vem|pr[oó]ximo\s+ano)|(20\d{2})))?/i)
-    if (ate && months === undefined) {
-      const hoje = fromISO(todayISO())
-      const MESES = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
-      const mes = ate[1] ? 11 : MESES.indexOf(ate[2].toLowerCase().replace('ç', 'c'))
-      const ano = ate[4] ? Number(ate[4]) : hoje.getFullYear() + (ate[3] || mes < hoje.getMonth() ? 1 : 0)
-      const dias = Math.round((new Date(ano, mes + 1, 0).getTime() - hoje.getTime()) / 86400000)
-      if (dias > 0) months = dias / 30
-    }
-    // `\b` depois de "é" não existe em regex sem /u: "até" nunca casava e a
-    // meta nascia "Notebook até junho", sem prazo no nome.
-    const semPrazo = (s: string) => s.replace(/\s*(?<![\wà-ú])(?:ate|até)(?![\wà-ú]).*$/i, '').trim()
-    const nome = cleanDescription(semPrazo(g[1] || '')) || cleanDescription(semPrazo(g[3] || ''))
+    if (months === undefined) months = prazoDaMetaEmMeses(text)
+    const nome = cleanDescription(semPrazoDaMeta(g[1] || '')) || cleanDescription(semPrazoDaMeta(g[3] || ''))
     actions.push({ kind: 'goal', name: nome || 'Objetivo', target, months })
   }
 
@@ -1706,8 +1714,14 @@ function parseClause(input: string): ParsedAction[] {
     if (meta) {
       let target = parseNum(meta[1])
       if (new RegExp(String.raw`${NUM}\s*mil`, 'i').test(text)) target = target < 100 ? target * 1000 : target
-      const nome = cleanDescription(meta[2])
-      if (nome && target > 0) actions.push({ kind: 'goal', name: nome, target })
+      // "Meta de 700 mil pra casa até dezembro de 2040": o prazo saía no NOME
+      // ("Casa até dezembro de 2040") e a meta nascia sem prazo.
+      const emMeses = meta[2].match(/\bem\s+(\d+)\s*(mes(?:es)?|dias?|semanas?)\b/i)
+      const months = emMeses
+        ? (/dia/i.test(emMeses[2]) ? Number(emMeses[1]) / 30 : /semana/i.test(emMeses[2]) ? Number(emMeses[1]) / 4.33 : Number(emMeses[1]))
+        : prazoDaMetaEmMeses(text)
+      const nome = cleanDescription(semPrazoDaMeta(meta[2].replace(/\s*\bem\s+\d+\s*(?:mes(?:es)?|dias?|semanas?)\b.*$/i, '')))
+      if (nome && target > 0) actions.push({ kind: 'goal', name: nome, target, ...(months ? { months } : {}) })
     }
   }
 
@@ -2546,6 +2560,13 @@ export function describeActionDetailed(a: ParsedAction, opts?: { fee?: number; c
  * pelo NOME: o id ("outros-out", "alimentacao") é detalhe interno, e o de uma
  * categoria criada pelo usuário é aleatório.
  */
+
+function prazoDaMetaTexto(months?: number): string {
+  if (!months) return ''
+  if (months < 11.5) return ` em ${Math.max(1, Math.round(months))} ${Math.round(months) === 1 ? 'mês' : 'meses'}`
+  return ` até ${monthYearLabel(goalDeadlineFromMonths(todayISO(), months))}`
+}
+
 export function describeAction(a: ParsedAction, categoryName?: (id: string) => string | undefined): string {
   const cat = (id?: string) => id
     ? ` (${categoryName?.(id) || DEFAULT_CATEGORIES.find(c => c.id === id)?.name || id})` : ''
@@ -2583,8 +2604,10 @@ export function describeAction(a: ParsedAction, categoryName?: (id: string) => s
     // O intervalo aparece na proposta porque é ele que faz o lembrete de troca
     // existir — confirmar sem ver isso esconde metade do que foi entendido.
     case 'maintenance': return `Manutenção: ${a.item} — ${fmtBRL(a.cost)}${a.km ? ` aos ${a.km.toLocaleString('pt-BR')} km` : ''}${a.lifeKm ? ` · troca a cada ${a.lifeKm.toLocaleString('pt-BR')} km` : ''}`
-    case 'goal': return `Meta: ${a.name} — R$ ${a.target.toLocaleString('pt-BR')}${a.months ? ` em ${Math.round(a.months)} meses` : ''}`
-    case 'goal-update': return `Alterar meta${a.name ? ` "${a.name}"` : ''}${a.target ? ` para R$ ${a.target.toLocaleString('pt-BR')}` : ''}`
+    // Prazo de um ano ou mais sai como DATA: "até dezembro de 2040" virava
+    // "em 171 meses", e a pessoa tinha que fazer a conta para conferir.
+    case 'goal': return `Meta: ${a.name} — R$ ${a.target.toLocaleString('pt-BR')}${prazoDaMetaTexto(a.months)}`
+    case 'goal-update': return `Alterar meta${a.name ? ` "${a.name}"` : ''}${a.target ? ` para R$ ${a.target.toLocaleString('pt-BR')}` : ''}${a.months ? `${a.target ? ',' : ''} prazo${prazoDaMetaTexto(a.months)}` : ''}`
     case 'goal-deposit': return `Guardar ${fmtBRL(a.amount)}${a.name ? ` na meta "${a.name}"` : ' na meta'}`
     case 'balance': return `Saldo em conta: ${fmtBRL(a.amount)}`
     case 'card-purchase':

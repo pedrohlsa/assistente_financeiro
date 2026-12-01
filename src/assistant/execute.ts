@@ -15,9 +15,10 @@ import type { ActionExecutionResult, AssistantErrorCode } from './contracts'
 import { ASSISTANT_CONTRACT_VERSION, actionSpec, errorMessage, isCashClock, isPlausibleDate } from './contracts'
 import { JOURNAL_LIMIT, diffForJournal, isRevertFailure, revertBatchPure } from './journal'
 import { findInvoicePaymentCards, invoicePaymentIssue } from './invoicePayment'
-import { addDays, monthKey, nowPaymentTime, nowStamp, todayISO, uid } from '../utils/format'
+import { monthKey, nowPaymentTime, nowStamp, todayISO, uid } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
 import { defaultIncomeCategory, isDriver } from '../services/profile'
+import { goalDeadlineFromMonths } from '../services/goalFeasibility'
 import { matchRecurringPayment, nextCashEventTime, occurrencesBetween, possibleRecurringTransactions, recurringOccurrenceState } from '../services/calc'
 import { buildInstallments, cardInvoice, directInstallmentPaidAmount, futureInvoicePaymentDate,
   invoiceOpenAmount, settleableInstallmentIds, suggestedFirstDueDate, unpaidPriorInvoiceMonths,
@@ -293,7 +294,7 @@ export function applyActionPure(
       // 'goal' SEMPRE cria — alterar uma existente é 'goal-update' (regra 14).
       const g: FinancialGoal = {
         id: gen(), name: action.name, target: action.target, saved: 0,
-        deadline: action.months ? addDays(date, Math.round(action.months * 30)) : undefined,
+        deadline: action.months ? goalDeadlineFromMonths(date, action.months) : undefined,
         createdAt: date,
       }
       return { state: { ...state, goals: [g, ...state.goals] }, result: { ok: true, actionId, entityId: g.id } }
@@ -303,7 +304,9 @@ export function applyActionPure(
       if (!g) return { state, result: fail(actionId, 'goal-not-found', action.name ? `"${action.name}"` : undefined) }
       const patch: Partial<FinancialGoal> = {
         ...(action.target ? { target: action.target, done: g.saved >= action.target } : {}),
-        ...(action.months ? { deadline: addDays(date, Math.round(action.months * 30)) } : {}),
+        ...(action.months ? { deadline: goalDeadlineFromMonths(date, action.months) } : {}),
+        // "Manter assim" valia para os números antigos.
+        ...(action.target || action.months ? { paceKeptAt: undefined } : {}),
       }
       return {
         state: { ...state, goals: state.goals.map(x => (x.id === g.id ? { ...x, ...patch } : x)) },

@@ -16999,11 +16999,142 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       semRendaChat.response.engine === 'local' && semRendaChat.response.actions.length === 0 && /^Ainda não sei/.test(semRendaChat.response.reply)
         && /Configurações/.test(semRendaChat.response.reply) && !/distante|apertad/.test(semRendaChat.response.reply)))
     const okChat = await orchestrate({ state: comMeta('clt', 6000, viagem), message: 'essa meta cabe no meu mês?', today: hoje, remoteEnabled: false })
-    out.push(result('GFE-assistente-cabe', okChat.response.reply, 'começa por "Sim"', /^Sim: a meta Viagem pede R\$\s500 por mês/.test(okChat.response.reply)))
+    // O ritmo é o do card: meses de DEPÓSITO até o prazo (13 num prazo de um ano
+    // que começa com o mês corrente ainda aberto), não 12 meses inteiros.
+    const ritmoViagem = fmtBRL(gf.goalFeasibility(comMeta('clt', 6000, viagem), viagem, hoje)!.monthlyPace, 0)
+    out.push(result('GFE-assistente-cabe', okChat.response.reply, `começa por "Sim" e pede ${ritmoViagem}`, okChat.response.reply.startsWith(`Sim: a meta Viagem pede ${ritmoViagem} por mês`)))
     const mantidaChat = await orchestrate({ state: comMeta('autonomo', 6000, { ...casa, paceKeptAt: hoje }), message: 'essa meta cabe no meu mês?', today: hoje, remoteEnabled: false })
     out.push(result('GFE-assistente-mantida', mantidaChat.response.reply, 'lembra que a escolha foi manter', /Você escolheu manter assim/.test(mantidaChat.response.reply)))
     const outras = ['qual minha meta mensal?', 'quanto falta pra meta casa?', 'se eu guardar 500 cabe na meta?', 'minha meta de hoje cabe?']
     out.push(result('GFE-nao-confunde', outras.map(q.isGoalFitQuestion), 'nenhuma é a pergunta de caber', outras.every(m => !q.isGoalFitQuestion(m))))
+  }
+
+  // OND — dias de trabalho do cadastro. Trocar de perfil no passo 1 zerava os
+  // dias (setDays([])) em vez de voltar ao padrão segunda a sábado: quem
+  // escolhia "autônomo" e seguia sem mexer terminava sem nenhum dia, e o
+  // motorista que voltava ao perfil dele ficava sem meta diária.
+  {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const prof = await import('../../src/services/profile') as Record<string, unknown>
+    const fonte = readFileSync(join(process.cwd(), 'src/screens/Onboarding.tsx'), 'utf8')
+    const padrao = prof.DEFAULT_WORK_DAYS as number[] | undefined
+    out.push(result('OND-padrao-unico', padrao, '[1,2,3,4,5,6], o mesmo do estado inicial',
+      JSON.stringify(padrao) === '[1,2,3,4,5,6]' && JSON.stringify(hydrateForTest({} as any).settings.workDays) === '[1,2,3,4,5,6]'))
+    const chamadas = [...fonte.matchAll(/setDays\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g)].map(m => m[1].trim())
+    out.push(result('OND-trocar-perfil-nao-zera-dias', chamadas, 'nenhum setDays([]); reinício sempre pelo padrão',
+      !chamadas.includes('[]') && chamadas.filter(c => !c.startsWith('(old)')).every(c => c === '[...DEFAULT_WORK_DAYS]')))
+  }
+
+  // GMT — metas, segunda rodada, achados LENDO as respostas (regra 35).
+  // (a) O card dizia R$ 4.167 por mês e o assistente R$ 4.142 para a mesma
+  // meta (regra 58): um contava meses inteiros, o outro meses de depósito.
+  // (b) "São 169 depósitos até dezembro (dezembro, janeiro, …)" nomeava 169
+  // meses. (c) Meta vencida "pedia R$ 4.000 por mês até outubro" — no
+  // passado — e o assistente dizia que ela "não tem prazo". (d) "até 2040" virava
+  // "Guardando R$ 2.040,00 por mês". (e) "essa meta tá muito alta?" caía na
+  // ajuda genérica. (f) Meta criada pelo chat não avisava o peso no mês.
+  {
+    const gf = await import('../../src/services/goalFeasibility')
+    const q = await import('../../src/assistant/goalFitQuestion')
+    const hoje = todayISO()
+    const casa = { id: 'casa', name: 'Casa', target: 700000, saved: 0, deadline: '2040-12-31', createdAt: hoje }
+    const notebook = { id: 'nb', name: 'Notebook', target: 5000, saved: 1000, deadline: addDays(hoje, -40), createdAt: addDays(hoje, -200) }
+    const com = (profile: 'autonomo' | 'driver' | 'clt', renda: number | undefined, goals: AppState['goals']) => {
+      const st = buildState({ profile })
+      if (renda !== undefined) st.settings.monthlyIncomeEstimate = renda
+      st.goals = goals.map(g => ({ ...g }))
+      return st
+    }
+    const pergunta = async (st: AppState, m: string) => (await orchestrate({ state: st, message: m, today: hoje, remoteEnabled: false })).response
+
+    const st = com('autonomo', 6000, [casa])
+    const ritmo = gf.goalFeasibility(st, casa, hoje)!
+    const plano = await pergunta(st, 'quanto preciso guardar por mês pra meta casa?')
+    out.push(result('GMT-mesma-regua-card-e-assistente', { card: fmtBRL(ritmo.monthlyPace), chat: plano.reply.split('\n')[0] }, 'o mesmo valor por mês nos dois',
+      plano.reply.includes(fmtBRL(ritmo.monthlyPace))))
+    const nomesDeMes = (plano.reply.match(/\b(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/g) || []).length
+    out.push(result('GMT-depositos-sem-lista-sem-fim', { nomesDeMes, inicio: plano.reply.slice(0, 160) }, 'no máximo 13 nomes de mês e o intervalo com ano',
+      nomesDeMes <= 13 && /a dezembro de 2040/.test(plano.reply)))
+
+    const vencida = gf.goalFeasibility(com('autonomo', 6000, [notebook]), notebook, hoje)
+    const msgVencida = gf.goalPaceMessage(vencida)
+    out.push(result('GMT-vencida-card', msgVencida, 'diz que o prazo passou e sugere outro, sem "pede por mês até" o passado',
+      !!vencida?.overdue && /já passou/.test(msgVencida?.text || '') && !!vencida?.suggestedDeadline && vencida.suggestedDeadline > hoje))
+    const vencidaChat = await pergunta(com('autonomo', 6000, [notebook]), 'minha meta do notebook ainda dá?')
+    out.push(result('GMT-vencida-assistente', vencidaChat.reply, 'prazo passou; nunca "não tem prazo"',
+      vencidaChat.actions.length === 0 && /já passou/.test(vencidaChat.reply) && !/não tem prazo/.test(vencidaChat.reply)))
+    const vencidaPlano = await pergunta(com('autonomo', undefined, [notebook]), 'quanto preciso guardar por mês pro notebook?')
+    out.push(result('GMT-vencida-plano', vencidaPlano.reply, 'prazo passou; nunca "não tem prazo"',
+      /já passou/.test(vencidaPlano.reply) && !/não tem prazo/.test(vencidaPlano.reply)))
+
+    const ano = await pergunta(st, 'dá pra juntar pra casa até 2040?')
+    out.push(result('GMT-ano-nao-e-valor', ano.reply, 'nada de R$ 2.040; responde pela meta Casa',
+      ano.actions.length === 0 && !/2\.040,00/.test(ano.reply) && /Casa/.test(ano.reply)))
+    const ateAno = await pergunta(buildState({ profile: 'autonomo' }), 'quanto preciso guardar pra juntar 100 mil até 2030?')
+    out.push(result('GMT-ate-ano-e-prazo', ateAno.reply, 'depósitos até dezembro de 2030', /até dezembro de 2030|a dezembro de 2030/.test(ateAno.reply)))
+
+    const frases = ['essa meta é possível?', 'essa meta tá muito alta?', 'minha meta tá exagerada?', 'minha meta do notebook ainda dá?', 'minha meta é possivel?']
+    out.push(result('GMT-frases-de-caber', frases.filter(f => !q.isGoalFitQuestion(f)), 'todas reconhecidas', frases.every(q.isGoalFitQuestion)))
+    const alta = await pergunta(st, 'essa meta tá muito alta?')
+    out.push(result('GMT-alta-responde', alta.reply.split('\n')[0], 'começa por Não', /^Não: a meta Casa/.test(alta.reply)))
+
+    const inexistente = await pergunta(st, 'a meta do carro cabe?')
+    out.push(result('GMT-meta-inexistente', inexistente.reply, 'diz que não achou e lista as metas, sem falar da Casa como se fosse o carro',
+      /Não encontrei a meta/.test(inexistente.reply) && /Casa/.test(inexistente.reply) && !/a meta Casa pede/.test(inexistente.reply)))
+    const parcial = await pergunta(com('autonomo', 6000, [{ ...casa, name: 'Casa própria' }]), 'a meta da casa cabe?')
+    out.push(result('GMT-nome-parcial-acha', parcial.reply.split('\n')[0], 'acha "Casa própria" por "casa"', /^Não: a meta Casa própria/.test(parcial.reply)))
+
+    const conseguir = await pergunta(st, 'vou conseguir comprar a casa?')
+    out.push(result('GMT-vou-conseguir-com-renda', conseguir.reply, 'sim ou não pela renda informada',
+      /^Não/.test(conseguir.reply) && /do que você recebe/.test(conseguir.reply) && conseguir.reply.includes(fmtBRL(ritmo.monthlyPace, 0))))
+
+    const nova = await pergunta(com('autonomo', 6000, []), 'cria uma meta de 700 mil pra casa até dezembro de 2040')
+    // O resumo da proposta repete o prazo DITO, não "em 171 meses".
+    out.push(result('GMT-proposta-mostra-data', nova.reply.split('\n').find(l => l.includes('Meta:')), 'até dezembro de 2040',
+      /Meta: Casa — R\$ 700\.000 até dezembro de 2040/.test(nova.reply)))
+    const curta = await pergunta(com('autonomo', 6000, []), 'meta de 5000 pro notebook em 6 meses')
+    out.push(result('GMT-proposta-curta-em-meses', curta.reply.split('\n').find(l => l.includes('Meta:')), 'em 6 meses', /Meta: Notebook — R\$ 5\.000 em 6 meses/.test(curta.reply)))
+    const aviso = (nova.actions as AssistantCandidateAction[]).find(a => a.action.kind === 'goal')?.patternWarning || ''
+    out.push(result('GMT-proposta-avisa-peso', aviso, 'aviso de "distante da sua realidade", sem bloquear',
+      nova.mode === 'propose_actions' && /distante da sua realidade/.test(aviso)))
+    const novaSemRenda = await pergunta(com('clt', undefined, []), 'cria uma meta de 700 mil pra casa até dezembro de 2040')
+    const avisoSemRenda = (novaSemRenda.actions as AssistantCandidateAction[]).find(a => a.action.kind === 'goal')?.patternWarning || ''
+    out.push(result('GMT-proposta-sem-renda-convida', avisoSemRenda, 'cita o ritmo, sem alarme',
+      /pede R\$\s[\d.]+ por mês/.test(avisoSemRenda) && !/distante|apertad/.test(avisoSemRenda)))
+    const novaMotorista = await pergunta(com('driver', 6000, []), 'cria uma meta de 700 mil pra casa até dezembro de 2040')
+    out.push(result('GMT-proposta-motorista-igual', (novaMotorista.actions as AssistantCandidateAction[]).map(a => a.patternWarning), 'sem aviso novo',
+      (novaMotorista.actions as AssistantCandidateAction[]).every(a => !a.patternWarning)))
+
+    // Alterar valor ou prazo pelo chat apaga o "manter assim": a escolha era
+    // sobre os números antigos.
+    const mantida = com('autonomo', 6000, [{ ...casa, paceKeptAt: hoje }])
+    const lote = applyBatchPure(mantida, [{ id: 'gu', action: { kind: 'goal-update', name: 'Casa', months: 300 } }], { now: { date: hoje, time: '12:00' } })
+    const depois = lote.state.goals[0]
+    out.push(result('GMT-alterar-pelo-chat-limpa-mantida', depois?.paceKeptAt, undefined, !!depois && depois.paceKeptAt === undefined))
+
+    // "Meta de 700 mil pra casa até dezembro de 2040" (sem verbo) nascia com o
+    // NOME "Casa até dezembro de 2040" e SEM prazo. "Até 2040" sozinho também.
+    for (const [id, frase, nome, prazo] of [
+      ['GMT-meta-sem-verbo-prazo-com-mes', 'cria uma meta de 700 mil pra casa até dezembro de 2040', 'Casa', '2040-12-31'],
+      ['GMT-meta-sem-verbo-so-ano', 'meta de 50 mil pra moto até 2030', 'Moto', '2030-12-31'],
+      ['GMT-meta-com-verbo-so-ano', 'quero juntar 80 mil pra um carro até 2031', 'Carro', '2031-12-31'],
+      ['GMT-meta-sem-verbo-em-meses', 'meta de 5000 pro notebook em 6 meses', 'Notebook', addDays(hoje, 180)],
+    ] as const) {
+      const r = await pergunta(com('autonomo', 6000, []), frase)
+      const criada = r.actions.length ? applyBatchPure(com('autonomo', 6000, []), r.actions, { now: { date: hoje, time: '12:00' } }).state.goals[0] : undefined
+      out.push(result(id, { nome: criada?.name, prazo: criada?.deadline }, { nome, prazo }, criada?.name === nome && criada?.deadline === prazo))
+    }
+
+    // Sem meta mensal, "quanto eu tenho que guardar por mês?" respondia só
+    // "você não definiu" — com uma meta de compra no prazo, o valor já existe.
+    const mensal = await pergunta(st, 'quanto eu tenho que guardar por mês?')
+    out.push(result('GMT-quanto-guardar-pelas-metas', mensal.reply, `o ritmo da Casa (${fmtBRL(ritmo.monthlyPace)}) e onde definir a meta mensal`,
+      mensal.reply.includes(fmtBRL(ritmo.monthlyPace)) && /Casa/.test(mensal.reply) && /Configurações/.test(mensal.reply)))
+    const mensalMotorista = await pergunta(com('driver', undefined, [casa]), 'quanto eu tenho que guardar por mês?')
+    out.push(result('GMT-quanto-guardar-motorista-igual', mensalMotorista.reply, 'sem o ritmo das metas', !/Casa/.test(mensalMotorista.reply)))
+    const semRendaPlano = await pergunta(com('clt', undefined, [casa]), 'vou conseguir comprar a casa?')
+    out.push(result('GMT-plano-sem-renda-convida', semRendaPlano.reply, 'diz onde informar a renda', /quanto entra por mês/.test(semRendaPlano.reply)))
   }
 
   return out

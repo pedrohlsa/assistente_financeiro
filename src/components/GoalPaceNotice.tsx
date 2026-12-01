@@ -26,7 +26,7 @@ export function GoalPaceNotice({ feasibility, onExtend, onKeep, hideInvite }: {
               Estender para {monthYearLabel(feasibility.suggestedDeadline)}
             </button>
           )}
-          {onKeep && <button type="button" className="btn btn-ghost btn-sm" onClick={onKeep}>Manter assim</button>}
+          {onKeep && msg.canKeep && <button type="button" className="btn btn-ghost btn-sm" onClick={onKeep}>Manter assim</button>}
         </div>
       )}
       {msg.tone === 'invite' && (

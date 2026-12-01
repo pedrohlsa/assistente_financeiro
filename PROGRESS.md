@@ -8334,3 +8334,28 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - "Essa meta cabe no meu mês?", "a meta Casa é realista?" respondem local pelo mesmo cálculo e começam por sim ou não (`assistant/goalFitQuestion.ts`). Com várias metas, também dizem quanto pedem juntas. Antes, a pergunta caía em "isso é uma hipótese…" ou na ajuda.
 - Casos `GFE-` (16) no fim de `adversarial-real.ts`. As seis perguntas ao assistente falhavam antes da rota. No navegador (porta 5202, dados fictícios), foram conferidos cadastro autônomo com renda, alerta → "Manter assim" → nota calma, "Estender" no formulário, renda apagada → convite, atalhos de Mais e o chat com a IA remota desligada.
 - **Visto e não mexido.** Ao escolher um perfil no passo 2, os dias de trabalho voltam a vazio (`setDays([])`), embora o padrão seja segunda a sábado. "Pular perguntas" restaura os dias. Duas metas que cabem sozinhas podem passar do limite juntas: o card avalia uma por vez, e só o assistente mostra a soma.
+
+### Dias do cadastro e metas, segunda rodada (01/12, Claude)
+
+- **Dias de trabalho do cadastro.** Ao trocar de perfil no passo 1, os dias voltavam a vazio (`setDays([])`): quem escolhia "autônomo" e seguia sem mexer terminava sem dia nenhum, e o motorista que voltava ao próprio perfil ficava sem meta diária. Agora todo recomeço usa `DEFAULT_WORK_DAYS` (`services/profile.ts`), o mesmo padrão do estado inicial (`OND-`). No navegador, Autônomo → desmarcar sábado → voltar → Motorista volta com segunda a sábado marcados, e o cadastro grava `[1..6]`.
+- **Mesma régua no card e no assistente (regra 58).** O card dizia R$ 4.167 por mês para a Casa e o assistente R$ 4.142: um contava meses inteiros, o outro meses de DEPÓSITO. Ficou uma régua só, `depositMonthKeys()` em `goalFeasibility.ts`: o mês corrente entra quando ainda tem 7 dias ou mais, e o mês do prazo entra sempre. `mesesAtePrazo` usa a mesma função, e o ritmo arredonda para cima no centavo, como no assistente. O caso `GFE-assistente-cabe` mudou de R$ 500 para o valor calculado (13 depósitos num prazo de um ano).
+- **Lista sem fim.** "Quanto preciso guardar por mês pra meta casa?" nomeava os 169 meses. Acima de 12 meses vira "São 169 depósitos, de dezembro de 2026 a dezembro de 2040".
+- **Meta vencida.** O card dizia "você chega lá em 22 de outubro", que soava como o próximo outubro. O aviso pedia R$ 4.000 "por mês até outubro" (no passado), e o assistente dizia que a meta "não tem prazo". Agora o card diz "O prazo era 22 de outubro de 2026". O aviso diz que o prazo passou, sugere um prazo novo com até 30% da renda e oferece só "Estender", porque "manter" um prazo vencido não faz sentido. O assistente responde do mesmo jeito.
+- **O ano não é valor.** "Dá pra juntar pra casa até 2040?" virava "Guardando R$ 2.040,00 por mês" no simulador, e agora o simulador ignora o ano. "Até 2030", "até o fim de 2030" e "até março de 2030" passaram a ser prazo no plano de guardar. Antes, "até dezembro de 2030" contava só até o dezembro mais próximo.
+- **Meta criada pelo chat.** "Cria uma meta de 700 mil pra casa até dezembro de 2040" (sem verbo de compra) criava a meta com o nome "Casa até dezembro de 2040" e sem prazo. O prazo agora é extraído nos dois ramos do parser (`prazoDaMetaEmMeses`), incluindo "até 2040" e "em 6 meses". O resumo da proposta mostra "até dezembro de 2040" em vez de "em 171 meses" e, abaixo de um ano, continua "em 6 meses". O card da proposta traz o mesmo aviso de peso do card de Metas e não bloqueia. "Alterar meta" pelo chat mostra o prazo novo e apaga o "manter assim", porque a escolha valia para os números antigos.
+- **Mais frases.** O assistente agora entende:
+  - "Essa meta é possível?", "tá muito alta?", "tá exagerada?" e "minha meta do notebook ainda dá?".
+  - "Dá pra juntar pra casa até 2040?", quando a frase cita a meta pelo nome.
+  - Um ano diferente do prazo da meta, avaliado como hipótese.
+  - "A meta do carro cabe?" sem meta Carro: diz que não encontrou e lista as metas, em vez de responder pela Casa. "Casa" encontra a meta "Casa própria".
+  - "Vou conseguir comprar a casa?", sem mês completo para medir a sobra: responde sim ou não pela renda informada. Sem renda, diz onde informar.
+  - "Quanto eu tenho que guardar por mês?", sem meta mensal: mostra o ritmo das metas no prazo. No motorista, nada mudou.
+- Casos `OND-` (2) e `GMT-` (27) no fim de `adversarial-real.ts`, todos escritos antes da correção (os de nome e prazo da meta, logo depois de a sondagem revelar o defeito). No navegador (5202, dados fictícios, IA remota desligada), foram conferidos:
+  - o cadastro;
+  - a meta vencida → "Estender para fevereiro de 2027" → o aviso some;
+  - a meta criada pelo chat, com o aviso no card da proposta e o prazo gravado em 31/12/2040;
+  - os mesmos R$ 4.142,02 no card e no chat.
+- **Visto e não mexido.**
+  - Com duas metas, "essa meta tá muito alta?" responde sobre todas, mesmo logo depois de uma pergunta sobre a Casa. O foco da conversa ainda não guarda a meta.
+  - No motorista, uma meta vencida continua dizendo "você chega lá em <data passada>" (regra 2: o card dele ficou como estava).
+  - A troca no parser, de "Casa até dezembro de 2040" sem prazo para "Casa" com prazo, vale para todos os perfis, porque é o mesmo parser.

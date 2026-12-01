@@ -8,7 +8,7 @@
 // resolvido, e só o que sobrou justifica chamar a IA remota — que reconcilia,
 // nunca duplica.
 
-import type { AppState, AssistantJournalEntry, ParsedAction, Transaction } from '../models/types'
+import type { AppState, AssistantJournalEntry, FinancialGoal, ParsedAction, Transaction } from '../models/types'
 import { isRevertFailure, lastReversibleBatch, revertBatchPure } from './journal'
 import { editActionFor, findEditCandidates, parseEditRequest, parseSpokenCorrection } from './editSaved'
 import type { EditableTxField } from './editSaved'
@@ -16,6 +16,7 @@ import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
 import { answerBillDueStatement, answerFutureDailyGoal, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
 import { answerRentVsOwn } from './rentVsOwnQuestion'
 import { answerGoalFitQuestion } from './goalFitQuestion'
+import { goalDeadlineFromMonths, goalFeasibility, goalPaceMessage, monthYearLabel } from '../services/goalFeasibility'
 import { answerVehicleDocQuestion } from './vehicleDocQuestions'
 import { answerWorldFact } from './worldFacts'
 import { answerSimpleArithmetic } from './arithmetic'
@@ -2959,6 +2960,28 @@ function pendingCorrectionAnswer(choice: AssistantClarification, message: string
   return matches?.length === 1 ? matches[0].value : undefined
 }
 
+/**
+ * Meta nova (ou prazo/valor alterado) que pesa no mês: o MESMO aviso do card de
+ * Metas, no card da proposta. Avisa e nunca bloqueia (regra 38); motorista fica
+ * como estava (regra 2), porque `goalFeasibility` não o avalia.
+ */
+function goalPaceWarning(state: AppState, action: ParsedAction, today: string): string | undefined {
+  let goal: Pick<FinancialGoal, 'target' | 'saved' | 'deadline'> | undefined
+  if (action.kind === 'goal' && action.months) {
+    goal = { target: action.target, saved: 0, deadline: goalDeadlineFromMonths(today, action.months) }
+  } else if (action.kind === 'goal-update') {
+    const atual = findGoalByName(state, action.name)
+    if (atual) goal = { target: action.target || atual.target, saved: atual.saved,
+      deadline: action.months ? goalDeadlineFromMonths(today, action.months) : atual.deadline }
+  }
+  const f = goal ? goalFeasibility(state, goal, today) : null
+  const msg = goalPaceMessage(f)
+  if (!f || !msg) return undefined
+  if (msg.tone === 'invite') return `Essa meta pede ${fmtBRL(f.monthlyPace, 0)} por mês. Para eu avisar se ela cabe no seu mês, informe quanto entra por mês em Mais → Configurações.`
+  if (f.overdue) return undefined
+  return msg.text.replace(/ Quer estender o prazo\?$/, f.suggestedDeadline ? ` Com prazo até ${monthYearLabel(f.suggestedDeadline)}, fica perto de 30%.` : '')
+}
+
 function proposalWarnings(state: AppState, candidates: AssistantCandidateAction[], today: string,
   previous: AssistantCandidateAction[] = []): AssistantCandidateAction[] {
   // A origem e o dia distinguem repasses no mesmo valor.
@@ -2981,7 +3004,7 @@ function proposalWarnings(state: AppState, candidates: AssistantCandidateAction[
     const odometer = action.kind === 'odometer' ? action.value : action.kind === 'fuel' ? action.odometer : undefined
     const pattern = typeof odometer === 'number' && currentOdometer > 0 && odometer < currentOdometer
       ? `O hodômetro registrado é ${currentOdometer.toLocaleString('pt-BR')} km, e ${odometer.toLocaleString('pt-BR')} km é menor. Confira o número — se trocou de veículo, atualize na tela Veículo.`
-      : outOfPatternWarning(state, action, today)
+      : goalPaceWarning(state, action, today) || outOfPatternWarning(state, action, today)
     return { ...c, ...(warn ? { duplicateWarning: warn } : {}), ...(pattern ? { patternWarning: pattern } : {}) }
   })
 }

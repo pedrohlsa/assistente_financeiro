@@ -13,6 +13,7 @@
 
 import { addDays, dateForDayOfMonth, fmtBRL, fromISO, parseMoney, toISO } from '../utils/format'
 import { looksPast, segment } from './clauses'
+import { depositMonthKeys } from '../services/goalFeasibility'
 
 const MESES = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho',
   'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
@@ -148,15 +149,19 @@ export function mesesAtePrazo(t: string, hoje: string, prazoDaMeta?: string): st
   const emMeses = t.match(/\bem\s+(\d{1,2})\s+mes(?:es)?\b/)
   if (emMeses && Number(emMeses[1]) > 0) return Array.from({ length: Math.min(Number(emMeses[1]), 60) }, (_, i) => mes(inicio + i))
   if (/\bate\s+o\s+(?:fim|final)\s+do\s+ano\b/.test(t)) return ate(11 - h.getMonth())
+  // "Até 2030", "até o fim de 2030", "até março de 2030": com ANO o mês dito é
+  // daquele ano — "até dezembro de 2030" contava só até o dezembro mais perto.
+  const comAno = t.match(/\bate\s+(?:o\s+(?:fim|final)\s+de\s+|(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+)?(20\d{2})\b(?!\s*(?:reais|real|conto|r\$|por\s+mes|mil\b|k\b))/)
+  if (comAno) {
+    const fim = (Number(comAno[2]) - h.getFullYear()) * 12 + (comAno[1] ? MESES.indexOf(comAno[1]) : 11) - h.getMonth()
+    if (fim >= 0 && fim <= 600) return ate(fim)
+  }
   const nome = t.match(/\bate\s+(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/)
   if (nome) {
     const alvo = MESES.indexOf(nome[1])
     return ate(((alvo - h.getMonth()) + 12) % 12)
   }
-  if (prazoDaMeta && prazoDaMeta >= hoje) {
-    const p = fromISO(prazoDaMeta)
-    return ate((p.getFullYear() - h.getFullYear()) * 12 + p.getMonth() - h.getMonth())
-  }
+  if (prazoDaMeta && prazoDaMeta >= hoje) return depositMonthKeys(prazoDaMeta, hoje)
   return null
 }
 

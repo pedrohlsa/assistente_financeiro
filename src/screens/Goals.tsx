@@ -50,6 +50,11 @@ function GoalCard({ g }: { g: FinancialGoal }) {
       }
       return { text: 'Defina um prazo ou registre ganhos para eu projetar.', ok: true }
     }
+    // Prazo vencido: "você chega lá em 22 de outubro" soava como o próximo
+    // outubro. O aviso abaixo (GoalPaceNotice) diz que passou e sugere outro.
+    if (feasibility?.overdue) {
+      return { text: `O prazo era ${fromISO(g.deadline).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}.`, ok: true }
+    }
     const days = Math.max(Math.round((fromISO(g.deadline).getTime() - fromISO(todayISO()).getTime()) / 86400000), 1)
     // Fora do motorista, o ritmo por mês é o MESMO do aviso de renda
     // (goalFeasibility): dias ÷ 30 dava R$ 4.082 numa linha e R$ 4.167 na outra.

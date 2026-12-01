@@ -1,5 +1,5 @@
 import type { AppState, FinancialGoal } from '../models/types'
-import { fmtBRL, fromISO, isCalendarDate, MESES_PT_BR, todayISO, toISO } from '../utils/format'
+import { addDays, fmtBRL, fromISO, isCalendarDate, MESES_PT_BR, todayISO, toISO } from '../utils/format'
 import { periodStats } from './calc'
 import { isDriver } from './profile'
 
@@ -43,13 +43,37 @@ export function incomeReference(state: AppState, today = todayISO()): IncomeRefe
   return { source: 'unknown' }
 }
 
-/** Meses de calendário inteiros até o prazo, nunca menos de 1. */
-export function monthsUntil(deadline: string, today = todayISO()): number {
-  const a = fromISO(today)
-  const b = fromISO(deadline)
-  let m = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth())
-  if (b.getDate() < a.getDate()) m -= 1
-  return Math.max(1, m)
+/**
+ * Os meses de DEPÓSITO até o prazo, como chaves AAAA-MM: o mês corrente conta
+ * quando ainda tem 7 dias ou mais, e o mês do prazo conta sempre. É a régua do
+ * assistente ("São 13 depósitos…") e do card — com duas réguas, a mesma meta
+ * pedia R$ 4.167 numa tela e R$ 4.142 na outra (regra 58). `null` quando o
+ * prazo já passou.
+ */
+export function depositMonthKeys(deadline: string, today = todayISO()): string[] | null {
+  if (deadline < today) return null
+  const h = fromISO(today)
+  const p = fromISO(deadline)
+  const lastDay = new Date(h.getFullYear(), h.getMonth() + 1, 0).getDate()
+  const start = lastDay - h.getDate() + 1 >= 7 ? 0 : 1
+  const end = (p.getFullYear() - h.getFullYear()) * 12 + p.getMonth() - h.getMonth()
+  const key = (n: number) => toISO(new Date(h.getFullYear(), h.getMonth() + n, 1)).slice(0, 7)
+  if (end < start) return [key(end)]
+  return Array.from({ length: end - start + 1 }, (_, i) => key(start + i))
+}
+
+/** Arredonda PARA CIMA no centavo: a soma dos depósitos nunca fica abaixo do que falta. */
+export const perMonthCeil = (value: number, months: number) => Math.ceil((value / months) * 100) / 100
+
+/** Prazo de uma meta dada em meses, como a execução grava (meses de 30 dias). */
+export const goalDeadlineFromMonths = (date: string, months: number) => addDays(date, Math.round(months * 30))
+
+/** Último dia do mês em que cai o N-ésimo depósito contado a partir de hoje. */
+function deadlineForDeposits(n: number, today: string): string {
+  const h = fromISO(today)
+  const lastDay = new Date(h.getFullYear(), h.getMonth() + 1, 0).getDate()
+  const start = lastDay - h.getDate() + 1 >= 7 ? 0 : 1
+  return toISO(new Date(h.getFullYear(), h.getMonth() + start + n, 0))
 }
 
 /** Soma meses preservando o dia, reduzido ao último dia do mês quando preciso. */
@@ -64,6 +88,10 @@ export type FeasibilityLevel = 'far' | 'tight' | 'ok' | 'unknown'
 
 export interface GoalFeasibility {
   remaining: number
+  deadline: string
+  /** O prazo já passou: o ritmo é o que falta, de uma vez. */
+  overdue: boolean
+  /** Meses de depósito até o prazo (1 quando já passou). */
   months: number
   /** Quanto separar por mês para chegar no prazo. */
   monthlyPace: number
@@ -73,7 +101,7 @@ export interface GoalFeasibility {
   level: FeasibilityLevel
   /** O usuário já viu o peso e escolheu manter. */
   kept: boolean
-  /** Prazo que deixa o ritmo em ~30% da renda (só quando o mês aperta). */
+  /** Prazo que deixa o ritmo em até 30% da renda (quando o mês aperta ou o prazo passou). */
   suggestedDeadline?: string
 }
 
@@ -86,16 +114,21 @@ export function goalFeasibility(state: AppState, goal: Pick<FinancialGoal, 'targ
   if (!goal.deadline || !isCalendarDate(goal.deadline)) return null
   const remaining = Math.max((goal.target || 0) - (goal.saved || 0), 0)
   if (goal.done || !(remaining > 0)) return null
-  const months = monthsUntil(goal.deadline, today)
-  const monthlyPace = remaining / months
+  const deadline = goal.deadline
+  const keys = depositMonthKeys(deadline, today)
+  const overdue = !keys
+  const months = keys ? keys.length : 1
+  const monthlyPace = perMonthCeil(remaining, months)
   const income = incomeReference(state, today)
-  const kept = !!goal.paceKeptAt
-  if (income.source === 'unknown') return { remaining, months, monthlyPace, income, level: 'unknown', kept }
+  // A escolha de manter valia para um prazo que ainda existia.
+  const kept = !!goal.paceKeptAt && !overdue
+  const base = { remaining, deadline, overdue, months, monthlyPace, income, kept }
+  if (income.source === 'unknown') return { ...base, level: 'unknown' }
   const share = monthlyPace / income.monthly
   const level: FeasibilityLevel = share > FAR_SHARE ? 'far' : share > TIGHT_SHARE ? 'tight' : 'ok'
-  const suggestedDeadline = level === 'ok' ? undefined
-    : addMonthsISO(today, Math.ceil(remaining / (income.monthly * TIGHT_SHARE)))
-  return { remaining, months, monthlyPace, income, share, level, kept, suggestedDeadline }
+  const suggestedDeadline = level === 'ok' && !overdue ? undefined
+    : deadlineForDeposits(Math.ceil(remaining / (income.monthly * TIGHT_SHARE)), today)
+  return { ...base, share, level, suggestedDeadline }
 }
 
 /** "dezembro de 2040". */
@@ -117,14 +150,19 @@ export function shareText(f: GoalFeasibility): string {
 }
 
 /** O que o card e o formulário mostram. `undefined` = nada a dizer. */
-export function goalPaceMessage(f: GoalFeasibility | null): { tone: 'alert' | 'calm' | 'invite'; text: string } | undefined {
+export function goalPaceMessage(f: GoalFeasibility | null): { tone: 'alert' | 'calm' | 'invite'; text: string; canKeep?: boolean } | undefined {
   if (!f) return undefined
   const pace = fmtBRL(f.monthlyPace, 0)
+  if (f.overdue) {
+    const passou = `O prazo dessa meta era ${monthYearLabel(f.deadline)} e já passou: faltam ${fmtBRL(f.remaining, 0)}.`
+    if (f.level === 'unknown') return { tone: 'invite', text: `${passou} Me diga quanto entra por mês, em média, e eu sugiro um prazo novo.` }
+    return { tone: 'alert', canKeep: false, text: `${passou} Guardando até 30% do que você recebe, dá para chegar em ${monthYearLabel(f.suggestedDeadline!)}.` }
+  }
   if (f.level === 'unknown') {
     return { tone: 'invite', text: `Essa meta pede ${pace} por mês. Me diga quanto entra por mês, em média, e eu aviso se ela cabe no seu mês.` }
   }
   if (f.level === 'ok') return undefined
   if (f.kept) return { tone: 'calm', text: `Seu mês vai ficar apertado: essa meta pede ${pace} por mês, ${shareText(f)}.` }
   const abertura = f.level === 'far' ? 'Essa meta é bem distante da sua realidade' : 'Essa meta deixa seu mês apertado'
-  return { tone: 'alert', text: `${abertura}: pede ${pace} por mês, ${shareText(f)}. Quer estender o prazo?` }
+  return { tone: 'alert', canKeep: true, text: `${abertura}: pede ${pace} por mês, ${shareText(f)}. Quer estender o prazo?` }
 }

@@ -31,6 +31,8 @@ import {
   pedeAntecipacaoDeFatura, perguntaDeFatura, perguntaDeManutencao,
   planoDeGuardar, prazoDasContas, RESERVE_WITHDRAWAL_REPLY, retiraDaReserva,
 } from '../assistant/cashQuestions'
+import { goalFitSentence } from '../assistant/goalFitQuestion'
+import { goalFeasibility } from './goalFeasibility'
 import type { PerguntaDeConta, PerguntaDeFatura, PlanoDeGuardar } from '../assistant/cashQuestions'
 import { COBRADO_SEM_PAGAR, CORRIDA_CANCELADA, MULTA_CHEGOU, MULTA_SEM_PAGAR, MULTA_PAGA, describeAction, parseNaturalFull, REAJUSTE, SAQUE } from './nlp'
 import { answerFuelPrice, answerOdometer, answerTarget, answerWorkedDays, COMBUSTIVEL_POR_DIA_TRABALHADO, driverInsight, PEDE_MINIMO_POR_KM } from '../assistant/driverInsights'
@@ -2699,7 +2701,12 @@ const NOMES_DOS_MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'jun
 const nomeDoMes = (mk: string) => NOMES_DOS_MESES[Number(mk.slice(5, 7)) - 1]
 /** Arredonda PARA CIMA no centavo: a soma das parcelas nunca fica abaixo do total. */
 const porMesAcima = (valor: number, meses: number) => Math.ceil((valor / meses) * 100) / 100
-const depositosAte = (meses: string[]) => `${meses.length === 1 ? 'É 1 depósito' : `São ${meses.length} depósitos`} até ${nomeDoMes(meses[meses.length - 1])} (${listaDeNomes(meses.map(nomeDoMes))})`
+const mesDeAno = (mk: string) => `${nomeDoMes(mk)} de ${mk.slice(0, 4)}`
+// Até 12 meses os depósitos são NOMEADOS, para a conta ficar à vista; acima
+// disso a lista virava 169 nomes de mês — vira o intervalo, com o ano.
+const depositosAte = (meses: string[]) => meses.length > 12
+  ? `São ${meses.length} depósitos, de ${mesDeAno(meses[0])} a ${mesDeAno(meses[meses.length - 1])}`
+  : `${meses.length === 1 ? 'É 1 depósito' : `São ${meses.length} depósitos`} até ${nomeDoMes(meses[meses.length - 1])} (${listaDeNomes(meses.map(nomeDoMes))})`
 
 /** A meta de compra ativa citada pelo nome; o nome mais longo ganha. */
 function metaCitada(s: AppState, t: string) {
@@ -2737,7 +2744,18 @@ function respostaDePlano(s: AppState, t: string, plano: PlanoDeGuardar, driverMo
         ? `Você não tem uma meta de guardar por mês; o objetivo cadastrado é de lucro: ${fmtBRL(alvo)} por mês.`
         : 'Você ainda não cadastrou objetivo mensal. Dá para definir em Mais → Configurações.' }
     }
-    if (alvo <= 0) return { text: 'Você ainda não definiu quanto quer guardar por mês. Dá para definir em Mais → Configurações, em "Quanto deseja guardar por mês".' }
+    if (alvo <= 0) {
+      // Sem meta mensal, mas com metas de compra no prazo: o quanto guardar
+      // por mês já existe — é o ritmo delas, o mesmo do card de Metas.
+      const ritmos = (s.goals || []).filter(g => !g.done)
+        .map(g => ({ g, f: goalFeasibility(s, g, hoje) }))
+        .filter((x): x is { g: typeof x.g; f: NonNullable<typeof x.f> } => !!x.f && !x.f.overdue)
+      const definir = 'Dá para definir uma meta mensal em Mais → Configurações, em "Quanto deseja guardar por mês".'
+      if (!ritmos.length) return { text: `Você ainda não definiu quanto quer guardar por mês. ${definir}` }
+      const soma = ritmos.reduce((a, x) => a + x.f.monthlyPace, 0)
+      const lista = ritmos.map(x => `• ${x.g.name}: ${fmtBRL(x.f.monthlyPace)} por mês até ${MESES_PT_BR[fromISO(x.f.deadline).getMonth()]} de ${x.f.deadline.slice(0, 4)}`).join('\n')
+      return { text: `Para as suas metas no prazo, ${fmtBRL(soma)} por mês:\n${lista}\n\n${definir}` }
+    }
     const guardado = savedThisMonth(s, hoje)
     return { text: `Sua meta é guardar ${fmtBRL(alvo)} por mês. Este mês você já guardou ${fmtBRL(guardado)}${guardado >= alvo - 0.009 ? ' — meta batida.' : `; faltam ${fmtBRL(round2(alvo - guardado))}.`}` }
   }
@@ -2785,6 +2803,9 @@ function respostaDePlano(s: AppState, t: string, plano: PlanoDeGuardar, driverMo
   const falta = round2(meta.target - meta.saved)
   if (falta <= 0.009) return { text: `A meta ${meta.name} já está completa: ${fmtBRL(meta.saved)} de ${fmtBRL(meta.target)}.` }
   const meses = mesesAtePrazo(t, hoje, meta.deadline)
+  if (!meses && meta.deadline && meta.deadline < hoje) {
+    return { text: `O prazo da meta ${meta.name} era ${mesDeAno(meta.deadline.slice(0, 7))} e já passou: faltam ${fmtBRL(falta)}. Em 6 meses seriam ${fmtBRL(porMesAcima(falta, 6))} por mês; em 12, ${fmtBRL(porMesAcima(falta, 12))}. Até quando você quer completar? Para mudar o prazo, edite a meta em Metas.` }
+  }
   if (!meses) {
     return { text: `Faltam ${fmtBRL(falta)} para a meta ${meta.name}, e ela não tem prazo. Em 6 meses seriam ${fmtBRL(porMesAcima(falta, 6))} por mês; em 12, ${fmtBRL(porMesAcima(falta, 12))}. Até quando você quer completar?` }
   }
@@ -2792,7 +2813,15 @@ function respostaDePlano(s: AppState, t: string, plano: PlanoDeGuardar, driverMo
   const conta = `${depositosAte(meses)}: ${fmtBRL(mensal)} por mês`
   if (!plano.viavel) return { text: `Faltam ${fmtBRL(falta)} para a meta ${meta.name}. ${conta}.` }
   const sobra = sobraMedia(s)
-  if (!sobra) return { text: `Faltam ${fmtBRL(falta)} para a meta ${meta.name}. ${conta}. Ainda não tenho um mês completo para comparar com o que costuma sobrar.` }
+  if (!sobra) {
+    // Sem mês completo para medir a sobra, a régua é o que entra por mês — a
+    // mesma do card de Metas, e a resposta começa por sim ou não (regra 57).
+    const cabe = goalFitSentence(s, meta, hoje)
+    if (cabe) return { text: `${cabe}\n\nFaltam ${fmtBRL(falta)} para a meta ${meta.name}. ${conta}. Nada foi registrado.` }
+    const convite = !driverMode && goalFeasibility(s, meta, hoje)?.level === 'unknown'
+      ? ' Se informar quanto entra por mês (Mais → Configurações), eu digo se cabe.' : ''
+    return { text: `Faltam ${fmtBRL(falta)} para a meta ${meta.name}. ${conta}. Ainda não tenho um mês completo para comparar com o que costuma sobrar.${convite}` }
+  }
   const ritmo = sobra.meses === 1 ? 'do último mês completo' : `dos últimos ${sobra.meses} meses completos`
   const aviso = 'É uma estimativa: o que sobrou antes não garante o que vai sobrar.'
   const qualMeta = `Faltam ${fmtBRL(falta)} para a meta ${meta.name}.`

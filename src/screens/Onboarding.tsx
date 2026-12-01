@@ -3,7 +3,7 @@ import React, { useState } from 'react'
 import { useStore } from '../store/store'
 import { parseMoney, todayISO, uid } from '../utils/format'
 import { MoneyInput } from '../components/ui'
-import { isBusiness, isDriver, PROFILE_OPTIONS, type ProfileId } from '../services/profile'
+import { DEFAULT_WORK_DAYS, isBusiness, isDriver, PROFILE_OPTIONS, type ProfileId } from '../services/profile'
 import { Button, Chip, ChipRow, Field, Illustration, Picker, ProfileCard } from '../components/design'
 import { DateField } from '../components/DateField'
 
@@ -35,7 +35,7 @@ export default function Onboarding() {
   const [income, setIncome] = useState('')
   // Segunda a sábado já vêm MARCADOS na tela, à vista para ajustar. Começar
   // vazio deixava quem pulava a pergunta sem meta diária e com um aviso na Home.
-  const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6])
+  const [days, setDays] = useState<number[]>([...DEFAULT_WORK_DAYS])
   const [invalidDeadline, setInvalidDeadline] = useState(false)
   const driver = isDriver({ profile })
   const business = isBusiness({ profile })
@@ -130,7 +130,7 @@ export default function Onboarding() {
                 onClick={() => {
                   if (p !== profile) {
                     setActivity('')
-                    setDays([])
+                    setDays([...DEFAULT_WORK_DAYS])
                     setTarget('')
                     setIncome('')
                     setVehicle('')
@@ -242,7 +242,7 @@ export default function Onboarding() {
                 setActivity('')
                 setTarget('')
                 setIncome('')
-                setDays([1, 2, 3, 4, 5, 6])
+                setDays([...DEFAULT_WORK_DAYS])
                 setStep(3)
               }}
             >

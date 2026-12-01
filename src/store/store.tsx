@@ -16,7 +16,7 @@ import { validVehicleDoc } from '../services/vehicleDocs'
 import { validDebt, validReceivable } from '../services/debts'
 import { addDays, monthKey, nowPaymentTime, nowStamp, nowTime, todayISO, uid } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
-import { defaultIncomeCategory, isBusiness, isLegacyBusinessProfile, normalizeProfile } from '../services/profile'
+import { DEFAULT_WORK_DAYS, defaultIncomeCategory, isBusiness, isLegacyBusinessProfile, normalizeProfile } from '../services/profile'
 import { nextCashEventTime, recurringOccurrenceState, transactionOccurrence } from '../services/calc'
 import type { TransactionOccurrence } from '../services/calc'
 import { canPayInstallment, cardInvoice, checkPlanRemoval, currentInvoice, directInstallmentPaidAmount, financingForTransaction,
@@ -33,7 +33,7 @@ const defaultSettings: Settings = {
   name: '', currency: 'BRL', theme: 'light', profile: 'driver', priority: '',
   onboarded: false, demo: false,
   monthlyProfitTarget: 0, safetyMarginPct: 10,
-  workDays: [1, 2, 3, 4, 5, 6],
+  workDays: [...DEFAULT_WORK_DAYS],
   homeCards: ['km', 'trips', 'netkm', 'perhour'],
   fuelPricePerLiter: 0, kmPerLiter: 0, minPerKm: 0, comfortPerKm: 0,
   fixedMonthlyCosts: 0, notifications: true,
