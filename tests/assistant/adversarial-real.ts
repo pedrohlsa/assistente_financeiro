@@ -16028,6 +16028,49 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       '4 dívidas válidas e 3 anotações; mesclar não duplica', restaurado.debts?.length === 4 && restaurado.receivables?.length === 3 && mesclado.debts?.length === 4))
   }
 
+  // RND — comprovante de renda em PDF: meses fechados com a receita REALIZADA
+  // pela mesma régua da Home (regra 58), sem entrada financiada (regra 11), mês
+  // sem registro dito como tal, e um PDF que um leitor consegue abrir.
+  {
+    const rnd = await import('../../src/services/incomeReport')
+    const { pdfString } = await import('../../src/services/pdf')
+    const hoje = '2026-12-01'
+    const st = buildState({ profile: 'driver' })
+    st.settings.name = 'José (teste)'
+    st.transactions = [
+      { id: 'a', type: 'income', amount: 3000, category: 'corridas', date: '2026-10-05', origin: 'Uber' },
+      { id: 'b', type: 'income', amount: 1000, category: 'corridas', date: '2026-10-20', origin: '99' },
+      { id: 'c', type: 'expense', amount: 700, category: 'combustivel', date: '2026-10-21' },
+      { id: 'd', type: 'income', amount: 2500, category: 'corridas', date: '2026-11-10', origin: 'Uber' },
+      { id: 'e', type: 'financed-cash-inflow', amount: 900, category: 'outros-in', date: '2026-11-12' },
+      { id: 'f', type: 'income', amount: 9999, category: 'corridas', date: '2026-12-01', origin: 'Uber' },
+    ] as AppState['transactions']
+    const r = rnd.incomeReport(st, 3, hoje)
+    out.push(result('RND-meses', r.months.map(m => [m.key, m.income, m.hasRecords]),
+      'setembro sem registro, outubro 4000, novembro 2500 sem a entrada financiada; dezembro (em curso) fora',
+      JSON.stringify(r.months.map(m => [m.key, m.income, m.hasRecords])) === '[["2026-09",0,false],["2026-10",4000,true],["2026-11",2500,true]]'))
+    out.push(result('RND-medias', { total: r.totalIncome, media: r.averageIncome, resultado: r.averageProfit, n: r.monthsWithIncome },
+      'total 6500, média 3250 sobre os 2 meses com entrada, resultado médio 2900',
+      r.totalIncome === 6500 && r.averageIncome === 3250 && r.averageProfit === 2900 && r.monthsWithIncome === 2))
+    out.push(result('RND-origens', r.sources, 'Uber 5500 (85%), 99 1000 (15%)',
+      r.sources.length === 2 && r.sources[0].name === 'Uber' && r.sources[0].amount === 5500 && r.sources[0].pct === 85 && r.sources[1].name === '99'))
+    const regua = periodStats(st, '2026-10-01', '2026-10-31', hoje).income
+    out.push(result('RND-mesma-regua', [r.months[1].income, regua], 'igual ao periodStats', r.months[1].income === regua))
+    const pdf = rnd.incomeReportPdf(st, 3, hoje)
+    const offsetsOk = (() => {
+      const xref = Number(pdf.match(/startxref\n(\d+)/)?.[1])
+      if (pdf.slice(xref, xref + 4) !== 'xref') return false
+      const linhas = pdf.slice(xref).split('\n').slice(3).filter(l => / 00000 n $/.test(l)).map(l => Number(l.slice(0, 10)))
+      return linhas.length > 0 && linhas.every((off, i) => pdf.slice(off).startsWith(`${i + 1} 0 obj`))
+    })()
+    out.push(result('RND-pdf-valido', { inicio: pdf.slice(0, 8), fim: pdf.slice(-6), ascii: /^[\x00-\x7f]*$/.test(pdf), offsetsOk },
+      'cabeçalho, %%EOF, só ASCII e tabela xref apontando para cada objeto',
+      pdf.startsWith('%PDF-1.4') && pdf.trimEnd().endsWith('%%EOF') && /^[\x00-\x7f]*$/.test(pdf) && offsetsOk))
+    out.push(result('RND-texto-no-pdf', pdfString('Relatório (renda) \\ ç'), '(Relat\\363rio \\(renda\\) \\\\ \\347)',
+      pdfString('Relatório (renda) \\ ç') === '(Relat\\363rio \\(renda\\) \\\\ \\347)' && pdf.includes('sem registro no app') &&
+      pdf.includes('R$ 6.500,00') && pdf.includes('n\\343o substitui extrato')))
+  }
+
   return out
 }
 

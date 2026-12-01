@@ -11,6 +11,7 @@ import { GOAL_CADENCE_LABEL, GoalCadence, goalCadenceOf, isBusiness, isDriver, m
 import { canShareFile, saveTextFile, shareTextFile } from '../services/exportFile'
 import { backupJson, monthlySummaryCsv, transactionsCsv } from '../services/financialExports'
 import { backupStatus, backupStatusText } from '../services/backupReminder'
+import { incomeReportPdf } from '../services/incomeReport'
 
 const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 
@@ -36,6 +37,7 @@ export default function SettingsScreen() {
   const [newCat, setNewCat] = useState('')
   const [newCatType, setNewCatType] = useState<'income' | 'expense'>('expense')
   const [pendingImport, setPendingImport] = useState<any>(null)
+  const [reportMonths, setReportMonths] = useState(6)
   const [confirmReplace, setConfirmReplace] = useState(false)
   const [confirmClearActivity, setConfirmClearActivity] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
@@ -68,6 +70,10 @@ export default function SettingsScreen() {
 
   const exportCsv = () =>
     download(transactionsCsv(state), `assistfin-movimentacoes-${todayISO()}.csv`, 'text/csv;charset=utf-8', 'CSV')
+
+  // Para quem não tem holerite: os meses fechados, com a receita realizada.
+  const exportIncomeReport = () =>
+    download(incomeReportPdf(state, reportMonths), `assistfin-comprovante-de-renda-${todayISO()}.pdf`, 'application/pdf', 'Comprovante de renda')
 
   const exportMonthlySummary = () => {
     const today = todayISO()
@@ -313,11 +319,15 @@ export default function SettingsScreen() {
 
       <div className="card stack">
         <h3>Dados, backup e exportação</h3>
+        <div className="field"><span>Comprovante de renda: meses completos</span>
+          <ChipRow label="Meses do comprovante">{[3, 6, 12].map(n => <Chip key={n} selected={reportMonths === n} onClick={() => setReportMonths(n)}>{n} meses</Chip>)}</ChipRow>
+        </div>
         <p className="tiny">Seus dados ficam armazenados localmente no seu aparelho e funcionam offline. {backupStatusText(backupStatus(state))}{backupStatus(state) ? '.' : ''}</p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-soft btn-sm" onClick={exportBackup}>Backup completo (JSON)</button>
           <button className="btn btn-soft btn-sm" onClick={exportCsv}>Movimentações (CSV)</button>
           <button className="btn btn-soft btn-sm" onClick={exportMonthlySummary}>Resumo do mês (CSV)</button>
+          <button className="btn btn-soft btn-sm" onClick={exportIncomeReport}>Comprovante de renda (PDF)</button>
           <button className="btn btn-soft btn-sm" onClick={() => fileRef.current?.click()}>Importar backup</button>
           {lastExport && (
             <button className="btn btn-soft btn-sm"
