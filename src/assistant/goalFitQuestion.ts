@@ -68,9 +68,28 @@ export function goalFitSentence(state: AppState, goal: FinancialGoal, today?: st
   return linha(goal, f, true)
 }
 
+/**
+ * A ÚNICA meta em andamento que a frase cita pelo nome ("pra meta casa", "a
+ * meta da viagem cabe?"). Duas citadas, nenhuma ou motorista: `undefined` —
+ * "essa meta" depois disso não tem a quem se referir com certeza.
+ */
+export function goalNamedIn(state: AppState, message: string): FinancialGoal | undefined {
+  if (isDriver(state.settings)) return undefined
+  const t = semAno(normalizeName(message))
+  if (!/\b(?:meta|objetivo)\b/.test(t) && !DA_PRA.test(t)) return undefined
+  const palavra = palavraDaMeta(t)
+  const citadas = state.goals.filter(g => !g.done && g.target - g.saved > 0 && nomeNaFrase(g, t, palavra))
+  return citadas.length === 1 ? citadas[0] : undefined
+}
+
+// "Essa meta", "a meta", "minha meta" — no singular e sem nome. "Minhas metas"
+// continua falando de todas.
+const META_NO_SINGULAR = /\b(?:ess|est|dess|dest)a\s+meta\b|\b(?:a|minha)\s+meta\b(?!\s+(?:d[oa]s?|de|para)\b)/
+
 const CONVITE = 'Para comparar, eu preciso saber quanto entra por mês: informe em Mais → Configurações ("Quanto entra por mês, em média") ou registre suas entradas por dois meses completos.'
 
-export function answerGoalFitQuestion(state: AppState, message: string, today?: string): string | undefined {
+/** `focusGoal`: a meta da conversa (`goalInFocus`), que "essa meta" quer dizer. */
+export function answerGoalFitQuestion(state: AppState, message: string, today?: string, focusGoal?: string): string | undefined {
   if (isDriver(state.settings)) return undefined
   const bruto = normalizeName(message)
   const t = semAno(bruto)
@@ -85,7 +104,9 @@ export function answerGoalFitQuestion(state: AppState, message: string, today?: 
   if (!nomeada.length && palavra && !/^(?:minha|minhas|sua|essa|esta|nossa)$/.test(palavra)) {
     return `Não encontrei a meta ${palavra}. Suas metas em andamento: ${ativas.map(g => g.name).join(', ')}. Nada foi registrado.`
   }
-  const alvo = nomeada.length ? nomeada : ativas
+  const emFoco = !nomeada.length && ativas.length > 1 && focusGoal && META_NO_SINGULAR.test(t) && !/\bmetas\b/.test(t)
+    ? ativas.filter(g => normalizeName(g.name) === normalizeName(focusGoal)) : []
+  const alvo = nomeada.length ? nomeada : emFoco.length === 1 ? emFoco : ativas
   // Um ano diferente do prazo da meta é hipótese sobre outro prazo.
   const ano = bruto.match(ANO)?.[1]
   const hipotese = alvo.length === 1 && ano && alvo[0].deadline && alvo[0].deadline.slice(0, 4) !== ano

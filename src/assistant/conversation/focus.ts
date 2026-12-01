@@ -110,8 +110,22 @@ export interface ConversationFocus {
    * retorno era 7 km" refaz a conta. Nunca vai ao remoto (regra 61).
    */
   lastRideOffer?: import('../contracts').PendingRideOffer
+  /**
+   * A meta de compra citada por NOME na última mensagem que citou uma só —
+   * "essa meta" se refere a ela. Relógio próprio: lembrar a meta não pode
+   * tornar fresco o foco de consulta, senão "e mês passado?" logo depois
+   * viraria continuação de uma consulta que não houve.
+   */
+  lastGoal?: { name: string; at: number }
   updatedAt: number
 }
+
+export function rememberGoal(prev: ConversationFocus | undefined, name: string, now = Date.now()): ConversationFocus {
+  return { ...prev, lastGoal: { name, at: now }, updatedAt: prev?.updatedAt ?? 0 }
+}
+
+export const goalInFocus = (f?: ConversationFocus, now = Date.now()): string | undefined =>
+  f?.lastGoal && now - f.lastGoal.at < FOCUS_TTL_MINUTES * 60_000 ? f.lastGoal.name : undefined
 
 export function rememberDriver(
   prev: ConversationFocus | undefined, analysis: ChangeAnalysis, explain: string, now = Date.now(),

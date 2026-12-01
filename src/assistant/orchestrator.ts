@@ -15,7 +15,8 @@ import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
 import { answerBillDueStatement, answerFutureDailyGoal, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
 import { answerRentVsOwn } from './rentVsOwnQuestion'
-import { answerGoalFitQuestion } from './goalFitQuestion'
+import { answerGoalFitQuestion, goalNamedIn } from './goalFitQuestion'
+import { goalInFocus, rememberGoal } from './conversation/focus'
 import { goalDeadlineFromMonths, goalFeasibility, goalPaceMessage, monthYearLabel } from '../services/goalFeasibility'
 import { answerVehicleDocQuestion } from './vehicleDocQuestions'
 import { answerWorldFact } from './worldFacts'
@@ -3439,7 +3440,19 @@ function periodViewFocus(focus: ConversationFocus | undefined, kind: NonNullable
     lastQuery: undefined, lastQueryPlan: undefined, lastAnswerExplanation: undefined, updatedAt: Date.now() }
 }
 
-export async function orchestrate(entradaBruta: OrchestratorInput): Promise<OrchestratorOutput> {
+/**
+ * A meta citada pelo nome numa mensagem fica lembrada para o "essa meta" da
+ * seguinte. Do lado de fora do roteador: qualquer caminho que respondeu
+ * ("quanto falta pra meta casa?", "a meta casa cabe?", o plano de guardar)
+ * lembra do mesmo jeito, sem cada um precisar se registrar.
+ */
+export async function orchestrate(entrada: OrchestratorInput): Promise<OrchestratorOutput> {
+  const out = await orchestrateCore(entrada)
+  const meta = goalNamedIn(entrada.state, entrada.message)
+  return meta ? { ...out, focus: rememberGoal(out.focus ?? entrada.focus, meta.name) } : out
+}
+
+async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<OrchestratorOutput> {
   const started = Date.now()
   // FRONTEIRA (regra 46): caractere invisível e de controle saem AQUI, antes de
   // qualquer interpretação. Sem isso o `\b` que o usuário colou sem perceber
@@ -3629,7 +3642,7 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     if (documento) return { draft: input.draft || null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: documento } }
     // "Essa meta cabe no meu mês?": o mesmo cálculo do card de Metas, local.
-    const cabe = answerGoalFitQuestion(input.state, input.message, today)
+    const cabe = answerGoalFitQuestion(input.state, input.message, today, goalInFocus(input.focus))
     if (cabe) return { draft: input.draft || null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: cabe } }
     const alugarOuTer = answerRentVsOwn(input.state, input.message)

@@ -8356,6 +8356,14 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
   - a meta criada pelo chat, com o aviso no card da proposta e o prazo gravado em 31/12/2040;
   - os mesmos R$ 4.142,02 no card e no chat.
 - **Visto e não mexido.**
-  - Com duas metas, "essa meta tá muito alta?" responde sobre todas, mesmo logo depois de uma pergunta sobre a Casa. O foco da conversa ainda não guarda a meta.
+  - ~~Com duas metas, "essa meta tá muito alta?" responde sobre todas~~ — resolvido na seção seguinte.
   - No motorista, uma meta vencida continua dizendo "você chega lá em <data passada>" (regra 2: o card dele ficou como estava).
   - A troca no parser, de "Casa até dezembro de 2040" sem prazo para "Casa" com prazo, vale para todos os perfis, porque é o mesmo parser.
+
+### "Essa meta" é a meta da conversa (01/12, Claude)
+
+- `ConversationFocus.lastGoal` (`{ name, at }`, relógio próprio de 20 min) guarda a ÚNICA meta citada pelo nome na última mensagem que citou uma (`goalNamedIn` em `goalFitQuestion.ts`). Quem grava é o envoltório `orchestrate()` → `orchestrateCore()`, então qualquer caminho que respondeu sobre a meta lembra dela sem se registrar.
+- `answerGoalFitQuestion` usa a meta em foco só com DUAS ou mais metas, referência no singular e sem nome ("essa meta", "a meta", "minha meta"). "Minhas metas", conversa parada ou nenhuma meta citada continuam respondendo por todas.
+- Lembrar a meta não torna fresco o foco de consulta (`updatedAt` intocado): "e mês passado?" não vira continuação por causa disso. Motorista fora (regra 2). Não vai ao remoto: `remoteContext.ts` escolhe os campos do foco um a um.
+- Bloco `GMF-` (7 casos, fail-first).
+- Visto e não mexido: depois de "quanto falta pra meta casa?", "e mês passado?" responde de novo "Falta para a meta Casa" — comportamento anterior do refino de consulta, não desta mudança. O plano de guardar (`ai.ts`) ainda não usa a meta em foco.

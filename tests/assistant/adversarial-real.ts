@@ -17137,6 +17137,48 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('GMT-plano-sem-renda-convida', semRendaPlano.reply, 'diz onde informar a renda', /quanto entra por mês/.test(semRendaPlano.reply)))
   }
 
+  // GMF — "essa meta" é a meta da conversa. Com duas metas, "quanto preciso
+  // guardar pra meta casa?" seguido de "essa meta tá muito alta?" respondia
+  // sobre as DUAS: o chat não lembrava de qual meta se falava. Sem meta citada,
+  // no plural ou com a conversa parada, continua respondendo por todas.
+  {
+    const hoje = todayISO()
+    const casa = { id: 'casa', name: 'Casa', target: 700000, saved: 0, deadline: '2040-12-31', createdAt: hoje }
+    const viagem = { id: 'vg', name: 'Viagem', target: 12000, saved: 0, deadline: addDays(hoje, 365), createdAt: hoje }
+    const st = buildState({ profile: 'autonomo' })
+    st.settings.monthlyIncomeEstimate = 6000
+    st.goals = [{ ...casa }, { ...viagem }]
+    type Foco = Awaited<ReturnType<typeof orchestrate>>['focus']
+    const fala = async (m: string, focus?: Foco) => {
+      const o = await orchestrate({ state: st, message: m, today: hoje, remoteEnabled: false, focus })
+      return { reply: o.response.reply, focus: o.focus || focus }
+    }
+    const sobreCasa = (r: string) => /^Não: a meta Casa/.test(r) && !/Viagem/.test(r)
+    const sobreAmbas = (r: string) => /Casa/.test(r) && /Viagem/.test(r)
+
+    const t1 = await fala('quanto preciso guardar por mês pra meta casa?')
+    const t2 = await fala('essa meta tá muito alta?', t1.focus)
+    out.push(result('GMF-essa-meta-e-a-da-conversa', t2.reply.split('\n')[0], 'responde só pela Casa', sobreCasa(t2.reply)))
+    const t3 = await fala('a meta da viagem cabe?', t2.focus)
+    const t4 = await fala('e essa meta é possível?', t3.focus)
+    out.push(result('GMF-troca-de-meta-troca-o-foco', t4.reply.split('\n')[0], 'responde só pela Viagem',
+      /^Sim: a meta Viagem/.test(t4.reply) && !/Casa/.test(t4.reply)))
+    const cabeCasa = await fala('a meta casa cabe no meu mês?')
+    const depois = await fala('essa meta é realista?', cabeCasa.focus)
+    out.push(result('GMF-pergunta-de-caber-tambem-lembra', depois.reply.split('\n')[0], 'responde só pela Casa', sobreCasa(depois.reply)))
+
+    const semFoco = await fala('essa meta tá muito alta?')
+    out.push(result('GMF-sem-conversa-responde-todas', semFoco.reply, 'as duas metas', sobreAmbas(semFoco.reply)))
+    const plural = await fala('minhas metas cabem?', t1.focus)
+    out.push(result('GMF-plural-responde-todas', plural.reply, 'as duas metas', sobreAmbas(plural.reply)))
+    const parado = t1.focus?.lastGoal ? { ...t1.focus, lastGoal: { ...t1.focus.lastGoal, at: Date.now() - 21 * 60_000 } } : t1.focus
+    const velho = await fala('essa meta tá muito alta?', parado)
+    out.push(result('GMF-conversa-parada-responde-todas', velho.reply, 'as duas metas', !!t1.focus?.lastGoal && sobreAmbas(velho.reply)))
+    // Lembrar a meta não pode ligar o foco de consulta: "e mês passado?" depois
+    // de falar da Casa não vira continuação de nada.
+    out.push(result('GMF-nao-liga-o-foco-de-consulta', t1.focus?.last, undefined, t1.focus?.last === undefined))
+  }
+
   return out
 }
 
