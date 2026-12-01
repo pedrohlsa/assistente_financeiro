@@ -1,6 +1,8 @@
 # Funções que faltam no AssistFin (30/11/2026, Claude)
 
-O dono pediu uma revisão do app inteiro: o que as pessoas precisam de verdade e ainda não existe, a começar pelo motorista. Este documento traz o que o app faz hoje, os defeitos encontrados no caminho e as propostas em ordem de prioridade. Nada aqui foi implementado.
+O dono pediu uma revisão do app inteiro: o que as pessoas precisam de verdade e ainda não existe, a começar pelo motorista. Este documento traz o que o app faz hoje, os defeitos encontrados no caminho e as propostas em ordem de prioridade.
+
+**Situação em 01/12/2026:** os defeitos 1 a 4 e as propostas 1 a 9 foram feitos (o cadastro em etapas veio no redesenho; o resto está na última seção do `PROGRESS.md`). A proposta 10, lançar sem abrir o app, depende de código nativo e de gerar o APK, e ficou para depois.
 
 ## O que o cadastro pergunta hoje
 
