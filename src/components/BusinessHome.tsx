@@ -92,14 +92,14 @@ export function BusinessHome({ goal }: { goal: NonNullable<MonthlySavingGoal['pr
         <Link to="/agenda" className="btn btn-soft btn-block">Agenda e clientes</Link>
       </div>
       <div className="card stack">
-        <div>
-          <h3>Lucro do salão no mês</h3>
-          <div className={`big-number ${summary.profit >= 0 ? 'amount-pos' : 'amount-neg'}`}>{fmtBRL(summary.profit)}</div>
-        </div>
+        {/* O lucro já é o destaque do topo da Home: aqui ele fecha a conta, sem repetir o número grande. */}
+        <h3>Entrou e saiu no mês</h3>
         <div className="stack small">
-          <div className="spread"><span>Entrou</span><strong>{fmtBRL(summary.income)}</strong></div>
-          <div className="spread"><span>Saiu em produto</span><strong>{fmtBRL(summary.materials)}</strong></div>
-          <div className="spread"><span>Saiu em gastos do salão</span><strong>{fmtBRL(summary.expenses)}</strong></div>
+          <div className="spread"><span>Entrou</span><strong className="amount-pos">{fmtBRL(summary.income)}</strong></div>
+          <div className="spread"><span>Saiu em produto</span><strong>− {fmtBRL(summary.materials)}</strong></div>
+          <div className="spread"><span>Saiu em gastos do salão</span><strong>− {fmtBRL(summary.expenses)}</strong></div>
+          <div className="divider" />
+          <div className="spread"><span><strong>Lucro do salão</strong></span><strong className={summary.profit >= 0 ? 'amount-pos' : 'amount-neg'}>{fmtBRL(summary.profit)}</strong></div>
         </div>
         <p className="small muted">{summary.materialPct === undefined
           ? 'O percentual de produto aparece quando houver entradas.'
