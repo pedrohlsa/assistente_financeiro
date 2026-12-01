@@ -8374,3 +8374,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Paguei 69,75 do seguro hoje e 54,80 amanhã” prepara só os R$ 69,75. Antes, a proposta podia incluir os dois valores com a data de hoje e dar um aviso separado sobre amanhã.
 - A mesma guarda cobre quantias por extenso, vírgula como separador e valores previstos para outro mês ou semana. A condição “se eu trabalhar” vale para o valor previsto quando aparece ligada a ele.
 - Os 13 casos reproduziram o erro antes da correção. Em 360 confirmações simuladas, categoria, data e valor da despesa paga foram preservados. A prévia da confirmação também usa apenas a despesa paga.
+
+### Quilometragem da próxima troca (`GBJ`)
+
+- “Troquei o óleo com 87.500 km e a próxima troca é com 92.500 km” pede o custo. Antes, os 92.500 km podiam virar R$ 92.500,00 ou substituir o hodômetro da troca já feita.
+- Com os dois marcos explícitos, o lembrete usa a diferença. Quando falta o hodômetro da troca, o relato da próxima revisão não altera o hodômetro do veículo. “A cada 5 mil km” fica no intervalo da peça.
+- Os nove casos novos falharam antes da correção. As 72 confirmações simuladas conferiram custo, data, hodômetro e intervalo para óleo, pastilhas e pneus.

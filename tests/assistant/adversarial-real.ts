@@ -17098,6 +17098,37 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
         && expense.date === date && expense.category === category && !expense.description?.includes('Só mais 20')))
     }
   }
+
+  // GBJ — a quilometragem da próxima troca não é custo nem hodômetro da troca feita.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', vehicle: { odometer: 85000 } })
+    for (const [i, [message, askCost, cost, installed, life, date, item]] of ([
+      ['troquei o óleo com 87500 km e a próxima troca é com 92500 km', true, 185.5, 87500, 5000, today, 'Óleo'],
+      ['ontem troquei o óleo com 87.500 km e a próxima troca aos 92.500 km', true, 185.5, 87500, 5000, '2026-11-24', 'Óleo'],
+      ['troquei o óleo aos 87500 km por 140 e a próxima troca é com 92500 km', false, 140, 87500, 5000, today, 'Óleo'],
+      ['ontem troquei o óleo e filtro por 175,80 e próxima troca daqui a 5 mil km', false, 175.8, 85000, 0, '2026-11-24', 'Óleo'],
+      ['troquei o óleo ontem, ficou 140 e a próxima troca é com 92500 km', false, 140, 85000, 0, '2026-11-24', 'Óleo'],
+      ['instalei as pastilhas aos 43.250 km e a próxima troca é aos 63.250 km', true, 185.5, 43250, 20000, today, 'Pastilha'],
+      ['troquei os pneus com 92 mil km por 650 e a próxima troca é com 122 mil km', false, 650, 92000, 30000, today, 'Pneu'],
+      ['troquei o óleo a 87500 km e a próxima troca vai ser com 92500 km', true, 185.5, 87500, 5000, today, 'Óleo'],
+      ['troquei o óleo com 87500 km e troco a cada 5 mil km', true, 185.5, 87500, 5000, today, 'Óleo'],
+    ] as const).entries()) {
+      const first = await orchestrate({ state, today, message, remoteEnabled: false })
+      const r = askCost ? await orchestrate({ state, today, message: '185,50', draft: first.draft ?? undefined,
+        pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined, remoteEnabled: false }) : first
+      const { state: saved } = applyBatchPure(state, r.response.actions, { now: { date: today, time: '12:00' } })
+      const [maintenance] = saved.maintenance
+      const [expense] = saved.transactions
+      out.push(result('GBJ-hodometro-da-proxima-troca-' + i, { message, first: first.response, response: r.response, maintenance },
+        'Se faltar custo, pergunta. Salva a manutenção com os dados da troca feita e o intervalo que pode calcular.',
+        (!askCost || (first.response.mode === 'clarify' && !first.response.actions.length && first.response.reply.includes('Quanto custou')))
+        && r.response.mode === 'propose_actions' && !r.response.unresolved.length && saved.maintenance.length === 1
+        && saved.transactions.length === 1 && expense?.type === 'expense' && expense.amount === cost && expense.date === date
+        && maintenance?.name === item && maintenance.cost === cost && maintenance.kmInstalled === installed && maintenance.lifeKm === life
+        && saved.vehicle?.odometer === Math.max(85000, installed)))
+    }
+  }
   return out
 }
 

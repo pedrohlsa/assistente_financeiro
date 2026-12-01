@@ -104,7 +104,7 @@ export const PALAVRAS_REAIS_PROTEGIDAS = [
   'transferiu', 'depositou', 'gastaram', 'ganharam', 'receberam', 'venderam', 'vendeu',
   'compraram', 'comprando', 'trocaram', 'trocou', 'tirou', 'botou', 'colocou', 'abasteceu',
   'custa', 'custam', 'custaram', 'deve', 'devem', 'pagos', 'pagas', 'gasta', 'gastas',
-  'sobras', 'parcelado', 'parcelada', 'abri', 'abriu', 'abrir',
+  'sobras', 'parcelado', 'parcelada', 'abri', 'abriu', 'abrir', 'troca', 'cada',
   'livro', 'livros', 'salao', 'filho', 'filhos', 'sogra', 'sogro',
   'rendeu', 'renderam', 'rende', 'render', 'tocou', 'pagaram', 'faltaram', 'faltou', 'troco',
   'veio', 'vieram', 'vem', 'chegou', 'chegaram', 'passeio', 'passeios',

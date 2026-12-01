@@ -129,18 +129,37 @@ function parseKmValue(raw: string): number {
   return v
 }
 
+const MAINTENANCE_ACTION = new RegExp(String.raw`^\s*(?:eu\s+)?(?:j[áa]\s+)?(?:troquei|instalei|coloquei)\s+(?:o\s+|a\s+|os\s+|as\s+)?(${MAINT_ITEMS.join('|')})\b`, 'i')
+const MAINTENANCE_DISTANCE = String.raw`\d+(?:[.,]\d+)?\s*(?:mil\s*)?(?:km|quil[oô]metros?)(?![\wÀ-ÿ])`
+const MAINTENANCE_ODOMETER = new RegExp(String.raw`\b(?:com|aos|a|em|no|nos)\s+(${MAINTENANCE_DISTANCE})`, 'i')
+const MAINTENANCE_INTERVAL = new RegExp(String.raw`\b(?:a\s+)?cada\s+(${MAINTENANCE_DISTANCE})`, 'i')
+const NEXT_MAINTENANCE = new RegExp(String.raw`(?:[,;]\s*|\s+)(?:e\s+)?(?:a\s+)?pr[oó]xima\s+troca\s+(?:(?:[ée]|vai\s+ser|ser[áa])\s+)?(?:(?:com|aos|a|em)\s+(?<absolute>${MAINTENANCE_DISTANCE})|daqui\s+a\s+(?<relative>${MAINTENANCE_DISTANCE}))[.!]*\s*$`, 'i')
+
+function readMaintenanceMeasures(text: string): { remaining: string; km?: number; lifeKm?: number } {
+  const next = text.match(NEXT_MAINTENANCE)
+  const completed = next ? text.slice(0, next.index) : text
+  const odometer = completed.match(MAINTENANCE_ODOMETER)
+  const interval = completed.match(MAINTENANCE_INTERVAL)
+  const km = odometer ? parseKmValue(odometer[1]) : undefined
+  const nextAt = next?.groups?.absolute ? parseKmValue(next.groups.absolute) : undefined
+  const untilNext = km === undefined ? undefined : nextAt !== undefined ? nextAt - km
+    : next?.groups?.relative ? parseKmValue(next.groups.relative) : undefined
+  const lifeKm = interval ? parseKmValue(interval[1])
+    : untilNext !== undefined && untilNext > 0 && untilNext <= 999_999 ? untilNext : undefined
+  let remaining = completed
+  if (odometer) remaining = remaining.replace(odometer[0], ' ')
+  if (interval) remaining = remaining.replace(interval[0], ' ')
+  return { remaining, km, lifeKm }
+}
+
 /** Registro de manutenção iniciado sem custo. O hodômetro nunca é o preço. */
 export function maintenanceWithoutCost(text: string): Omit<Extract<ParsedAction, { kind: 'maintenance' }>, 'cost'> | null {
-  const item = text.match(new RegExp(String.raw`^\s*(?:eu\s+)?(?:j[áa]\s+)?(?:troquei|instalei|coloquei)\s+(?:o\s+|a\s+|os\s+|as\s+)?(${MAINT_ITEMS.join('|')})\b`, 'i'))
+  const item = text.match(MAINTENANCE_ACTION)
   if (!item) return null
-  const km = text.match(/\b(?:com|aos|a|em|no|nos)\s+(\d+(?:[.,]\d+)?\s*(?:mil)?)\s*(?:km|quil[oô]metros?)\b/i)
-  const vida = text.match(/\b(?:a\s+)?cada\s+(\d+(?:[.,]\d+)?\s*(?:mil)?)\s*(?:km|quil[oô]metros?)\b/i)
-  let semMedidas = text
-  if (km) semMedidas = semMedidas.replace(km[0], ' ')
-  if (vida) semMedidas = semMedidas.replace(vida[0], ' ')
-  if (/\d/.test(semMedidas)) return null
+  const { remaining, km, lifeKm } = readMaintenanceMeasures(text)
+  if (/\d/.test(remaining)) return null
   return { kind: 'maintenance', item: normalizeMaint(item[1]),
-    ...(km ? { km: parseKmValue(km[1]) } : {}), ...(vida ? { lifeKm: parseKmValue(vida[1]) } : {}) }
+    ...(km !== undefined ? { km } : {}), ...(lifeKm !== undefined ? { lifeKm } : {}) }
 }
 
 // Verbos que iniciam um novo comando — usados para quebrar frases compostas
@@ -1573,19 +1592,22 @@ function parseClause(input: string, driver?: boolean): ParsedAction[] {
   // A quilometragem da troca ("com 45 mil km", "aos 45000 km") é lida e
   // RETIRADA antes do custo: "troquei o óleo com 45 mil km" virava manutenção
   // de R$ 45.000,00, e "aos 45 mil km por 180" perdia os R$ 180,00.
-  const kmDaTroca = text.match(/\b(?:com|aos|a|em|no|nos)\s+(\d+(?:[.,]\d+)?\s*(?:mil)?)\s*(?:km|quil[oô]metros?)\b/i)
-  const m = (kmDaTroca ? text.replace(kmDaTroca[0], ' ') : text).match(maintRe)
+  const measures = driver && MAINTENANCE_ACTION.test(text) ? readMaintenanceMeasures(text) : undefined
+  const kmDaTroca = measures ? null : text.match(MAINTENANCE_ODOMETER)
+  const maintenanceText = measures?.remaining ?? (kmDaTroca ? text.replace(kmDaTroca[0], ' ') : text)
+  const m = maintenanceText.match(maintRe)
+  if (!m && measures && !/\d/.test(maintenanceText)) return []
   if (m) {
     const item = normalizeMaint(m[1])
     // De quantos em quantos km a peça é trocada. Sem isso o lembrete não tem
     // como calcular a próxima troca — e é o usuário quem sabe, então basta
     // ouvir quando ele diz: "troco a cada 10 mil km".
-    const vidaM = text.match(new RegExp(String.raw`(?:a\s+)?cada\s+${NUM}\s*(?:mil\s*)?(?:km|quil[oô]metros?)`, 'i'))
+    const vidaM = measures ? null : text.match(MAINTENANCE_INTERVAL)
     actions.push({
       kind: 'maintenance', item,
       cost: parseNum(m[2]),
-      km: kmDaTroca ? parseKmValue(kmDaTroca[1]) : m[3] ? parseKmValue(m[3]) : undefined,
-      lifeKm: vidaM ? parseKmValue(vidaM[0]) : undefined,
+      km: measures?.km ?? (kmDaTroca ? parseKmValue(kmDaTroca[1]) : m[3] ? parseKmValue(m[3]) : undefined),
+      lifeKm: measures?.lifeKm ?? (vidaM ? parseKmValue(vidaM[1]) : undefined),
     })
   }
 
