@@ -25,3 +25,10 @@
 - Recorte do salão. O resumo usa as quatro categorias novas e seus tipos originais. Históricos pessoais, categorias antigas e parcelas sem classificação de salão seguem em movimentações, relatórios e backup. Os gastos do salão usam uma categoria única, com o detalhe na descrição.
 - Lançamento rápido de entrada. “Entrou” usa Atendimentos por padrão. Vendas podem ser lançadas pelo chat ou pelo formulário completo com a categoria Venda de produtos.
 - Agenda. Horário e telefone são opcionais, e a manutenção pode ser remarcada, concluída ou cancelada. Sem duração declarada, horários iguais de clientes diferentes são permitidos. Nenhuma operação da agenda gera receita. O JSON completo é a forma de restaurar clientes, vínculos e horários.
+
+## Bateria pessoal — autônomo e CLT
+
+| Frase | Resposta observada | Questão em aberto |
+|---|---|---|
+| “Qual cliente me pagou mais este mês”, com a base rica de aluguel | Respondeu “Casa 1, com R$ 1.800,00” e listou Casa 2 depois. | O agrupamento usa todas as origens. O extrato antigo não distingue locatário, cliente de serviço e nome do imóvel quando a origem é texto livre. |
+| “O vale transporte foi depositado hoje 180”, perfil CLT vazio | Caiu na ajuda genérica. | É preciso separar depósito em conta de benefício creditado num cartão de transporte. A fala não informa a modalidade. |

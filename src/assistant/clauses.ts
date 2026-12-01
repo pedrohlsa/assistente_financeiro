@@ -1121,6 +1121,17 @@ function actualPayer(text: string): { body: string; origin?: string } {
   return { body: text }
 }
 
+const RECEIPT_PAYER_BEFORE_AMOUNT = new RegExp(
+  String.raw`^(?:eu\s+)?recebi\s+(d[ao]\s+\p{L}[\p{L}\p{M}'’ -]{0,44}?)\s+(${CASH_PAIR_VALUE})(?![\d.,])(?:\s+reais?)?\s+((?:pela|pelo|por)\s+.+)$`, 'iu',
+)
+
+function payerBeforeAmount(text: string): string {
+  const receipt = text.match(RECEIPT_PAYER_BEFORE_AMOUNT)
+  if (!receipt) return text
+  const name = explicitSpokenPayer(receipt[1])
+  return name ? `${name} me pagou ${receipt[2]} ${receipt[3]}` : text
+}
+
 function readReceivedPayment(text: string): { action: IncomeAction; uncertain: boolean; creditSource: boolean; pix: boolean } | undefined {
   const payer = actualPayer(text)
   const viaPix = RECEIVED_BY_PIX.map(re => payer.body.match(re)).find(Boolean)
@@ -1915,7 +1926,7 @@ export function analyzeMessage(
     const sentAmount = pixSent ? parseFirstAmount(pixSent[1]) : NaN
     const closedPix = sentAmount > 0 || (previousPix && PIX_CONTEXT_DENIED.test(fala))
     if (closedPix) previousClause.ambiguity = undefined
-    const receivedPayment = !requestedPix && !isQuestion && !negated && !localExplanation ? readReceivedPayment(fala) : undefined
+    const receivedPayment = !requestedPix && !isQuestion && !negated && !localExplanation ? readReceivedPayment(opts?.driver ? fala : payerBeforeAmount(fala)) : undefined
     const refundMention = REFUND_VERB.test(fala) || CREDIT_RETURN.test(fala)
     const caixaDoReembolso = REEMBOLSO_NA_CONTA.test(fala.replace(/[.!]+$/, '').trim())
     const creditoNaFatura = refundMention && !caixaDoReembolso && /\b(?:cart[ãa]o|fatura|cr[ée]dito)\b/i.test(fala)

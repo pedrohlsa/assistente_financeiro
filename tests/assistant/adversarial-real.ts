@@ -15998,6 +15998,27 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KE — pagamento recebido pela pessoa, com o nome do pagador antes do valor.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'autonomo' })
+    const cases = [
+      ['recebi da ana trezentos e vinte e cinco reais pelo site ontem', 325, 'Ana', addDays(today, -1)],
+      ['recebi do joão doze vírgula oitenta reais pela revisão anteontem', 12.8, 'João', addDays(today, -2)],
+      ['recebi da beatriz noventa e sete pelo projeto hoje', 97, 'Beatriz', today],
+      ['não recebi da ana trezentos e vinte e cinco reais pelo site ontem', 0, '', ''],
+      ['vou receber da ana trezentos e vinte e cinco reais pelo site amanhã', 0, '', ''],
+    ] as const
+    for (const [i, [message, amount, origin, date]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const action = response.actions[0]?.action
+      out.push(result(`KE-pagador-antes-${i}`, { message, response }, { amount, origin, date },
+        state.transactions.length === 0 && (amount === 0 ? response.actions.length === 0
+          : response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === 'income'
+            && action.origin === origin && action.amount === amount && action.date === date)))
+    }
+  }
+
   return out
 }
 

@@ -8230,3 +8230,8 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 
 - “É tipo vendi um kit por doze e oitenta né” ia para Vendas pessoais. Com ou sem muleta, a mesma venda agora vai para Venda de produtos com R$ 12,80.
 - As variações de venda de escovinha, compra de cola e extensão de cílios conferem o valor em centavos e as categorias do salão.
+
+### Pagador antes do valor no ditado de receita (`KE`)
+
+- “Recebi da Ana trezentos e vinte e cinco reais pelo site ontem” caía na ajuda ou perdia o nome da cliente. Agora propõe receita de R$ 325, com origem Ana e a data de ontem.
+- Variações com centavos, outro pagador e datas relativas exercitam a mesma leitura. As formas no futuro ou negadas ficam sem movimentação.
