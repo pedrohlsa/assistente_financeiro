@@ -10,6 +10,7 @@ import { addDays, fmtBRL, fromISO, parseMoney, todayISO } from '../utils/format'
 import { ConfirmDialog, EmptyState, MoneyInput, Progress, Sheet, useToast } from '../components/ui'
 import { BusinessProfitGoal } from '../components/BusinessHome'
 import { GoalForm } from '../components/forms'
+import { hasGoalNamed, OWN_13TH, OWN_VACATION, own13thDeadline, ownBenefitBasis, suggestsOwnBenefits } from '../services/ownBenefits'
 import { Link } from 'react-router-dom'
 import { isBusiness } from '../services/profile'
 import { FinancialGoal } from '../models/types'
@@ -124,10 +125,43 @@ function GoalCard({ g }: { g: FinancialGoal }) {
   )
 }
 
+type GoalPreset = { name: string; target?: number; deadline?: string } | undefined
+
+/**
+ * 13º e férias de quem não tem carteira assinada: duas metas comuns, prontas
+ * para revisar. O valor sugerido é a média da sobra de meses completos, e o
+ * cartão diz de quais meses saiu; sem dois meses de histórico, vem sem valor.
+ */
+function OwnBenefitsCard({ onPick }: { onPick: (p: GoalPreset) => void }) {
+  const { state } = useStore()
+  if (!suggestsOwnBenefits(state)) return null
+  const missing13 = !hasGoalNamed(state, OWN_13TH)
+  const missingVacation = !hasGoalNamed(state, OWN_VACATION)
+  if (!missing13 && !missingVacation) return null
+  const basis = ownBenefitBasis(state)
+  const target = basis?.monthlyAverage
+  return (
+    <section className="card stack" style={{ marginTop: 12 }} aria-labelledby="own-benefits-title">
+      <h3 id="own-benefits-title">Seu 13º e suas férias</h3>
+      <p className="small muted">
+        Quem trabalha por conta não recebe 13º nem férias pagas. Uma meta para cada um faz você separar um pouco por dia.
+        {basis ? ` Sugestão: ${fmtBRL(basis.monthlyAverage)}, a média do que sobrou por mês em ${listaPtBr(basis.months)}.` : ' Com dois meses de registros, eu sugiro o valor.'}
+      </p>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        {missing13 && <button className="btn btn-soft btn-sm" onClick={() => onPick({ name: OWN_13TH, target, deadline: own13thDeadline() })}>Criar meta {OWN_13TH}</button>}
+        {missingVacation && <button className="btn btn-soft btn-sm" onClick={() => onPick({ name: OWN_VACATION, target })}>Criar meta {OWN_VACATION}</button>}
+      </div>
+    </section>
+  )
+}
+
+const listaPtBr = (xs: string[]) => xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} e ${xs[xs.length - 1]}`
+
 export default function Goals() {
   const { state: savedState, dispatch } = useStore()
   const state=useMemo(()=>stateForGoalDisplay(savedState),[savedState])
   const [creating, setCreating] = useState(false)
+  const [preset, setPreset] = useState<GoalPreset>()
   const goal = useMemo(() => dailyGoal(state), [state])
   const msg = useMemo(() => monthlySavingGoal(state), [state])
   const driverMode = isDriver(state.settings)
@@ -256,8 +290,10 @@ export default function Goals() {
         </div>
       )}
 
-      <Sheet open={creating} onClose={() => setCreating(false)} title="Nova meta">
-        <GoalForm onDone={() => setCreating(false)} />
+      <OwnBenefitsCard onPick={setPreset} />
+
+      <Sheet open={creating || !!preset} onClose={() => { setCreating(false); setPreset(undefined) }} title="Nova meta">
+        <GoalForm key={preset?.name || 'nova'} preset={preset} onDone={() => { setCreating(false); setPreset(undefined) }} />
       </Sheet>
     </div>
   )

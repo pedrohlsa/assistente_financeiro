@@ -9,6 +9,52 @@ import { fuelEfficiency, kmCost, lastFuelPrice, monthStats } from '../services/c
 import { fmtBRL, fmtNum, fromISO, parseMoney } from '../utils/format'
 import { EmptyState, Progress, Sheet, useToast } from '../components/ui'
 import { FuelForm, MaintenanceForm } from '../components/forms'
+import { CAR_RESERVE_GOAL, carKmPerDay, carReserve } from '../services/carReserve'
+import { hasGoalNamed } from '../services/ownBenefits'
+import { Link } from 'react-router-dom'
+import { todayISO, uid } from '../utils/format'
+import { normalizeName } from '../utils/text'
+
+/**
+ * Caixinha do carro: quanto separar por dia para as trocas. O dinheiro separado
+ * vai para a meta "Reserva do carro" — é guardado, não é lucro (regra 5).
+ */
+function CarReserveCard() {
+  const { state, dispatch } = useStore()
+  const toast = useToast()
+  const r = carReserve(state)
+  const goal = state.goals.find(g => normalizeName(g.name) === normalizeName(CAR_RESERVE_GOAL))
+  const insured = state.settings.workPreferences?.insurance === 'Sim'
+  if (!r) {
+    return (
+      <section className="card stack" aria-labelledby="car-reserve-title">
+        <h3 id="car-reserve-title">Caixinha do carro</h3>
+        <p className="small muted">Registre as manutenções com a vida útil em km e a sua média de km por dia: eu digo quanto separar por dia para cada troca.</p>
+      </section>
+    )
+  }
+  const create = () => {
+    if (hasGoalNamed(state, CAR_RESERVE_GOAL)) return
+    dispatch({ type: 'addGoal', g: { id: uid(), name: CAR_RESERVE_GOAL, target: Math.round(r.roundCost * 100) / 100, saved: 0, createdAt: todayISO() } })
+    toast({ text: `Meta "${CAR_RESERVE_GOAL}" criada.` })
+  }
+  return (
+    <section className="card stack" aria-labelledby="car-reserve-title">
+      <h3 id="car-reserve-title">Caixinha do carro</h3>
+      <div className="spread"><span className="muted">Separe por dia</span><strong className="mono-num">{fmtBRL(r.perDay)}</strong></div>
+      <div className="spread"><span className="muted">Por semana</span><span className="mono-num">{fmtBRL(r.perDay * 7)}</span></div>
+      {r.next && (
+        <p className="small">
+          Próxima troca: <strong>{r.next.name}</strong>{r.next.kmLeft === 0 ? ', já vencida' : `, em cerca de ${r.next.daysLeft} ${r.next.daysLeft === 1 ? 'dia' : 'dias'}`}, {fmtBRL(r.next.cost)}.
+        </p>
+      )}
+      <p className="tiny muted">Conta feita com {fmtNum(r.kmPerDay, 0)} km por dia e o custo de cada troca dividido pela vida útil.{insured ? ' Some a franquia do seguro à meta: é o gasto que mais pesa se o carro bater.' : ''}</p>
+      {goal
+        ? <Link className="btn btn-soft btn-sm" to="/metas">Na reserva: {fmtBRL(goal.saved)} de {fmtBRL(goal.target)}</Link>
+        : <button className="btn btn-soft btn-sm" onClick={create}>Criar meta {CAR_RESERVE_GOAL} de {fmtBRL(r.roundCost)}</button>}
+    </section>
+  )
+}
 
 export default function VehicleScreen() {
   const { state, dispatch } = useStore()
@@ -25,6 +71,10 @@ export default function VehicleScreen() {
   const [averageDailyKm, setAverageDailyKm] = useState(state.vehicle?.averageDailyKm ? String(state.vehicle.averageDailyKm) : '')
 
   const kc = useMemo(() => kmCost(state), [state])
+  const kmPerDay = useMemo(() => carKmPerDay(state), [state])
+  // Parte sem dado mostra travessão: "R$ 0,00/km" de combustível sem nenhum
+  // abastecimento parece custo zero, e o total por km fica baixo sem aviso.
+  const porKm = (v: number) => (v > 0 ? `${fmtBRL(v)}/km` : '—')
   const eff = useMemo(() => fuelEfficiency(state), [state])
   const price = lastFuelPrice(state)
   const m = monthStats(state)
@@ -90,19 +140,19 @@ export default function VehicleScreen() {
       <div className="card">
         <h3 className="muted" style={{ marginBottom: 10 }}>Custo real por km</h3>
         <div className="stack small">
-          <div className="spread"><span className="muted">Combustível</span><span className="mono-num">{fmtBRL(kc.fuelPerKm)}/km</span></div>
-          <div className="spread"><span className="muted">Manutenção e desgaste</span><span className="mono-num">{fmtBRL(kc.maintenancePerKm)}/km</span></div>
-          <div className="spread"><span className="muted">Custos fixos (seguro, IPVA...)</span><span className="mono-num">{fmtBRL(kc.fixedPerKm)}/km</span></div>
+          <div className="spread"><span className="muted">Combustível</span><span className="mono-num">{porKm(kc.fuelPerKm)}</span></div>
+          <div className="spread"><span className="muted">Manutenção e desgaste</span><span className="mono-num">{porKm(kc.maintenancePerKm)}</span></div>
+          <div className="spread"><span className="muted">Custos fixos (seguro, IPVA...)</span><span className="mono-num">{porKm(kc.fixedPerKm)}</span></div>
           <div className="divider" />
-          <div className="spread" style={{ fontWeight: 700 }}><span>Custo operacional</span><span className="mono-num">{fmtBRL(kc.operational)}/km</span></div>
-          <div className="spread" style={{ fontWeight: 700 }}><span>Custo total</span><span className="mono-num">{fmtBRL(kc.total)}/km</span></div>
+          <div className="spread" style={{ fontWeight: 700 }}><span>Custo operacional</span><span className="mono-num">{porKm(kc.operational)}</span></div>
+          <div className="spread" style={{ fontWeight: 700 }}><span>Custo total</span><span className="mono-num">{porKm(kc.total)}</span></div>
         </div>
         <div className="grid-2" style={{ marginTop: 12 }}>
           <div className="mini-card" style={{ background: 'var(--warning-soft)', border: 'none' }}>
-            <div className="mini-value">{fmtBRL(kc.minRecommended)}</div><div className="mini-label">Mínimo recomendado/km</div>
+            <div className="mini-value">{kc.minRecommended > 0 ? fmtBRL(kc.minRecommended) : '—'}</div><div className="mini-label">Mínimo recomendado/km</div>
           </div>
           <div className="mini-card" style={{ background: 'var(--positive-soft)', border: 'none' }}>
-            <div className="mini-value">{fmtBRL(kc.comfort)}</div><div className="mini-label">Meta confortável/km</div>
+            <div className="mini-value">{kc.comfort > 0 ? fmtBRL(kc.comfort) : '—'}</div><div className="mini-label">Meta confortável/km</div>
           </div>
         </div>
         <p className="tiny" style={{ marginTop: 10 }}>
@@ -120,7 +170,7 @@ export default function VehicleScreen() {
       <div className="grid-3">
         <div className="mini-card"><div className="mini-value">{eff ? fmtNum(eff) : '—'}</div><div className="mini-label">km/L real</div></div>
         <div className="mini-card"><div className="mini-value">{price ? fmtBRL(price) : '—'}</div><div className="mini-label">Último preço/L</div></div>
-        <div className="mini-card"><div className="mini-value">{fmtBRL(kc.fuelPerKm)}</div><div className="mini-label">Custo/km</div></div>
+        <div className="mini-card"><div className="mini-value">{kc.fuelPerKm > 0 ? fmtBRL(kc.fuelPerKm) : '—'}</div><div className="mini-label">Custo/km</div></div>
       </div>
       {consumptionAlert && (
         <div className="card" style={{ marginTop: 12, borderColor: 'var(--warning)' }}>
@@ -146,6 +196,7 @@ export default function VehicleScreen() {
         <h2>Manutenção</h2>
         <button className="link" onClick={() => setMaintOpen(true)}>+ Registrar</button>
       </div>
+      {state.maintenance.length > 0 && <CarReserveCard />}
       {state.maintenance.length === 0 ? (
         <div className="card">
           <EmptyState scene="driver" text='Nenhuma manutenção registrada. Diga ao assistente: "troquei o óleo por 280 com 84 mil km".' cta="Registrar manutenção" onCta={() => setMaintOpen(true)} />
@@ -159,8 +210,8 @@ export default function VehicleScreen() {
             const next = mi.kmInstalled + mi.lifeKm
             const status = !hasLife ? 'Sem projeção' : pct >= 100 ? 'Troca vencida!' : pct >= 80 ? 'Troca próxima' : 'Em dia'
             const kmLeft = Math.max(next - odometer, 0)
-            const daysLeft = hasLife && (state.vehicle?.averageDailyKm || 0) > 0 ? Math.ceil(kmLeft / state.vehicle!.averageDailyKm!) : 0
-            const reservePerDay = hasLife && (state.vehicle?.averageDailyKm || 0) > 0 ? (mi.cost / mi.lifeKm) * state.vehicle!.averageDailyKm! : 0
+            const daysLeft = hasLife && kmPerDay > 0 ? Math.ceil(kmLeft / kmPerDay) : 0
+            const reservePerDay = hasLife && kmPerDay > 0 ? (mi.cost / mi.lifeKm) * kmPerDay : 0
             return (
               <div key={mi.id} className="card" style={{ padding: '14px 16px' }}>
                 <div className="spread">
@@ -173,7 +224,7 @@ export default function VehicleScreen() {
                       {fmtNum(used, 0)} / {fmtNum(mi.lifeKm, 0)} km · próxima troca aos {fmtNum(next, 0)} km · custo diluído {fmtBRL(mi.cost / mi.lifeKm)}/km
                     </p>
                     <Progress pct={pct} tone={pct >= 100 ? 'danger' : pct >= 80 ? 'warn' : undefined} />
-                    {daysLeft > 0 && <p className="tiny" style={{ marginTop: 7 }}>Pela sua média diária: cerca de {daysLeft} dias · reserve aproximadamente {fmtBRL(reservePerDay)}/dia.</p>}
+                    {daysLeft > 0 && <p className="tiny" style={{ marginTop: 7 }}>Pela sua média de {fmtNum(kmPerDay, 0)} km por dia: cerca de {daysLeft} dias · reserve aproximadamente {fmtBRL(reservePerDay)}/dia.</p>}
                   </>
                 ) : (
                   <p className="tiny" style={{ margin: '4px 0 8px' }}>Vida útil não informada. O registro fica salvo, mas não há projeção de troca nem valor sugerido para reservar.</p>

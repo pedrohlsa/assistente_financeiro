@@ -6,7 +6,7 @@ import React, { useMemo, useState } from 'react'
 import { findGoalByExactName, useStore } from '../store/store'
 import { ConfirmDialog, MoneyInput, useToast } from './ui'
 import { Budget, CategoryType, FinancialGoal, FuelRecord, IntervalUnit, MaintenanceItem, RecurringExpense, Transaction } from '../models/types'
-import { addDays, fromISO, nowPaymentTime, parseMoney, todayISO, uid, fmtBRL } from '../utils/format'
+import { addDays, formatMoneyInput, fromISO, nowPaymentTime, parseMoney, todayISO, uid, fmtBRL } from '../utils/format'
 import { describeRecurrence, occurrencesBetween } from '../services/calc'
 import { validPaymentDate } from '../services/cards'
 import { sentenceCase } from '../utils/text'
@@ -238,14 +238,15 @@ export function MaintenanceForm({ onDone }: { onDone: () => void }) {
   )
 }
 
-export function GoalForm({ onDone, goal }: { onDone: () => void; goal?: FinancialGoal }) {
+/** `preset` preenche uma meta nova sugerida pelo app; o usuário revisa antes de salvar. */
+export function GoalForm({ onDone, goal, preset }: { onDone: () => void; goal?: FinancialGoal; preset?: { name: string; target?: number; deadline?: string } }) {
   const [invalidDeadline, setInvalidDeadline]=useState(false)
   const { state, dispatch } = useStore()
   const toast = useToast()
-  const [name, setName] = useState(goal?.name || '')
-  const [target, setTarget] = useState(goal ? String(goal.target) : '')
+  const [name, setName] = useState(goal?.name || preset?.name || '')
+  const [target, setTarget] = useState(goal ? String(goal.target) : preset?.target ? formatMoneyInput(String(preset.target).replace('.', ',')) : '')
   const [saved, setSaved] = useState(goal ? String(goal.saved) : '')
-  const [deadline, setDeadline] = useState(goal?.deadline || '')
+  const [deadline, setDeadline] = useState(goal?.deadline || preset?.deadline || '')
   const [askDuplicate, setAskDuplicate] = useState(false)
 
   // Nome equivalente ignorando acento, caixa e espaços — "Casa" e "  cása" são a mesma coisa.
