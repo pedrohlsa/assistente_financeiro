@@ -16351,6 +16351,47 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     ))
   }
 
+  // PAD — quanto entrou de salário pede a soma da categoria em reais.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const state = buildState({ profile: 'clt', transactions: [
+      { type: 'income', amount: 2500, category: 'salario', date: yesterday },
+      { type: 'income', amount: 120, category: 'freelance', date: yesterday },
+      { type: 'expense', amount: 300, category: 'alimentacao', description: 'Mercado', date: yesterday },
+      { type: 'income', amount: 1750, category: 'salario', date: beforeYesterday },
+    ] })
+    const cases = [
+      'quanto recebi de salário ontem', 'quanto de salário entrou ontem',
+      'quanto entrou de salário ontem', 'quanto ganhei do meu salário ontem',
+      'quanto caiu de salário ontem', 'qual foi o total de salário recebido ontem',
+      'me diz qnto caiu de salário ontem',
+    ]
+    for (const [i, message] of cases.entries()) {
+      const got = await orchestrate({ state, message, today, remoteEnabled: false })
+      const { response } = got
+      const plan = got.focus?.lastQueryPlan
+      out.push(result(`PAD-total-salario-${i}`, { message, response, plan }, 'R$ 2.500 de salário ontem',
+        response.mode === 'answer' && response.actions.length === 0 && response.reply.includes(fmtBRL(2500))
+        && !response.reply.includes('%') && !response.reply.includes(fmtBRL(2620))
+        && plan?.metric === 'sum' && plan.filter.categories?.join() === 'salario' && plan.period.from === yesterday))
+    }
+    const first = await orchestrate({ state, message: cases[0], today, remoteEnabled: false })
+    const next = await orchestrate({ state, message: 'e anteontem', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    out.push(result('PAD-total-salario-retoma', { first, next }, 'R$ 1.750 de salário anteontem', next.response.mode === 'answer'
+      && next.response.actions.length === 0 && next.response.reply.includes(fmtBRL(1750)) && !next.response.reply.includes('%')))
+
+    const share = await orchestrate({ state, message: 'quanto meu salário representa do que eu recebi ontem', today, remoteEnabled: false })
+    out.push(result('PAD-total-salario-participacao', share, '95,4% das receitas de ontem', share.response.mode === 'answer'
+      && share.response.actions.length === 0 && /95[,.]4\s*%/.test(share.response.reply) && share.focus?.lastQueryPlan?.metric === 'share'))
+    const empty = await orchestrate({ state: buildState({ profile: 'clt' }), message: cases[0], today, remoteEnabled: false })
+    out.push(result('PAD-total-salario-vazio', empty, 'Sem lançamento de salário ontem', empty.response.mode === 'answer'
+      && empty.response.actions.length === 0 && /nenhum lan[çc]amento|n[ãa]o tenho entrada de sal[áa]rio/i.test(empty.response.reply)))
+  }
+
   return out
 }
 

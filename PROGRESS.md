@@ -8304,3 +8304,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “A empresa depositou meu salário ontem 2700 mas só entrou 2000” mantém os dois valores fora da proposta e pergunta qual crédito realmente entrou e quando.
 - “A firma me depositou o salário da minha irmã” deixava R$ 2.700 em Salário. Agora explica que o salário é de outra pessoa.
 - A correção “na verdade foi dois mil e quinhentos” mantém a categoria e o dia. A consulta do caixa só encontra R$ 2.500 após confirmação.
+
+### Total de salário em reais no CLT (PAD)
+
+- “Quanto recebi de salário ontem”, “quanto de salário entrou ontem” e “me diz qnto caiu de salário ontem” devolviam participação de 100% sobre todas as entradas. Agora somam somente Salário, dentro do dia pedido.
+- Com R$ 2.500 de salário e R$ 120 de freela no dia, a resposta traz R$ 2.500. “E anteontem” preserva o filtro e encontra os R$ 1.750 daquela data.
+- “Quanto meu salário representa do que eu recebi ontem” continua sendo uma pergunta de participação e retorna 95,4%. Sem salário registrado, a resposta informa a falta de entrada.

@@ -960,12 +960,23 @@ function janelaParaGrupo(group: QueryGroup, hoje: string): QueryPeriod | null {
 const janelaAberta = (hoje: string): QueryPeriod =>
   ({ from: addDays(hoje, -1800), to: addDays(hoje, 1800), label: 'até agora', grain: 'range' })
 
+const SALARY_RECEIPT_VERB = String.raw`(?:recebi|ganhei|entrou|caiu|foi\s+(?:pago|depositado))`
+const SALARY_TOPIC = String.raw`(?:de\s+|do\s+(?:meu\s+)?)salario\b`
+const SALARY_AMOUNT_QUESTION = new RegExp(
+  String.raw`^((?:e\s+)?)(?:quanto\s+(?:que\s+)?(?:(?:eu\s+)?${SALARY_RECEIPT_VERB}\s+${SALARY_TOPIC}|${SALARY_TOPIC}\s+${SALARY_RECEIPT_VERB})|(?:qual\s+(?:foi\s+)?o\s+)?total\s+${SALARY_TOPIC}\s+recebido)\b`,
+)
+const EXPLICIT_SHARE_QUESTION = /\b(?:represent\w*|proporcao|percentual|porcentagem)\b|%/
+
 export function planQuery(state: AppState, input: string, ctx: PlanContext = {}): PlannedQuery | null {
   const hoje = ctx.today || todayISO()
   if (!looksLikeDataQuestion(input)) return null
 
   const driver = isDriver(state.settings)
   let normalized = normalizeQuery(input)
+  // “De salário” identifica a categoria quando a pergunta pede o crédito recebido.
+  const salaryAsCategory = state.settings.profile === 'clt' && !EXPLICIT_SHARE_QUESTION.test(normalized)
+    && SALARY_AMOUNT_QUESTION.test(normalized)
+  if (salaryAsCategory) normalized = normalized.replace(SALARY_AMOUNT_QUESTION, '$1quanto recebi de salario')
   if (state.settings.profile === 'autonomo' && /\b(?:recebi|entrou|entraram|caiu|ganhei)\b/.test(normalized)) {
     normalized = normalized.replace(/\bde\s+cada\s+aluguel\b/, 'de aluguel por origem')
   }
@@ -1097,7 +1108,7 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
   // denominador no texto fazia o leitor de verbo classificar a pergunta inteira
   // como receita — e a resposta era 100%, aritmeticamente impecável e inútil.
   // "Do que eu FATURO", "do que eu ganho": o mesmo denominador, dito com verbo.
-  const baseProporcao = t0.match(/\bd[aeo]s?\s+(?:minhas?\s+|meus?\s+)?(?:receitas?|entradas?|renda|faturamento|ganhos|salario)\b|\bd[aeo]\s+que\s+(?:eu\s+)?(?:faturo|ganho|recebo|tiro|fa[cç]o)\b/)
+  const baseProporcao = salaryAsCategory ? null : t0.match(/\bd[aeo]s?\s+(?:minhas?\s+|meus?\s+)?(?:receitas?|entradas?|renda|faturamento|ganhos|salario)\b|\bd[aeo]\s+que\s+(?:eu\s+)?(?:faturo|ganho|recebo|tiro|fa[cç]o)\b/)
   if (baseProporcao) rest.consome(baseProporcao[0])
 
   // ---- 2/3/4) métrica, fonte e agrupamento -------------------------------
