@@ -16543,6 +16543,33 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       future.response.mode === 'answer' && !future.response.actions.length && /horário real de saída/i.test(future.response.reply)))
   }
 
+  // GAQ — a data dita para cada plataforma limita os próprios lançamentos.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 201.11, date: '2026-11-24' },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 202.22, date: today },
+      { type: 'income', category: 'corridas', description: '99', amount: 98.11, date: '2026-11-24' },
+      { type: 'income', category: 'corridas', description: '99', amount: 144.22, date: today },
+      { type: 'income', category: 'corridas', description: '99', amount: 147.33, date: '2026-11-22' },
+      { type: 'income', category: 'corridas', description: 'inDrive', amount: 61.23, date: '2026-11-24' },
+    ] })
+    for (const [i, [message, first, second, wrong]] of ([
+      ['quanto fiz na Uber ontem e na 99 hoje?', 'Uber ontem: R$ 201,11', '99 hoje: R$ 144,22', '98,11'],
+      ['quanto recebi ontem no inDrive e hoje na Uber?', 'inDrive ontem: R$ 61,23', 'Uber hoje: R$ 202,22', '201,11'],
+      ['quanto ganhei na Uber dia 24 e na 99 dia 22?', 'Uber em 24/11/2026: R$ 201,11', '99 em 22/11/2026: R$ 147,33', '144,22'],
+      ['compara Uber ontem com 99 hoje?', 'Uber ontem: R$ 201,11', '99 hoje: R$ 144,22', '98,11'],
+      ['quanto fiz na Uber hoje e na 99 anteontem?', 'Uber hoje: R$ 202,22', '99 anteontem: sem receita registrada', '144,22'],
+      ['quanto fiz ontem na Uber e quanto caiu hoje da 99?', 'Uber ontem: R$ 201,11', '99 hoje: R$ 144,22', '98,11'],
+      ['quanto a Uber pagou ontem e quanto a 99 pagou hoje?', 'Uber ontem: R$ 201,11', '99 hoje: R$ 144,22', '98,11'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const reply = r.response.reply.replace(/\u00a0/g, ' ')
+      out.push(result('GAQ-dia-por-plataforma-' + i, { message, response: r.response }, [first, second],
+        r.response.mode === 'answer' && !r.response.actions.length && reply.includes(first) && reply.includes(second) && !reply.includes(wrong)))
+    }
+  }
+
   return out
 }
 

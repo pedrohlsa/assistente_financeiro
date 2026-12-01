@@ -8261,3 +8261,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Ontem saí pra rodar às 7 da manhã e parei às 3 da tarde” prepara 8 horas de trabalho no dia informado. Antes, o assistente podia cair na ajuda ou só propor o ganho dito junto.
 - O assistente pede os dias e horários se o fim parece cair no dia seguinte. Se a hora de parar ainda é planejada, pede o horário real depois da jornada.
 - Uma sondagem avulsa passou em 72 confirmações. Variou as frases de início, a posição da data, as horas e os números de ganho e quilometragem, e conferiu as ações salvas.
+
+### Um dia por plataforma na mesma consulta (`GAQ`)
+
+- “Quanto fiz na Uber ontem e na 99 hoje?” consulta cada plataforma no próprio dia. Antes, a resposta podia usar ontem para as duas ou recorrer ao mês em perguntas com “dia 24” e “dia 22”.
+- A resposta mostra o valor confirmado de cada plataforma com a data correspondente. Quando falta receita registrada para uma delas no dia pedido, avisa nessa linha.
+- Uma sondagem de 288 consultas variou os apps, os dias, a frase e a ausência de receita. Todas retornaram apenas os valores do aplicativo e do dia pedidos.
