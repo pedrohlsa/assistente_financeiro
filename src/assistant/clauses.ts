@@ -622,6 +622,17 @@ const INTRA_CORRECTION =
 const CORRECTION_START = new RegExp(String.raw`^\s*(?:${INTRA_CORRECTION}|era\b)`, 'i')
 const CORRECTION_CONTRAST = /^\s*n[ãa]o\s+(?:foi|era)\s+[^.!?]+?\s+(?:foi|era)\s+([^.!?]+)[.!?]*$/i
 const CORRECTED_AMOUNT = /^(?:r\$\s*)?(\d+(?:[.,]\d+)*)(?:\s*(?:reais?|contos?)\b)?/i
+const CUBIC_METERS = String.raw`(?:m[³3]|m\^3|metros?\s+c[uú]bicos?)(?![\wÀ-ÿ])`
+const GNV_VOLUME = String.raw`(?<volume>\d+(?:[.,]\d+)*)\s*${CUBIC_METERS}\s+(?:de\s+)?gnv\b`
+const GNV_UNIT_PRICE = String.raw`(?:\s+a\s+(?<price>${RECORD_NUMBER})(?:\s+(?:por|o)\s+${CUBIC_METERS})?)?`
+const REFUEL_METHOD = String.raw`(?:\s+(?:no\s+(?:pix|d[ée]bito)|em\s+dinheiro))?`
+const GNV_PAID_VERB = String.raw`(?:\s*,\s*|\s+)(?:e\s+)?(?:j[áa]\s+)?paguei`
+const GNV_TOTAL = String.raw`(?:(?:\s+por|${GNV_PAID_VERB})\s+(?<paid>${RECORD_NUMBER})${REFUEL_METHOD})?`
+const CUBIC_GNV = new RegExp(GNV_VOLUME, 'i')
+const GNV_PAYMENT_TAIL = String.raw`(?=\s*(?:$|[.!?,;]|(?:e|hoje|hj|ontem|anteontem|amanh[ãa]|dia|daqui|isso|valeu?)(?![\wÀ-ÿ])))`
+const CUBIC_GNV_PAYMENT = new RegExp(String.raw`${GNV_VOLUME}${GNV_UNIT_PRICE}${GNV_PAID_VERB}\s+${RECORD_NUMBER}${REFUEL_METHOD}(?![\d.,]*\d)${GNV_PAYMENT_TAIL}`, 'gi')
+const CUBIC_GNV_REFUEL = new RegExp(String.raw`^(?:eu\s+)?(?:j[áa]\s+)?(?:abasteci|botei|coloquei|pus|completei\s+com)\s+${GNV_VOLUME}${GNV_UNIT_PRICE}${GNV_TOTAL}[.!]*$`, 'i')
+const CUBIC_GNV_DESCRIPTION = /^GNV \([\d.,]+ m³\)$/
 
 const PROTECTED: RegExp[] = [
   CREDIT_RETURN_DESTINATION,
@@ -638,6 +649,9 @@ export function segment(text: string, today = todayISO(), driver?: boolean): { t
     for (const m of text.matchAll(re)) {
       if (m.index !== undefined) guarded.push([m.index, m.index + m[0].length])
     }
+  }
+  if (driver) {
+    for (const m of text.matchAll(CUBIC_GNV_PAYMENT)) guarded.push([m.index, m.index + m[0].length])
   }
   const inside = (i: number) => guarded.some(([a, b]) => i > a && i < b)
 
@@ -1600,6 +1614,11 @@ function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolea
     })
   }
   if (clause.actions.some(a => !['income', 'expense', 'fuel', 'maintenance', 'saving', 'work'].includes(a.kind))) return []
+  // A leitura de GNV em m³ exige uma cláusula inteira. O volume e o preço
+  // unitário já foram usados na leitura e não são outras despesas.
+  const [only] = clause.actions
+  if (driver && clause.actions.length === 1 && only?.kind === 'expense' && only.category === 'combustivel'
+    && CUBIC_GNV_DESCRIPTION.test(only.description || '')) return []
   // Sem leitura local, a frase segue para o planejador remoto. A guarda só
   // impede que uma ação PARCIAL feche a cláusula e esconda outro valor.
   if (!clause.actions.length) return []
@@ -1782,6 +1801,21 @@ function reconcileRefuelPayment(clauses: AnalyzedClause[], today: string): void 
         { label: 'Não, vou corrigir', value: 'nao', actions: [], reply: 'Certo. Me diga o valor e o que foi pago.' }],
     }
   }
+}
+
+function readCubicGnv(text: string): { expense?: Extract<ParsedAction, { kind: 'expense' }>; calculated?: number } | undefined {
+  if (!CUBIC_GNV.test(text)) return undefined
+  const fields = text.match(CUBIC_GNV_REFUEL)?.groups
+  if (!fields) return {}
+  const volume = Number(fields.volume.replace(',', '.'))
+  const price = fields.price ? parseMoney(fields.price) : undefined
+  const paid = fields.paid ? parseMoney(fields.paid) : undefined
+  const calculated = price === undefined ? undefined : Math.round(volume * price * 100) / 100
+  const amount = paid ?? calculated
+  if (!(volume > 0) || !Number.isFinite(volume) || !amount || amount < 0 || !Number.isFinite(amount)) return {}
+  // FuelRecord mede litros. Guardar m³ como litros adulteraria os indicadores.
+  const expense = { kind: 'expense' as const, amount, category: 'combustivel', description: `GNV (${fields.volume} m³)` }
+  return { expense, calculated }
 }
 
 export function analyzeMessage(
@@ -2008,7 +2042,9 @@ export function analyzeMessage(
     const comando = canShareContext ? cashPairCommand(expenseFirst, linkedPair ? inheritedKind : undefined) : expenseFirst
     const businessAction = opts?.business && canShareContext && !looksRecurring(part.text) && !declaresIntention(part.text)
       ? parseBusinessEntry(comandoPrincipal, spokenPayerName) : undefined
-    const parsed: ReturnType<typeof parseNaturalFull> = businessAction ? { actions: [businessAction] } : unclearDirection ? { actions: [], ambiguity: undefined }
+    const cubicGnv = opts?.driver ? readCubicGnv(comandoPrincipal) : undefined
+    const parsed: ReturnType<typeof parseNaturalFull> = cubicGnv ? { actions: canShareContext && cubicGnv.expense ? [cubicGnv.expense] : [] }
+      : businessAction ? { actions: [businessAction] } : unclearDirection ? { actions: [], ambiguity: undefined }
       : parseNaturalFull(comando, { driver: opts?.driver, dayHint, inheritedKind })
     if (sentAmount > 0) {
       parsed.actions = financialEventActions('pix', sentAmount, !!opts?.driver)
@@ -2515,6 +2551,29 @@ export function analyzeMessage(
           ? { ...action, time } : action
         ambiguity.pendingActions = ambiguity.pendingActions?.map(atTime)
         ambiguity.options = ambiguity.options.map(option => ({ ...option, actions: option.actions?.map(atTime) }))
+      }
+    }
+    if (cubicGnv && canShareContext && passado) {
+      const expense = actions.find(a => a.kind === 'expense')
+      const calculated = cubicGnv.calculated
+      if (!cubicGnv.expense || datasSeparadas) {
+        actions = []
+        ambiguity = { question: datasSeparadas || dateAmbiguity || temporal
+          ? 'Em que dia você pagou o GNV e qual foi o total pago?'
+          : 'Quanto você pagou pelo GNV? Diga o volume em m³ e o total pago.', options: [] }
+        if (datasSeparadas) {
+          temporal = undefined
+          dateAmbiguity = undefined
+        }
+      } else if (expense && calculated !== undefined && expense.amount !== calculated) {
+        actions = []
+        ambiguity = dateAmbiguity || temporal
+          ? { question: 'Em que dia você pagou o GNV e qual foi o total pago?', options: [] }
+          : { field: 'financial-event',
+            question: `Os ${fmtBRL(expense.amount)} foram o total pago pelo GNV? Pelo volume e pelo preço por m³, a conta dá ${fmtBRL(calculated)}.`,
+            options: [{ label: 'Sim, foi o total', value: 'sim', actions: [expense] },
+              { label: 'Não, vou corrigir', value: 'nao', actions: [], reply: 'Certo. Me diga o volume e o total pago.' }],
+          }
       }
     }
     if (opts?.driver && !isQuestion && !passado && temporal?.plan && DRIVER_RECEIPT_PLAN.test(part.text)) ambiguity = undefined

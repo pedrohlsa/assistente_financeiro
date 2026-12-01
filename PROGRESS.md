@@ -8362,3 +8362,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Abasteci 20 L a 5,89” prepara 20 litros e R$ 117,80. Antes, o volume podia entrar como R$ 20 e o preço por litro ficar sem destino.
 - A leitura também aceita “22l de etanol”, volumes decimais e o total dito depois de “por”. Data, tipo de combustível e quilometragem ficam ligados às ações correspondentes.
 - Em 108 confirmações simuladas, a quantidade, o total, o preço unitário, a data e o tipo de combustível foram conferidos no registro salvo.
+
+### GNV medido em metros cúbicos (`GBH`)
+
+- “Abasteci 12 m³ de GNV e paguei 54,00” prepara uma despesa de R$ 54,00 em Combustível. Antes, os 12 m³ podiam virar um abastecimento de R$ 12,00 além da despesa paga.
+- A descrição conserva o volume em m³. O histórico de abastecimentos medidos em litros mantém sua unidade. O assistente pede o total quando só recebe o volume e pede confirmação quando a conta pelo preço unitário diverge do total informado.
+- Os dez casos reproduziram o defeito antes das correções. A guarda cobre pagamento ditado depois de vírgula, hipótese e datas conflitantes. Em 216 confirmações simuladas, o valor e a data da despesa ficaram corretos com `m³`, `m3`, `m^3` ou “metros cúbicos”.

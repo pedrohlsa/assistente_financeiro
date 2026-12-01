@@ -10,7 +10,10 @@
 | “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
-| “abasteci 12 m³ de GNV e paguei 54,00” | Propôs R$ 12 de abastecimento e mais R$ 54 de despesa. | Os 12 são metros cúbicos. O registro de combustível só tem campo em litros. Preservar os R$ 54 sem guardar o volume na unidade errada. |
+| “abasteci 12 m³ de GNV e paguei 54,00” | GBH passou a propor uma despesa de R$ 54,00 em Combustível e guardar 12 m³ na descrição. | Um histórico próprio de consumo e preço por m³ exigiria suporte à unidade no modelo de abastecimento. |
+| “paguei 69,75 do seguro hoje e 54,80 amanhã” | Propôs os dois valores para hoje e avisou sobre amanhã. | Isolar o valor com data futura quando o segundo item reaproveita o verbo do primeiro. Próximo lote. |
+| “troquei o óleo com 87.500 km e a próxima troca é com 92.500 km” | Propôs manutenção de R$ 92.500,00 com 87.500 km. | Tratar a próxima troca como quilometragem de referência e pedir o custo do serviço se ele não foi informado. |
+| “o pedágio deu 12,90 mas o passageiro pagou” | Propôs uma despesa de R$ 12,90 para o motorista. | Distinguir o pagamento direto do passageiro do caso em que o motorista paga e recebe reembolso. |
 
 ## Negócio próprio
 

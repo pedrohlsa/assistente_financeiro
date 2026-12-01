@@ -17022,6 +17022,50 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // GBH — GNV medido em m³ conserva o total sem contaminar o histórico em litros.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, volume, date, km]] of ([
+      ['abasteci 12 m³ de GNV e paguei 54,00', 54, '12', today, 0],
+      ['abasteci 12 m3 de gnv a 4,50 paguei 54', 54, '12', today, 0],
+      ['coloquei 12 metros cúbicos de GNV por 54 reais', 54, '12', today, 0],
+      ['ontem botei 12,5 m^3 de GNV a 4,58', 57.25, '12,5', '2026-11-24', 0],
+      ['rodei 150 km e abasteci 10 m³ de GNV e paguei 48,50 no Pix', 48.5, '10', today, 150],
+      ['ontem abasteci 12 m³ de GNV a 4,75 e paguei 55', 55, '12', '2026-11-24', 0],
+      ['abasteci 12 m³ de GNV, paguei 54,00', 54, '12', today, 0],
+    ] as const).entries()) {
+      const first = await orchestrate({ state, today, message, remoteEnabled: false })
+      const r = i === 5 ? await orchestrate({ state, today, message: 'sim', pending: first.response.actions,
+        pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined, remoteEnabled: false }) : first
+      const { state: saved } = applyBatchPure(state, r.response.actions, { now: { date: today, time: '12:00' } })
+      const [expense] = saved.transactions
+      out.push(result('GBH-gnv-metros-cubicos-' + i, { message, first: first.response, response: r.response, expense },
+        'O total pago gera uma despesa de GNV com o volume na descrição e sem lançar litros',
+        (i !== 5 || (first.response.mode === 'clarify' && !first.response.actions.length && first.response.reply.includes('57,00')))
+        && r.response.mode === 'propose_actions' && !r.response.unresolved.length
+        && !saved.fuelRecords.length && saved.transactions.length === 1 && expense?.amount === amount
+        && expense.type === 'expense' && expense.category === 'combustivel' && expense.date === date
+        && expense.description?.includes(volume + ' m³')
+        && (saved.workSessions[0]?.km ?? 0) === km))
+    }
+    const message = 'abasteci 12 m³ de GNV'
+    const r = await orchestrate({ state, today, message, remoteEnabled: false })
+    out.push(result('GBH-gnv-sem-total', { message, response: r.response }, 'Pergunta quanto foi pago sem sugerir R$ 12',
+      r.response.mode === 'clarify' && !r.response.actions.length && /quanto você pagou/i.test(r.response.reply)))
+    const hypothetical = 'se eu abasteci 12 m³ de GNV e paguei 54 isso vale a pena?'
+    const answer = await orchestrate({ state, today, message: hypothetical, remoteEnabled: false })
+    out.push(result('GBH-gnv-em-hipotese', { message: hypothetical, response: answer.response },
+      'Não transforma a parte do pagamento hipotético em despesa', !answer.response.actions.length
+      && (answer.response.mode !== 'clarify' || !answer.response.clarification.pendingActions?.length)))
+    const deferred = 'hoje abasteci 12 m³ de GNV e paguei 54 amanhã'
+    const ask = await orchestrate({ state, today, message: deferred, remoteEnabled: false })
+    out.push(result('GBH-gnv-com-data-de-pagamento-incerta', { message: deferred, response: ask.response },
+      'Com duas datas conflitantes, pede dia e total sem sugerir uma despesa genérica',
+      ask.response.mode === 'clarify' && !ask.response.actions.length && !ask.response.clarification.pendingActions?.length
+      && /em que dia você pagou o gnv/i.test(ask.response.reply)))
+  }
   return out
 }
 
