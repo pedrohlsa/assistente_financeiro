@@ -34,7 +34,7 @@ import { buildPersonalModel, adaptiveEnabled } from '../personalModel'
 import { pareceChegada, pedeProximaEntrada } from '../arrival'
 import { COMBUSTIVEL_POR_DIA_TRABALHADO, DIAS_DE_CORRIDA, DIA_TIPICO, PEDE_ALVO, PEDE_DIAS_TRABALHADOS, PEDE_HODOMETRO, PEDE_HORARIO, PEDE_MINIMO_POR_KM, PEDE_PREJUIZO_DE_RODAR, PRECO_DO_LITRO } from '../driverInsights'
 import { pedeCustoMensalDoVeiculo } from '../vehicleCost'
-import { pedeAteOSalario, pedeFimDoMes, guardarEsteMes, pedeAntecipacaoDeFatura, pedeContaQueAperta, pedeContasAPagar, pedeContasFixas, pedeDividaTotal, pedeFimDoParcelamento, pedeListaDeParcelamentos, pedeQuantoPossoGastar, pedeLimite, pedeMaiorParcela, pedeSobraSemCombustivel, pedeReservaDeCaixa, pedeTotalGuardado, perguntaDeFatura, perguntaDeManutencao, planoDeGuardar } from '../cashQuestions'
+import { pedeAteOSalario, pedeFimDoMes, guardarEsteMes, pedeAntecipacaoDeFatura, pedeContaQueAperta, pedeContasAPagar, pedeContasFixas, pedeDividaTotal, pedeEntradasPrevistas, pedeSaldoFuturo, pedeFimDoParcelamento, pedeListaDeParcelamentos, pedeQuantoPossoGastar, pedeLimite, pedeMaiorParcela, pedeSobraSemCombustivel, pedeReservaDeCaixa, pedeTotalGuardado, perguntaDeFatura, perguntaDeManutencao, planoDeGuardar } from '../cashQuestions'
 import {
   currentMonthToDate, mesAFrente, monthPeriod, nextMonths, parseFutureMonth, parsePeriod, previousPeriod,
 } from './period'
@@ -278,7 +278,7 @@ export function looksLikeDataQuestion(input: string): boolean {
   // procurava o texto "indo".
   if (/\b(?:estou|to|tou)\s+(?:indo|rendendo|lucrando)\s+(?:mais|melhor|pior|menos|bem|mal)\b/.test(t)) return false
   if (pedeAteOSalario(t) || pedeFimDoMes(t) || guardarEsteMes(t) !== null || pedeReservaDeCaixa(t) || pedeContaQueAperta(t) || pedeTotalGuardado(t) || (fatura && !faturaDaJanela) || pedeAntecipacaoDeFatura(t)
-    || pedeContasAPagar(t) || planoDeGuardar(t) || perguntaDeManutencao(t)
+    || pedeContasAPagar(t) || pedeEntradasPrevistas(t) || pedeSaldoFuturo(t) || planoDeGuardar(t) || perguntaDeManutencao(t)
     || pedeContasFixas(t) || pedeSobraSemCombustivel(t) || pedeLimite(t)
     || pedeFimDoParcelamento(t) || pedeMaiorParcela(t) || pedeDividaTotal(t) || pedeListaDeParcelamentos(t)
     || pedeQuantoPossoGastar(t)) return false
@@ -1353,6 +1353,14 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
     if (!previsaoNoPassado) period = { ...period, from: period.from < hoje ? hoje : period.from, future: true }
   }
 
+  // Gasto num período INTEIRAMENTE futuro ("mês que vem", "próximos 7 dias")
+  // é o que está cadastrado para vencer: procurar lançamento feito respondia
+  // "não tenho nenhum lançamento" a quem tem conta fixa vencendo.
+  const previsaoDeGasto = source === 'transactions' && metrica.valor.txType?.length === 1
+    && metrica.valor.txType[0] === 'expense' && !!period.future && period.from >= hoje
+    && !/\b(?:gastei|paguei|comprei|saiu|torrei)\b/.test(t0)
+  if (previsaoDeGasto) source = 'recurring'
+
   // ---- 6) período de comparação ------------------------------------------
   let comparePeriod: QueryPeriod | undefined
   if (pedeComparacao) {
@@ -1387,7 +1395,7 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
 
   // ---- 7) filtros --------------------------------------------------------
   const filter: QueryFilter = {}
-  if (previsaoDeReceita) filter.plannedOnly = true
+  if (previsaoDeReceita || previsaoDeGasto) filter.plannedOnly = true
   if (source === 'transactions' || source === 'recurring') {
     filter.txType = metric === 'net' ? ['income', 'expense'] : metrica.valor.txType
   }
@@ -1958,6 +1966,7 @@ function rotulo(
           : source === 'goals' && field === 'saved' ? 'Guardado nas metas'
           : source === 'goals' && field === 'target' ? 'Valor das metas'
           : source === 'recurring' && filter.txType?.length === 1 && filter.txType[0] === 'income' ? 'Entradas previstas'
+          : source === 'recurring' && filter.txType?.length === 1 && filter.txType[0] === 'expense' && filter.plannedOnly ? 'Contas previstas'
           // "Trabalho: 95" não dizia se eram viagens, km ou horas.
           : source === 'work' && field === 'trips' ? 'Viagens'
           : source === 'work' && field === 'km' ? 'Km rodados'

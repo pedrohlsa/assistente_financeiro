@@ -8405,6 +8405,29 @@ Bloco `LAC-` (17 casos) no fim de `adversarial-real.ts`. Os 16 que descrevem def
 - **"A Casa 2 pagou SÓ 1000"** caía na ajuda: o advérbio entre o verbo e o valor sai antes da leitura (motorista fora).
 
 Visto e não mexido:
-- Enquanto só uma parte do aluguel entrou, "entradas previstas" e o saldo estimado ainda contam o valor cadastrado inteiro: a parte já recebida aparece como realizada e o vencimento como previsto. Abater a parte da previsão mexe no cálculo de recorrentes de `calc.ts` e ficou para outra rodada.
+- ~~Enquanto só uma parte do aluguel entrou, "entradas previstas" e o saldo estimado ainda contam o valor cadastrado inteiro.~~ — resolvido na seção seguinte.
 - "Quanto rendeu cada casa?" sem período responde o mês corrente; só o RANKING ("mais", "melhor") e o presente habitual usam 3 meses.
 - O cabeçalho do agrupamento por origem diz "por origem", não "por casa".
+
+### A parte recebida abate a previsão (01/12, Claude)
+
+- **Fonte única**: `partialReceipts()` e `occurrenceAmount()` em `calc.ts`. Uma entrada avulsa "Parte de …" (a que o assistente grava quando o inquilino paga só uma parte) abate a ocorrência prevista da mesma origem. Cada parte pertence à ocorrência mais antiga entre 45 dias antes e 20 dias depois dela que ainda estava em aberto quando a parte entrou: o pagamento atrasado vai para o mês devido, e a parte de um mês já fechado não abate o seguinte. Só ENTRADA: conta paga em parte continua como antes (inclusive no motorista, regra 2).
+- Usam o valor que falta: `upcomingIncomes`/`upcomingBills` (Home, Planejamento, notificações, previsão do mês), `monthlyProjections`, a fonte `recurring` da consulta, a janela de entradas do simulador, o valor padrão do `recurring-confirm` no executor e no orquestrador ("recebi o aluguel da Casa 2" confirma os R$ 2.000 que faltam, dizendo que R$ 1.000 já tinham entrado), e o "a Casa 2 já pagou?" ("Só em parte: … faltam R$ 2.000,00 de R$ 3.000,00").
+- **Card de pendência**: `PendingRecurring.received` (opcional). O card pergunta pelo restante, o botão vira "Confirmar o restante" e o valor sugerido é o que falta. Antes, confirmar pelo card depois de uma parte lançava o aluguel inteiro de novo (R$ 4.000 para um aluguel de R$ 3.000).
+- O orquestrador deixou de ter a própria busca de partes (`partesRecebidas`) e usa a de `calc.ts`.
+- Bloco `PAR-` (7 casos). Os cinco primeiros falharam no código de `b0f56b9`; `PAR-ja-pagou-antes-do-vencimento` foi escrito logo depois de a leitura mostrar o "Sim" para uma parte paga antes do vencimento; `PAR-parte-nao-passa-para-o-mes-seguinte` é guarda.
+- No navegador (5202, dados fictícios): o card mostra "R$ 1.000,00 de R$ 3.000,00 já entraram. O restante, R$ 2.000,00…", as próximas entradas mostram +R$ 2.000 e o saldo estimado R$ 3.500. "Confirmar o restante" gravou R$ 2.000 ligados ao vencimento, e o saldo estimado continuou R$ 3.500.
+
+Visto e não mexido (já era assim antes desta rodada, conferido no código de `b0f56b9`) — resolvido na seção seguinte:
+- ~~"Quanto vou receber nos próximos 30 dias?" responde com o rótulo e a janela "até o fim deste mês".~~
+- ~~"Quais entradas eu tenho previstas?" lista as últimas entradas REALIZADAS.~~
+- ~~"Como vai ficar meu saldo no fim do mês?" diz que "nada cadastrado vence até" daqui a uma semana e ignora a entrada prevista.~~
+
+### Perguntas de previsão (01/12, Claude)
+
+Bloco `PRV-` (10 casos), todos vermelhos no código de `b0f56b9`; os quatro últimos foram escritos logo depois de a leitura das respostas revelar o defeito.
+
+- **"Próximos N dias/semanas"** (`parsePeriod`): janela de hoje para a frente, com o rótulo dela ("nos próximos 30 dias", "nas próximas 2 semanas"). Antes não era lida e virava "até o fim deste mês" — no dia 28, três dias com o rótulo de outra pergunta. Meses continuam com a projeção mensal.
+- **Gasto num período inteiramente futuro** ("quanto vou gastar mês que vem", "nos próximos 7 dias") soma as contas fixas cadastradas (`source: 'recurring'`, rótulo "Contas previstas"), dizendo que cartão, parcelas e gasto do dia a dia ficam de fora. Antes respondia "não tenho nenhum lançamento" a quem tinha conta vencendo.
+- **Lista de entradas previstas** (`pedeEntradasPrevistas` em `cashQuestions.ts`, `entradasPrevistas` em `ai.ts`): "quais entradas eu tenho previstas", "o que eu ainda tenho pra receber", "quem ainda vai me pagar". Mostra o que venceu sem confirmação e o que cai em 31 dias, cada um pelo que falta ("R$ 2.000,00 (de R$ 3.000,00; R$ 1.000,00 já entrou)"). Antes listava as entradas já recebidas. O título dessa lista agora concorda: "Suas últimas entradas".
+- **Saldo futuro** (`pedeSaldoFuturo`): além de "quanto vou ter dia 30", entende "como vai ficar meu saldo no fim do mês" e "meu saldo vai ficar em quanto dia 30", com saldo de hoje + entradas cadastradas − o que vence. A consulta não pega mais essas frases (respondia a projeção de seis meses). "Com quanto vou terminar o mês" é a previsão do fim do mês, não a ajuda.

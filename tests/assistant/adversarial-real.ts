@@ -4,7 +4,7 @@ import type { AppState, ParsedAction } from '../../src/models/types'
 import { orchestrate } from '../../src/assistant/orchestrator'
 import { segment } from '../../src/assistant/clauses'
 import { findDate } from '../../src/assistant/dates'
-import { fuelCostBasis, analyzeRide, balanceOutlook, balanceOutlookText, budgetUsage, cashObligationsUntil, dailyGoal as dailyGoalCalc, categoryBreakdown, currentBalance, kmCost, monthlySavingGoal, monthlyProjections, occurrencesBetween, pendingRecurrings, periodStats, possibleRecurringTransactions, recurringLinkAction, transactionOccurrence, upcomingBills } from '../../src/services/calc'
+import { fuelCostBasis, analyzeRide, balanceOutlook, balanceOutlookText, budgetUsage, cashObligationsUntil, dailyGoal as dailyGoalCalc, categoryBreakdown, currentBalance, kmCost, monthlySavingGoal, monthlyProjections, occurrencesBetween, pendingRecurrings, periodStats, possibleRecurringTransactions, recurringLinkAction, transactionOccurrence, upcomingBills, upcomingIncomes } from '../../src/services/calc'
 import { buildInstallments, cardInvoice, cardOutstanding, cardsOverview, commitmentTimeline, futureInstallmentPaymentDate, futureInvoicePaymentDate, invoiceOpenAmount, planProgress, splitInstallmentAmounts } from '../../src/services/cards'
 import { applyBatchPure } from '../../src/assistant/execute'
 import { buildCapabilities } from '../../src/assistant/capabilities'
@@ -17478,6 +17478,135 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const ticket = await responde(salao(), ['qual meu ticket médio?'])
     out.push(result('LAC-ticket-medio', ticket.reply.slice(0, 160), 'R$ 74,00 por atendimento (R$ 740 em 10 atendimentos)',
       /74,00/.test(ticket.reply)))
+  }
+
+  // PAR — a parte recebida ABATE a previsão (01/12). Depois do bloco LAC a
+  // parte virava entrada avulsa e o vencimento continuava aberto, mas pelo
+  // valor CHEIO: entradas previstas, projeção, saldo estimado, o card de
+  // pendências e "recebi o aluguel" contavam R$ 3.000 a receber quando só
+  // faltavam R$ 2.000 — e confirmar pelo card com o valor sugerido lançava o
+  // aluguel inteiro de novo.
+  {
+    const hoje = todayISO()
+    const noMes = (n: number, d: number) => { const [y, m] = hoje.split('-').map(Number); return new Date(y, m - 1 + n, d, 12).toISOString().slice(0, 10) }
+    const parte = (date: string, amount = 1000) => ({ type: 'income', amount, category: 'aluguel', origin: 'Casa 2', description: 'Parte de Aluguel Casa 2', date }) as AppState['transactions'][number]
+    const casa2 = (startDate: string, extra: AppState['transactions'] = []) => {
+      const st = buildState({ profile: 'autonomo', balance: 500, transactions: [
+        { type: 'income', amount: 3000, category: 'aluguel', origin: 'Casa 2', description: 'Aluguel', date: noMes(-1, 10) },
+        ...extra,
+      ] as AppState['transactions'] })
+      st.recurring = [{ id: 'r2', name: 'Aluguel Casa 2', amount: 3000, frequency: 'monthly', dueDay: Number(startDate.slice(8, 10)), category: 'aluguel', kind: 'income', origin: 'Casa 2',
+        startDate, interval: 1, intervalUnit: 'month', occurrences: [] }] as AppState['recurring']
+      return st
+    }
+    const responde = async (st: AppState, msgs: string[]) => {
+      let prev: Awaited<ReturnType<typeof orchestrate>> | undefined
+      for (const m of msgs) {
+        prev = await orchestrate({ state: st, message: m, today: hoje, remoteEnabled: false, focus: prev?.focus, draft: prev?.draft || undefined,
+          pending: prev?.response.actions.length ? prev.response.actions : undefined,
+          pendingClarification: prev?.response.mode === 'clarify' ? prev.response.clarification : undefined })
+      }
+      return { reply: prev!.response.reply, actions: prev!.response.actions.map(a => a.action) }
+    }
+
+    // Vencimento daqui a 5 dias, parte recebida hoje.
+    const futuro = addDays(hoje, 5)
+    const semParte = casa2(futuro)
+    const comParte = casa2(futuro, [parte(hoje)])
+    const previstas = (st: AppState) => upcomingIncomes(st, 30).filter(b => b.date === futuro).map(b => b.amount)
+    out.push(result('PAR-entradas-previstas-abatem', { sem: previstas(semParte), com: previstas(comParte) }, 'R$ 3.000 sem a parte, R$ 2.000 com ela',
+      JSON.stringify(previstas(semParte)) === '[3000]' && JSON.stringify(previstas(comParte)) === '[2000]'))
+    const somaEntradas = (st: AppState) => monthlyProjections(st, 3, hoje).reduce((n, m) => n + m.incomes, 0)
+    out.push(result('PAR-projecao-abate-so-a-ocorrencia', { sem: somaEntradas(semParte), com: somaEntradas(comParte) },
+      'exatamente R$ 1.000 a menos, e o mês seguinte intacto',
+      Math.abs(somaEntradas(semParte) - somaEntradas(comParte) - 1000) < 0.005))
+
+    // Vencimento no dia 1º, ainda em aberto, parte recebida no mesmo dia.
+    const vencido = casa2(noMes(0, 1), [parte(noMes(0, 1))])
+    const pendente = pendingRecurrings(vencido, hoje).find(p => p.rec.id === 'r2') as (ReturnType<typeof pendingRecurrings>[number] & { received?: number }) | undefined
+    out.push(result('PAR-pendencia-sabe-da-parte', pendente && { due: pendente.dueDate, received: pendente.received }, 'pendência com R$ 1.000 já recebidos',
+      pendente?.received === 1000))
+    const semValor = await responde(vencido, ['recebi o aluguel da casa 2'])
+    out.push(result('PAR-recebi-o-aluguel-usa-o-restante', { reply: semValor.reply.slice(0, 260), actions: semValor.actions },
+      'confirma o vencimento com R$ 2.000, citando os R$ 1.000 de antes',
+      semValor.actions.length === 1 && semValor.actions[0].kind === 'recurring-confirm' && (semValor.actions[0] as { amount?: number }).amount === 2000
+      && /1\.000,00/.test(semValor.reply)))
+    const jaPagou = await responde(vencido, ['a casa 2 já pagou?'])
+    out.push(result('PAR-ja-pagou-diz-quanto-falta', jaPagou.reply.slice(0, 300), 'diz que entrou R$ 1.000 e que faltam R$ 2.000 do aluguel',
+      /1\.000,00/.test(jaPagou.reply) && /2\.000,00/.test(jaPagou.reply) && /falt/i.test(jaPagou.reply)))
+
+    const antesDoVencimento = await responde(comParte, ['a casa 2 já pagou?'])
+    out.push(result('PAR-ja-pagou-antes-do-vencimento', antesDoVencimento.reply.slice(0, 300), 'parte paga antes do vencimento também é "só em parte"',
+      /^Só em parte/.test(antesDoVencimento.reply) && /2\.000,00/.test(antesDoVencimento.reply)))
+
+    // A parte confirmada com o restante fecha o vencimento: o mês seguinte não
+    // herda a parte, mesmo recebida com atraso.
+    const atrasada = casa2(noMes(-1, 1), [parte(noMes(-1, 20))])
+    atrasada.transactions.push({ id: 'resto', type: 'income', amount: 2000, category: 'aluguel', origin: 'Casa 2', description: 'Aluguel Casa 2',
+      date: noMes(-1, 25), recurringId: 'r2', occurrenceDate: noMes(-1, 1) } as AppState['transactions'][number])
+    atrasada.recurring[0].occurrences = [{ date: noMes(-1, 1), status: 'confirmed', txId: 'resto' }] as AppState['recurring'][number]['occurrences']
+    const desteMes = pendingRecurrings(atrasada, hoje).find(p => p.dueDate === noMes(0, 1)) as (ReturnType<typeof pendingRecurrings>[number] & { received?: number }) | undefined
+    out.push(result('PAR-parte-nao-passa-para-o-mes-seguinte', desteMes && { due: desteMes.dueDate, received: desteMes.received }, 'o vencimento deste mês sem parte nenhuma',
+      !!desteMes && !desteMes.received))
+  }
+
+  // PRV — três perguntas de previsão que o dono dos imóveis faria (01/12),
+  // todas erradas antes, inclusive sem parte nenhuma:
+  // · "quanto vou receber nos próximos 30 dias?" respondia "até o fim deste
+  //   mês": o leitor de período não conhecia "próximos N dias";
+  // · "quais entradas eu tenho previstas?" listava as entradas JÁ RECEBIDAS
+  //   ("Seus últimos entradas");
+  // · "como vai ficar meu saldo no fim do mês?" dava o saldo de hoje e "nada
+  //   cadastrado vence", sem a entrada prevista.
+  {
+    const hoje = todayISO()
+    const fimDoMes = (() => { const [y, m] = hoje.split('-').map(Number); return new Date(y, m, 0, 12).toISOString().slice(0, 10) })()
+    const daqui = addDays(hoje, 5)
+    // A parte só abate o vencimento até 20 dias depois dela (`partialReceipts`):
+    // nos testes de fim do mês o vencimento pode cair 29 dias depois, e a parte fica de fora.
+    const estado = (vence: string, comParte = true) => {
+      const st = buildState({ profile: 'autonomo', balance: 500, transactions: comParte ? [
+        { type: 'income', amount: 1000, category: 'aluguel', origin: 'Casa 2', description: 'Parte de Aluguel Casa 2', date: hoje },
+      ] as AppState['transactions'] : [] })
+      st.recurring = [
+        { id: 'r2', name: 'Aluguel Casa 2', amount: 3000, frequency: 'monthly', dueDay: Number(vence.slice(8, 10)), category: 'aluguel', kind: 'income', origin: 'Casa 2',
+          startDate: vence, interval: 1, intervalUnit: 'month', occurrences: [] },
+        { id: 'r1', name: 'Aluguel Casa 1', amount: 1800, frequency: 'monthly', dueDay: Number(addDays(hoje, 40).slice(8, 10)), category: 'aluguel', kind: 'income', origin: 'Casa 1',
+          startDate: addDays(hoje, 40), interval: 1, intervalUnit: 'month', occurrences: [] },
+      ] as AppState['recurring']
+      return st
+    }
+    const pergunta = async (st: AppState, m: string) => (await orchestrate({ state: st, message: m, today: hoje, remoteEnabled: false })).response.reply
+    const trinta = await pergunta(estado(daqui), 'quanto vou receber nos próximos 30 dias?')
+    out.push(result('PRV-proximos-30-dias', trinta.slice(0, 200), 'R$ 2.000 nos próximos 30 dias (a Casa 1 cai depois), nunca "até o fim deste mês"',
+      /próximos 30 dias/.test(trinta) && /2\.000,00/.test(trinta) && !/fim deste mês/.test(trinta) && !/1\.800,00/.test(trinta)))
+    for (const [id, frase] of [['quais-entradas-previstas', 'quais entradas eu tenho previstas?'], ['o-que-tenho-pra-receber', 'o que eu ainda tenho pra receber?']] as const) {
+      const lista = await pergunta(estado(daqui), frase)
+      out.push(result(`PRV-${id}`, lista.slice(0, 300), 'lista o aluguel previsto da Casa 2 com o que falta (R$ 2.000), não as entradas já recebidas',
+        /Aluguel Casa 2/.test(lista) && /2\.000,00/.test(lista) && /previs/i.test(lista) && !/Parte de/.test(lista) && !/últimos entradas/.test(lista)))
+    }
+    const ultimas = await pergunta(estado(daqui), 'quais foram minhas últimas entradas?')
+    out.push(result('PRV-ultimas-entradas-concordancia', ultimas.slice(0, 120), '"Suas últimas entradas", nunca "Seus últimos entradas"',
+      /Suas últimas entradas/.test(ultimas)))
+    const saldo = await pergunta(estado(fimDoMes, false), 'como vai ficar meu saldo no fim do mês?')
+    out.push(result('PRV-saldo-no-fim-do-mes', saldo.slice(0, 300), 'previsão do saldo com os R$ 3.000 que ainda vão entrar',
+      /previsão/.test(saldo) && /3\.000,00/.test(saldo) && !/^Seu saldo em conta é/.test(saldo)))
+    // Achados na leitura das respostas, depois da primeira correção.
+    const semanas = await pergunta(estado(daqui), 'quanto vou receber nas próximas 2 semanas?')
+    out.push(result('PRV-proximas-semanas-concordancia', semanas.slice(0, 120), '"nas próximas 2 semanas"', /nas próximas 2 semanas/.test(semanas)))
+    const terminar = await pergunta(estado(fimDoMes, false), 'com quanto vou terminar o mês?')
+    out.push(result('PRV-com-quanto-termino-o-mes', terminar.slice(0, 200), 'a previsão do fim do mês, não a ajuda',
+      /previsão/.test(terminar) && /3\.000,00/.test(terminar)))
+    const diaN = await pergunta(estado(fimDoMes, false), `meu saldo vai ficar em quanto dia ${Number(fimDoMes.slice(8, 10))}?`)
+    out.push(result('PRV-saldo-num-dia', diaN.slice(0, 200), 'o saldo previsto naquele dia, não a projeção de seis meses',
+      /deve ficar em torno de/.test(diaN) && !/Projeção por mês/.test(diaN)))
+    const comConta = estado(daqui)
+    const proximoMes = (() => { const [y, m] = hoje.split('-').map(Number); return new Date(y, m, 10, 12).toISOString().slice(0, 10) })()
+    comConta.recurring.push({ id: 'iptu', name: 'IPTU Casa 1', amount: 120, frequency: 'monthly', dueDay: 10, category: 'casa', kind: 'expense',
+      startDate: proximoMes, interval: 1, intervalUnit: 'month', occurrences: [] } as AppState['recurring'][number])
+    const gastoFuturo = await pergunta(comConta, 'quanto vou gastar mês que vem?')
+    out.push(result('PRV-gasto-do-mes-que-vem', gastoFuturo.slice(0, 240), 'as contas cadastradas que vencem (R$ 120), não "nenhum lançamento"',
+      /120,00/.test(gastoFuturo) && !/nenhum lançamento/.test(gastoFuturo) && /dia a dia/.test(gastoFuturo)))
   }
 
   return out

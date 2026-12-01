@@ -97,6 +97,30 @@ export function pedeContasAPagar(t: string): boolean {
     || /\bquanto\s+(?:ainda\s+)?(?:me\s+)?(?:falta|resta)\s+(?:eu\s+)?pagar\s+(?:(?:esse|este|nesse|neste)\s+mes|ate\s+o\s+(?:fim|final)\s+do\s+mes)\s*\??$/.test(t)
 }
 
+/**
+ * "Quais entradas eu tenho previstas?", "o que eu ainda tenho pra receber?",
+ * "quem ainda vai me pagar?": a LISTA do que está cadastrado para entrar. Ia
+ * para a lista de lançamentos e mostrava o que JÁ entrou.
+ */
+export function pedeEntradasPrevistas(t: string): boolean {
+  return /\b(?:quais|que|mostra|mostre|lista|liste|ver)\b[^?]*\b(?:entradas?|receitas?|recebimentos?|alugueis|alugueres)\b[^?]*\b(?:previst[ao]s?|a\s+receber|cadastrad[ao]s?|futur[ao]s?|que\s+(?:vao|vem)|para\s+entrar|pra\s+entrar)\b/.test(t)
+    || /\b(?:quais|que)\s+(?:sao\s+)?(?:as\s+|minhas\s+)?(?:entradas?|receitas?)\s+previst[ao]s\b/.test(t)
+    || /^(?:e\s+)?o\s+que\s+(?:eu\s+)?(?:ainda\s+)?(?:tenho|falta)\s+(?:pra|para|a)\s+receber\b/.test(t)
+    || /^(?:e\s+)?o\s+que\s+(?:eu\s+)?(?:ainda\s+)?vou\s+receber\b/.test(t)
+    || /^(?:e\s+)?quem\s+(?:ainda\s+)?(?:vai|tem\s+que|precisa)\s+(?:me\s+)?pagar\b/.test(t)
+}
+
+/**
+ * Saldo de uma data FUTURA: "quanto vou ter", e também "como vai ficar meu
+ * saldo", "meu saldo vai ficar em quanto". Sem estas formas, "como vai ficar
+ * meu saldo no fim do mês" caía no saldo de HOJE contra sete dias de contas.
+ */
+const SALDO_FUTURO = /\bquanto\s+(?:eu\s+)?(?:vou|vai|irei|devo)\s+ter\b|\b(?:como|quanto)\s+(?:(?:o\s+|meu\s+)?saldo\s+)?(?:vai|vou|deve)\s+(?:ficar|estar|terminar|fechar)\b[^?]*\bsaldo\b|\bsaldo\b[^?]*\b(?:vai|deve)\s+(?:ficar|estar|terminar|fechar)\b|\bcom\s+quanto\s+(?:de\s+saldo\s+)?(?:eu\s+)?(?:vou|vai)\s+(?:terminar|fechar|ficar)\b/
+
+/** Saldo pedido para um dia ("dia 30") ou para o fim do mês. */
+export const pedeSaldoFuturo = (t: string): boolean =>
+  SALDO_FUTURO.test(t) && /\bdia\s+\d{1,2}\b|\b(?:fim|final)\s+do\s+mes\b/.test(t)
+
 export type PlanoDeGuardar =
   /** "quanto preciso guardar por mês pro X" (`viavel` false) ou "consigo juntar o X até dezembro?" (true). */
   | { kind: 'meta'; viavel: boolean }
@@ -506,8 +530,10 @@ function respostaDaContaDeclarada(c: ContaDeclarada): string {
  * caía no menu. `simNao` quando a pergunta pede veredito.
  */
 export function pedeFimDoMes(t: string): { simNao: boolean } | null {
-  const fimDoMes = /\b(?:no\s+|ate\s+o\s+)?(?:fim|final)\s+do\s+mes\b|\bfechar\s+o\s+mes\b|\bfechamento\s+do\s+mes\b/.test(t)
+  const fimDoMes = /\b(?:no\s+|ate\s+o\s+)?(?:fim|final)\s+do\s+mes\b|\b(?:fechar|terminar|acabar)\s+o\s+mes\b|\bfechamento\s+do\s+mes\b/.test(t)
   if (!fimDoMes) return null
+  // "Com quanto eu vou terminar o mês?": o valor, não sim ou não.
+  if (/\bcom\s+quanto\s+(?:de\s+saldo\s+)?(?:eu\s+)?(?:vou|vai|devo)\s+(?:fechar|terminar|acabar)\s+o\s+mes\b/.test(t)) return { simNao: false }
   if (/\b(?:vou|vai|eu\s+vou|vamos)\s+fechar\s+o\s+mes\s+(?:no\s+|com\s+|em\s+)?(?:azul|vermelho|positivo|negativo|lucro|prejuizo|sobra|deficit)\b/.test(t)) return { simNao: true }
   if (/\b(?:quanto|qto|qnto)\b[^?]*\b(?:vai\s+sobrar|vou\s+ter|sobrara|sobraria|restara|restaria|vai\s+restar|fica(?:ra|ria)?|vai\s+ficar|sobra)\b/.test(t)) return { simNao: false }
   if (/\b(?:vai|vou)\s+(?:sobrar|faltar)\b|\bsobrara\b|\bfaltara\b/.test(t)) return { simNao: /\?\s*$/.test(t) && !/\bquanto\b/.test(t) }

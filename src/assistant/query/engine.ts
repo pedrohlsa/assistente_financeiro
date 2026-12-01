@@ -17,7 +17,7 @@ import { normalizeName, sentenceCase, singularDoServico, weekdayName } from '../
 import {
   cardById, cardInvoice, cardOutstanding, invoiceOpenAmount, planProgress,
 } from '../../services/cards'
-import { monthlyProjections, occurrencesBetween, recurringActiveOn, recurringOccurrenceState } from '../../services/calc'
+import { monthlyProjections, occurrenceAmount, occurrencesBetween, recurringActiveOn, recurringOccurrenceState } from '../../services/calc'
 import { isDriver, isDrivingExpense, RIDE_INCOME_CATEGORIES } from '../../services/profile'
 import { FALTAM_VIAGENS_POR_APP } from '../driverAdvice'
 import type {
@@ -86,9 +86,11 @@ function rowsOf(state: AppState, plan: AssistantQueryPlan, today: string): Query
         if (!rec || rec.active === false) continue
         for (const dia of occurrencesBetween(rec, from, to, today)) {
           if (!recurringActiveOn(rec, dia)) continue
-          if (plan.filter.plannedOnly && recurringOccurrenceState(state, rec, dia, today).resolved) continue
+          const resolvida = recurringOccurrenceState(state, rec, dia, today).resolved
+          if (plan.filter.plannedOnly && resolvida) continue
+          // Previsão em aberto vale o que ainda falta: a parte já recebida é realizado.
           out.push({
-            id: `${rec.id}@${dia}`, date: dia, value: Number(rec.amount) || 0,
+            id: `${rec.id}@${dia}`, date: dia, value: resolvida ? Number(rec.amount) || 0 : occurrenceAmount(state, rec, dia, today),
             label: rec.name, category: rec.category, origin: rec.origin,
             txType: rec.kind === 'income' ? 'income' : 'expense',
             estimated: true,
@@ -894,6 +896,11 @@ export function runQuery(state: AppState, plan: AssistantQueryPlan, today = toda
   }
   if (plan.period.future || rows.every(row => row.estimated) && rows.length > 0) {
     caveats.push('São valores previstos, não realizados.')
+  }
+  // Conta prevista é só o que está CADASTRADO: o cartão e o dia a dia ficam de fora, e isso é dito.
+  if (plan.source === 'recurring' && plan.filter.plannedOnly && plan.filter.txType?.length === 1 && plan.filter.txType[0] === 'expense') {
+    const temCartao = (state.cards || []).length > 0 || (state.installmentPlans || []).some(p => p.status !== 'cancelled')
+    caveats.push(`Entram só as contas fixas cadastradas${temCartao ? '; faturas de cartão e parcelas ficam de fora (pergunte "quanto vou pagar de cartão")' : ''}. Gastos do dia a dia que ainda não aconteceram também não entram.`)
   }
   if ((plan.metric === 'avg' || plan.metric === 'median') && rows.length < 3) {
     caveats.push(`Só ${rows.length} ${rows.length === 1 ? 'lançamento' : 'lançamentos'} no período — a média ainda diz pouco.`)

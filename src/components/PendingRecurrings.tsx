@@ -56,6 +56,7 @@ export default function PendingRecurrings() {
         const key = p.rec.id + p.dueDate
         const open = expanded?.key === key ? expanded.field : undefined
         const alreadyEntered = p.matches.length > 0
+        const restante = Math.round((p.rec.amount - (p.received || 0)) * 100) / 100
         const registrar = (amount: number) => confirmar({ kind: 'recurring-confirm', recurringId: p.rec.id,
           occurrenceDate: p.dueDate, amount, ...(alreadyEntered ? { newPaymentConfirmed: true } : {}) }, p.kind)
         return (
@@ -67,7 +68,11 @@ export default function PendingRecurrings() {
             <p className="small muted" style={{ margin: '6px 0 12px' }}>
               {/* Nunca escrever "vence hoje" para uma data passada: o texto sai
                   da data REAL da ocorrência (item 32). */}
-              {isIncome
+              {isIncome && p.received
+                // Parte já recebida: a pergunta é pelo RESTO. Sugerir o valor
+                // cheio lançava o aluguel inteiro de novo.
+                ? `${sentenceCase(p.rec.name)}: ${fmtBRL(p.received)} de ${fmtBRL(p.rec.amount)} já entraram. O restante, ${fmtBRL(restante)}, ${p.inDays === 0 ? 'previsto para hoje' : `previsto para ${longDate(p.dueDate)}`}, foi recebido?`
+                : isIncome
                 ? p.inDays === 0
                   ? `${sentenceCase(p.rec.name)} de ${fmtBRL(p.rec.amount)}, previsto para hoje, foi recebido?`
                   : `${sentenceCase(p.rec.name)} de ${fmtBRL(p.rec.amount)} era previsto para ${longDate(p.dueDate)}. Já foi recebido?`
@@ -99,24 +104,24 @@ export default function PendingRecurrings() {
                   <label>{alreadyEntered ? 'Valor do novo lançamento (R$)' : 'Valor real (R$)'}</label>
                   <MoneyInput
                     autoFocus value={valueInput} onChange={setValueInput}
-                    onKeyDown={e => e.key === 'Enter' && registrar(parseMoney(valueInput) || p.rec.amount)}
+                    onKeyDown={e => e.key === 'Enter' && registrar(parseMoney(valueInput) || restante)}
                   />
                 </div>
                 <div className="row" style={{ gap: 8 }}>
-                  <button className="btn btn-primary btn-sm" onClick={() => registrar(parseMoney(valueInput) || p.rec.amount)}>Salvar</button>
+                  <button className="btn btn-primary btn-sm" onClick={() => registrar(parseMoney(valueInput) || restante)}>Salvar</button>
                   <button className="btn btn-ghost btn-sm" onClick={() => setExpanded(null)}>Cancelar</button>
                 </div>
               </div>
             ) : (
               <div className="suggestion-row">
                 {alreadyEntered && <button className="chip active" onClick={() => setExpanded({ key, field: 'links' })}>Vincular lançamento existente</button>}
-                <button className={alreadyEntered ? 'chip' : 'chip active'} onClick={() => registrar(p.rec.amount)}>
+                <button className={alreadyEntered ? 'chip' : 'chip active'} onClick={() => registrar(restante)}>
                   {alreadyEntered ? (isIncome ? 'Registrar outro recebimento' : 'Registrar outro pagamento')
-                    : (isIncome ? 'Confirmar recebimento' : 'Confirmar pagamento')}
+                    : (isIncome ? (p.received ? 'Confirmar o restante' : 'Confirmar recebimento') : 'Confirmar pagamento')}
                 </button>
-                <button className="chip" onClick={() => { setExpanded({ key, field: 'amount' }); setValueInput(String(p.rec.amount)) }}>Alterar valor</button>
+                <button className="chip" onClick={() => { setExpanded({ key, field: 'amount' }); setValueInput(String(restante)) }}>Alterar valor</button>
                 <button className="chip" onClick={() => adiar(p.rec.id)}>Adiar</button>
-                <button className="chip" onClick={() => naoRecebi(p.rec.id, p.dueDate, p.kind)}>{isIncome ? 'Não recebi' : 'Não paguei'}</button>
+                <button className="chip" onClick={() => naoRecebi(p.rec.id, p.dueDate, p.kind)}>{isIncome ? (p.received ? 'Não recebi o resto' : 'Não recebi') : 'Não paguei'}</button>
               </div>
             )}
           </div>

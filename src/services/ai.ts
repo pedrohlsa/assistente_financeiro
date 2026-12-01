@@ -23,11 +23,11 @@ import { MARGEM_EMPATE } from '../assistant/query/answer'
 import {
   avgDailyProfit, balanceOutlook, balanceOutlookText, cashObligationsUntil, dailySeries, fuelSpend, currentBalance, dailyGoal, fuelEfficiency, kmCost, monthlySavingGoal, upcomingIncomes,
   monthStats, periodStats, prevMonthStats, todayStats, upcomingBills, weekStats, monthlyProjections, budgetUsage,
-  describeRecurrence, occurrencesBetween, recurrenceStep, recurringActiveOn, recurringOccurrenceState, savedThisMonth, monthForecast, dailyGoalSetup, monthlyTarget, balanceInformed, fixedMonthlyVehicleCosts } from './calc'
+  describeRecurrence, occurrenceAmount, pendingRecurrings, occurrencesBetween, recurrenceStep, recurringActiveOn, recurringOccurrenceState, savedThisMonth, monthForecast, dailyGoalSetup, monthlyTarget, balanceInformed, fixedMonthlyVehicleCosts } from './calc'
 import { debtSummary, openDebts, openReceivables } from './debts'
 import type { CashObligation } from './calc'
 import {
-  alvoDaReserva, diaDaSemanaPedido, mesesAtePrazo, pedeAteOSalario, pedeFimDoMes, guardarEsteMes, pedeDividaTotal, pedeFimDoParcelamento, pedeListaDeParcelamentos, pedeQuantoPossoGastar, pedeLimite, pedeMaiorParcela, pedeContaQueAperta, pedeContasAPagar, pedeContasFixas, pedeReservaDeCaixa, pedeResumoDoDia, pedeSobraSemCombustivel, pedeTotalGuardado, perguntaDeConta,
+  alvoDaReserva, diaDaSemanaPedido, mesesAtePrazo, pedeAteOSalario, pedeFimDoMes, guardarEsteMes, pedeDividaTotal, pedeFimDoParcelamento, pedeListaDeParcelamentos, pedeQuantoPossoGastar, pedeLimite, pedeMaiorParcela, pedeContaQueAperta, pedeContasAPagar, pedeContasFixas, pedeEntradasPrevistas, pedeSaldoFuturo, pedeReservaDeCaixa, pedeResumoDoDia, pedeSobraSemCombustivel, pedeTotalGuardado, perguntaDeConta,
   pedeAntecipacaoDeFatura, perguntaDeFatura, perguntaDeManutencao,
   planoDeGuardar, prazoDasContas, RESERVE_WITHDRAWAL_REPLY, retiraDaReserva,
 } from '../assistant/cashQuestions'
@@ -473,7 +473,33 @@ export function normalizeQuestion(input: string): string {
  */
 const PEDE_RECOMENDACAO_DE_INVESTIMENTO = /\b(?:onde|em\s+que|no\s+que|qual|quais|vale\s+a\s+pena|compensa|devo|deveria|melhor|e\s+bom)\b[^?]*\b(?:invisto|investir|investimento|aplico|aplicar|tesouro|cdb|lci|lca|acoes|bolsa|cripto|bitcoin|fundos?|poupanca\s+ou)\b/
 
+/**
+ * O que está cadastrado para ENTRAR: o que venceu e não foi confirmado, e o
+ * que cai nos próximos 31 dias, cada um pelo que ainda falta (a parte já
+ * recebida é realizado). Previsão nunca é saldo (regra 18).
+ */
+export function entradasPrevistas(s: AppState, hoje = todayISO()): string {
+  const atrasadas = pendingRecurrings(s, hoje, true).filter(p => p.kind === 'income' && p.inDays < 0)
+    .map(p => ({ nome: p.rec.name, origem: p.rec.origin, data: p.dueDate, valor: round2(p.rec.amount - (p.received || 0)), cheio: p.rec.amount, atrasada: true }))
+  const proximas = s.recurring.filter(r => r && r.kind === 'income')
+    .flatMap(r => occurrencesBetween(r, hoje, addDays(hoje, 31), hoje)
+      .filter(d => recurringActiveOn(r, d) && !recurringOccurrenceState(s, r, d, hoje).resolved)
+      .map(d => ({ nome: r.name, origem: r.origin, data: d, valor: occurrenceAmount(s, r, d, hoje), cheio: r.amount, atrasada: false })))
+  const itens = [...atrasadas, ...proximas].filter(x => x.valor > 0.009).sort((a, b) => a.data.localeCompare(b.data))
+  if (!itens.length) {
+    return 'Não há entrada cadastrada para os próximos 31 dias, nem entrada vencida esperando confirmação. '
+      + 'Salário, aluguel e outras entradas fixas se cadastram em Planejamento.'
+  }
+  const total = round2(itens.reduce((n, x) => n + x.valor, 0))
+  const linha = (x: typeof itens[number]) => `• ${diaMes(x.data)} · ${sentenceCase(x.nome)}${x.origem && !normalizeName(x.nome).includes(normalizeName(x.origem)) ? ` (${x.origem})` : ''}: ${fmtBRL(x.valor)}`
+    + (x.valor < x.cheio - 0.009 ? ` (de ${fmtBRL(x.cheio)}; ${fmtBRL(round2(x.cheio - x.valor))} já entrou)` : '') + (x.atrasada ? ' — venceu e não foi confirmada' : '')
+  return [`Entradas previstas: ${fmtBRL(total)} (previsão).`, '', ...itens.slice(0, 10).map(linha),
+    ...(itens.length > 10 ? [`E mais ${itens.length - 10}. A lista completa fica em Planejamento.`] : []), '',
+    'Só viram saldo quando você confirmar que entraram.'].join('\n')
+}
+
 export function listaDeLancamentos(s: AppState, t: string, hoje = todayISO()): string | undefined {
+  if (pedeEntradasPrevistas(t)) return undefined
   const limpa = t.trim().replace(/[.!?]+$/, '').trim()
   const fato = limpa.match(/^o\s+que\s+(?:eu\s+)?(gastei|paguei|comprei|recebi|ganhei)\b(.*)$/)
   const ultimo = limpa.match(/^(?:(?:qual|quanto)\s+(?:foi|e)\s+)?(?:(?:o|a)\s+)?(?:meu\s+|minha\s+)?ultim[oa]\s+(gasto|despesa|lancamento|movimentacao|compra|receita|entrada)\b(.*)$/)
@@ -537,7 +563,7 @@ export function listaDeLancamentos(s: AppState, t: string, hoje = todayISO()): s
     return `• ${quando ? `${quando} · ` : ''}${nome}${cat && cat !== nome ? ` (${cat})` : ''}: ${sinal}${fmtBRL(x.amount)}`
   }
   const corte = limite > 0 ? ` ${abaixo ? 'abaixo' : 'acima'} de ${fmtBRL(limite)}` : ''
-  const titulo = dia ? `Registrado ${rotuloDia}${corte} (${lista.length}):` : periodo ? `${oque === 'lançamento' ? 'Lançamentos' : oque === 'gasto' ? 'Gastos' : 'Entradas'}${corte} ${periodo.label} (${lista.length}):` : `Seus últimos ${oque === 'lançamento' ? 'lançamentos' : oque === 'gasto' ? 'gastos' : 'entradas'}${corte}:`
+  const titulo = dia ? `Registrado ${rotuloDia}${corte} (${lista.length}):` : periodo ? `${oque === 'lançamento' ? 'Lançamentos' : oque === 'gasto' ? 'Gastos' : 'Entradas'}${corte} ${periodo.label} (${lista.length}):` : oque === 'entrada' ? `Suas últimas entradas${corte}:` : `Seus últimos ${oque === 'lançamento' ? 'lançamentos' : 'gastos'}${corte}:`
   if (ultimo) {
     const heading = oque === 'entrada' ? 'Última entrada registrada' : `Último ${oque} registrado`
     return [`${heading}${rotuloDia ? ` ${rotuloDia}` : ''}`, '', linha(mostrados[0])].join('\n')
@@ -766,6 +792,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
       + 'O que eu faço é registrar o que você aplicar ("investi 1000 no tesouro" vai para a reserva) e mostrar quanto sobra por mês — pergunte "quanto posso guardar este mês?".' }
   }
 
+  if (pedeEntradasPrevistas(t)) return { text: entradasPrevistas(s, context?.today) }
   const lista = listaDeLancamentos(s, t, context?.today)
   if (lista) return { text: lista }
   const corte = ondeCortar(s, t)
@@ -1300,7 +1327,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
 
   // "Quanto VOU ter na conta dia 30" é saldo FUTURO: fica com a resposta
   // datada, mais abaixo, e não com o saldo de hoje contra sete dias.
-  const saldoFuturo = /\bquanto\s+(?:eu\s+)?(?:vou|vai|irei|devo)\s+ter\b/.test(t) && /\bdia\s+\d{1,2}\b|\b(?:fim|final)\s+do\s+mes\b/.test(t)
+  const saldoFuturo = pedeSaldoFuturo(t)
   // "Quanto tenho na carteira da Uber?": esse saldo fica no app da plataforma.
   const carteiraApp = /\bquanto\b/.test(t) && t.match(/\bcarteira\s+d[ao]\s+(uber|99|in\s*driv\w*)/)
   if (carteiraApp) {
@@ -1890,7 +1917,7 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   // "Quanto vou ter na conta dia 30": saldo de hoje, mais o que está
   // cadastrado para entrar, menos o que vence até lá. Respondia o saldo de
   // hoje contra os próximos SETE dias, ignorando o dia pedido.
-  if (/\bquanto\s+(?:eu\s+)?(?:vou|vai|irei|devo)\s+ter\b/.test(t) && /\bdia\s+\d{1,2}\b|\b(?:fim|final)\s+do\s+mes\b/.test(t)) {
+  if (pedeSaldoFuturo(t)) {
     const alvo = alvoDaReserva(t, todayISO())
     if (alvo.kind === 'invalid') return { text: `Não existe dia ${alvo.dia} no calendário. Me diga outro dia.` }
     if (alvo.kind === 'date') {

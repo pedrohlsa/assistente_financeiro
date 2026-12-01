@@ -71,7 +71,7 @@ import { describeAction, META_OUTRA, NEXT_RIDE_DISTANCE, SAQUE, partesDoDia, tot
 import { isBusiness, isDriver, findPossibleDuplicate, defaultIncomeCategory } from '../services/profile'
 import { catById, guessCategory, usableCategories } from '../data/categories'
 import { addDays, fmtBRL, fmtHours, fmtNum, fromISO, MESES_PT_BR, nowPaymentTime, nowTime, parseMoney, todayISO, toISO, uid } from '../utils/format'
-import { matchRecurringPayment, occurrencesBetween, periodStats, possibleRecurringTransactions, recurringActiveOn, recurringLinkAction } from '../services/calc'
+import { matchRecurringPayment, occurrenceAmount, occurrencesBetween, partialReceipts, periodStats, possibleRecurringTransactions, recurringActiveOn, recurringLinkAction } from '../services/calc'
 import { normalizeName, sentenceCase } from '../utils/text'
 import { normalizeNumberWords, NUMBER_WORD_RE } from './numbers'
 import { brDate, dateInAnswer, dateLabel, findAllDates, findDate, normalizeSpokenCalendarDays, previousYearOf, readNightShiftRange, readPaidBillReference, resolveDayInWindow } from './dates'
@@ -3344,15 +3344,6 @@ function recurringLinkChoice(
   }
 }
 
-/** "Parte de Aluguel Casa 2": a parte já recebida desta ocorrência, ainda sem baixa. */
-function partesRecebidas(state: AppState, rec: RecurringExpense, dueDate: string, today: string): Transaction[] {
-  const origem = normalizeName(rec.origin)
-  const desde = addDays(dueDate, -20)
-  return (state.transactions || []).filter(t => t && t.type === 'income' && !t.recurringId
-    && /^parte\s+d[aeo]s?\s/i.test(t.description || '') && t.date >= desde && t.date <= today
-    && (origem ? normalizeName(t.origin) === origem : normalizeName(t.description).endsWith(normalizeName(rec.name))))
-}
-
 /**
  * Entrada prevista recebida pela METADE. Confirmar a ocorrência com o valor
  * dito dava baixa no mês inteiro: os R$ 2.000 que faltavam sumiam da previsão
@@ -3365,7 +3356,7 @@ function aluguelParcial(
   p: { rec: RecurringExpense; dueDate: string }, caps: AssistantCapabilities, today: string, date?: string, mensagem = '',
 ): RecurringResolution | undefined {
   if (action.kind !== 'recurring-confirm' || payment.amount === undefined || !(payment.amount < p.rec.amount - 0.009)) return undefined
-  const partes = partesRecebidas(state, p.rec, p.dueDate, today)
+  const partes = partialReceipts(state, p.rec, p.dueDate, today)
   const jaRecebido = Math.round(partes.reduce((n, t) => n + t.amount, 0) * 100) / 100
   const falta = Math.round((p.rec.amount - jaRecebido - payment.amount) * 100) / 100
   const nome = sentenceCase(p.rec.name)
@@ -3428,7 +3419,7 @@ function resolveRecurringStatement(
   const actions = matches.pending.flatMap(p => {
     const validation = validateAction({
       kind: 'recurring-confirm', recurringId: p.rec.id, occurrenceDate: p.dueDate,
-      amount: payment.amount ?? p.rec.amount, description: p.rec.name, ...(date ? { date } : {}),
+      amount: payment.amount ?? occurrenceAmount(state, p.rec, p.dueDate, today), description: p.rec.name, ...(date ? { date } : {}),
     }, caps, today)
     return isValidationFailure(validation) ? [] : [{ action: validation.action, pending: p }]
   })
@@ -3441,7 +3432,7 @@ function resolveRecurringStatement(
       field: 'recurring-occurrence',
       options: actions.map(({ action, pending: p }, i) => ({
         value: String(i + 1),
-        label: `${i + 1}. ${sentenceCase(p.rec.name)}${p.rec.origin ? ` · ${p.rec.origin}` : ''} · ${brDate(p.dueDate)} · ${fmtBRL(p.rec.amount)}`,
+        label: `${i + 1}. ${sentenceCase(p.rec.name)}${p.rec.origin ? ` · ${p.rec.origin}` : ''} · ${brDate(p.dueDate)} · ${fmtBRL(occurrenceAmount(state, p.rec, p.dueDate, today))}`,
         actions: [action],
       })),
     },
@@ -3451,7 +3442,10 @@ function resolveRecurringStatement(
   if (parcial) return parcial
   const link = action.kind === 'recurring-confirm' && recurringLinkChoice(state, action, today, { amount: payment.amount, date })
   if (link) return { clarification: link }
-  const valueNote = payment.amount === undefined ? ` com o valor cadastrado (${fmtBRL(p.rec.amount)})`
+  const restante = occurrenceAmount(state, p.rec, p.dueDate, today)
+  const valueNote = payment.amount === undefined && restante < p.rec.amount
+    ? ` com o que faltava, ${fmtBRL(restante)}: ${fmtBRL(p.rec.amount - restante)} de ${fmtBRL(p.rec.amount)} já tinham entrado em parte`
+    : payment.amount === undefined ? ` com o valor cadastrado (${fmtBRL(p.rec.amount)})`
     : Math.abs(payment.amount - p.rec.amount) > 0.009
       ? ` com ${fmtBRL(payment.amount)} (cadastrado: ${fmtBRL(p.rec.amount)})`
       : ''

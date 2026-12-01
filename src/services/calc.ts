@@ -443,7 +443,7 @@ export interface MonthProjection {
 function projectedRecurringAmount(s: AppState, r: RecurringExpense, from: string, to: string, today: string): number {
   return occurrencesBetween(r, from, to, today)
     .filter(date => !recurringOccurrenceState(s, r, date, today).resolved)
-    .reduce(sum => sum + r.amount, 0)
+    .reduce((sum, date) => sum + occurrenceAmount(s, r, date, today), 0)
 }
 
 /**
@@ -544,6 +544,8 @@ export interface PendingRecurring {
   /** Dias desde/até o vencimento REAL: 0 = hoje, negativo = já venceu. */
   inDays: number
   futurePaymentDate?: string
+  /** Partes já recebidas desta entrada ("Parte de …"); o que falta é `rec.amount − received`. */
+  received?: number
 }
 
 /** Quanto tempo para trás o app ainda pergunta sobre uma ocorrência não resolvida. */
@@ -565,11 +567,13 @@ export function pendingRecurrings(s: AppState, t = todayISO(), includeSnoozed = 
       if (!recurringActiveOn(r, dueIso)) continue
       const occurrence = recurringOccurrenceState(s, r, dueIso, t)
       if (occurrence.resolved) continue
+      const restante = occurrenceAmount(s, r, dueIso, t)
       out.push({
         rec: r, monthKey: monthKey(dueIso), dueDate: dueIso,
         kind: r.kind === 'income' ? 'income' : 'expense',
         inDays: Math.round((fromISO(dueIso).getTime() - today.getTime()) / 86400000),
         futurePaymentDate: occurrence.futurePaymentDate,
+        ...(restante < r.amount ? { received: Math.round((r.amount - restante) * 100) / 100 } : {}),
       })
     }
   }
@@ -1033,6 +1037,38 @@ export function recurringOccurrenceState(s: AppState, r: RecurringExpense, date:
   return { record, transaction, futurePaymentDate, resolved: !futurePaymentDate && !!(record || transaction) }
 }
 
+const PARTE_DE = /^parte\s+d[aeo]s?\s/i
+
+/**
+ * Partes de uma ENTRADA prevista já recebidas como avulsas ("Parte de Aluguel
+ * Casa 2", gravadas pelo assistente quando o inquilino paga só uma parte).
+ * Cada parte pertence à ocorrência mais antiga entre 45 dias antes e 20 dias
+ * depois dela que ainda estava em aberto quando a parte entrou: o pagamento
+ * atrasado vai para o mês devido, e a parte de um mês já fechado não abate o
+ * mês seguinte. Só entrada: conta paga em parte segue como antes.
+ */
+export function partialReceipts(s: AppState, r: RecurringExpense, dueDate: string, today = todayISO()): Transaction[] {
+  if ((r.kind ?? 'expense') !== 'income') return []
+  const origem = normalizeName(r.origin)
+  const nome = normalizeName(r.name)
+  return (s.transactions || []).filter(t => {
+    if (!t || t.type !== 'income' || t.recurringId || !PARTE_DE.test(t.description || '') || t.date > today) return false
+    if (origem ? normalizeName(t.origin) !== origem : !normalizeName(t.description).endsWith(nome)) return false
+    const dona = occurrencesBetween(r, addDays(t.date, -45), addDays(t.date, 20), today).find(d => {
+      if (!recurringActiveOn(r, d)) return false
+      const st = recurringOccurrenceState(s, r, d, today)
+      return !st.resolved || (!!st.transaction && st.transaction.date >= t.date)
+    })
+    return dona === dueDate
+  })
+}
+
+/** Quanto ainda falta desta ocorrência: o cadastrado menos as partes já recebidas. */
+export function occurrenceAmount(s: AppState, r: RecurringExpense, dueDate: string, today = todayISO()): number {
+  const recebido = partialReceipts(s, r, dueDate, today).reduce((n, t) => n + (Number(t.amount) || 0), 0)
+  return recebido > 0 ? Math.max(0, Math.round((r.amount - recebido) * 100) / 100) : r.amount
+}
+
 /** O recorrente está valendo nesta data? (desativado, ainda não começou, já terminou) */
 export function recurringActiveOn(r: RecurringExpense, iso: string): boolean {
   if (r.active === false) return false
@@ -1054,8 +1090,10 @@ function upcomingFrom(s: AppState, kind: 'expense' | 'income', horizon: number, 
     if ((r.kind ?? 'expense') !== kind) continue
     for (const iso of occurrencesBetween(r, t, to, t)) {
       if (recurringOccurrenceState(s, r, iso, t).resolved) continue
+      const amount = occurrenceAmount(s, r, iso, t)
+      if (amount <= 0.009) continue
       out.push({
-        name: r.name, amount: r.amount, date: iso, kind,
+        name: r.name, amount, date: iso, kind,
         inDays: Math.round((fromISO(iso).getTime() - today.getTime()) / 86400000),
       })
     }

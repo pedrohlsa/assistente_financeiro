@@ -263,6 +263,22 @@ export function parsePeriod(input: string, hoje = todayISO()): { period: QueryPe
     }
   }
 
+  // --- "próximos N dias/semanas": a janela PARA A FRENTE, a partir de hoje --
+  // Não lida, "quanto vou receber nos próximos 30 dias" virava "até o fim
+  // deste mês" — no dia 28, uma janela de três dias com o rótulo de outra.
+  // Meses ficam com a projeção mensal, que já entende "próximos 3 meses".
+  const proximos = t.match(/\b(?:n[oa]s?\s+)?proxim[oa]s\s+(\d{1,3}|[a-z]+)\s+(dias|semanas)\b/)
+  if (proximos) {
+    const n = lerNumero(proximos[1])
+    if (Number.isFinite(n) && n > 0 && n <= 366) {
+      const dias = proximos[2] === 'semanas' ? n * 7 : n
+      return {
+        period: { from: hoje, to: addDays(hoje, dias - 1), label: proximos[2] === 'semanas' ? (n === 1 ? 'na próxima semana' : `nas próximas ${n} semanas`) : (n === 1 ? 'no próximo dia' : `nos próximos ${n} dias`), grain: 'day', future: true },
+        matched: proximos[0],
+      }
+    }
+  }
+
   // --- a mesma janela dita sem "últimos": "obra 3 meses quanto" -------------
   // e "qual foi meu maior gasto em 90 dias". Lida como PASSADO só quando nada na
   // frase aponta para o futuro. Depois de preposição, só com verbo no passado:

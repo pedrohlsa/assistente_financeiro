@@ -14,9 +14,9 @@
 
 import type { AppState, RecurringExpense, Transaction } from '../models/types'
 import { guessCategory } from '../data/categories'
-import { occurrencesBetween } from '../services/calc'
-import { fmtBRL, todayISO } from '../utils/format'
-import { normalizeName } from '../utils/text'
+import { occurrenceAmount, occurrencesBetween, recurringActiveOn, recurringOccurrenceState } from '../services/calc'
+import { addDays, fmtBRL, todayISO } from '../utils/format'
+import { normalizeName, sentenceCase } from '../utils/text'
 import { brDate } from './dates'
 
 const VERBO = /\b(?:ja\s+)?(?:caiu|cairam|entrou|entraram|chegou|chegaram|pagou|pagaram|depositou|depositaram|mandou|mandaram|transferiu|transferiram)\b/
@@ -114,6 +114,15 @@ export function respostaDeChegada(s: AppState, input: string, hoje = todayISO())
   if (doMes.length) {
     const total = doMes.reduce((a, x) => a + x.amount, 0)
     const lista = doMes.slice(-3).map(x => `• ${brDate(x.date)}: ${fmtBRL(x.amount)}`).join('\n')
+    // Pagou só uma parte: "sim" escondia o que ainda falta do aluguel.
+    const emAberto = alvo.previstas.flatMap(r => occurrencesBetween(r, addDays(hoje, -60), addDays(hoje, 20), hoje)
+      .filter(d => recurringActiveOn(r, d) && !recurringOccurrenceState(s, r, d, hoje).resolved)
+      .map(d => ({ r, d, falta: occurrenceAmount(s, r, d, hoje) })))
+      .filter(o => o.falta < o.r.amount - 0.009 && o.falta > 0.009)
+    if (emAberto.length) {
+      const faltas = emAberto.map(o => `faltam ${fmtBRL(o.falta)} de ${fmtBRL(o.r.amount)} (${sentenceCase(o.r.name)}, vencimento ${brDate(o.d)})`).join('; ')
+      return `Só em parte: ${alvo.rotulo} entrou ${fmtBRL(total)} este mês (dado real) e ${faltas}. O que falta continua previsto, fora do saldo, até entrar.\n\n${lista}`
+    }
     return `Sim — está registrado: ${alvo.rotulo} entrou ${fmtBRL(total)} este mês (dado real).\n\n${lista}`
   }
 

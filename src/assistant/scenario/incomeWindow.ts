@@ -1,5 +1,5 @@
 import type { AppState } from '../../models/types'
-import { occurrencesBetween, recurringOccurrenceState } from '../../services/calc'
+import { occurrenceAmount, occurrencesBetween, recurringOccurrenceState } from '../../services/calc'
 import { addDays, dateForDayOfMonth, fromISO, MESES_PT_BR, parseMoney, toISO } from '../../utils/format'
 import { normalizeName } from '../../utils/text'
 import { findDate } from '../dates'
@@ -206,6 +206,7 @@ export function pendingIncomeInWindow(state: AppState, today: string, until: str
   return state.recurring.filter(r => r.kind === 'income').flatMap(r =>
     occurrencesBetween(r, today, until, today)
       .filter(date => !recurringOccurrenceState(state, r, date, today).resolved)
-      .map(date => ({ id: `${r.id}:${date}`, date, amount: r.amount, origin: r.origin, name: r.name, category: r.category })),
+      .map(date => ({ id: `${r.id}:${date}`, date, amount: occurrenceAmount(state, r, date, today), origin: r.origin, name: r.name, category: r.category }))
+      .filter(o => o.amount > 0.009),
   )
 }

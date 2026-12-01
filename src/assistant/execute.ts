@@ -19,7 +19,7 @@ import { monthKey, nowPaymentTime, nowStamp, todayISO, uid } from '../utils/form
 import { normalizeName, sameName } from '../utils/text'
 import { defaultIncomeCategory, isDriver } from '../services/profile'
 import { goalDeadlineFromMonths } from '../services/goalFeasibility'
-import { matchRecurringPayment, nextCashEventTime, occurrencesBetween, possibleRecurringTransactions, recurringOccurrenceState } from '../services/calc'
+import { matchRecurringPayment, nextCashEventTime, occurrenceAmount, occurrencesBetween, possibleRecurringTransactions, recurringOccurrenceState } from '../services/calc'
 import { buildInstallments, cardInvoice, directInstallmentPaidAmount, futureInvoicePaymentDate,
   invoiceOpenAmount, settleableInstallmentIds, suggestedFirstDueDate, unpaidPriorInvoiceMonths,
   validPaymentDate } from '../services/cards'
@@ -487,7 +487,7 @@ export function applyActionPure(
       if (action.date && (!isPlausibleDate(action.date, date) || action.date > date)) {
         return { state, result: fail(actionId, action.date > date ? 'future-date' : 'invalid-date', action.date) }
       }
-      const amount = action.amount ?? rec.amount
+      const amount = action.amount ?? occurrenceAmount(state, rec, occ, date)
       if (!Number.isFinite(amount) || amount < 0.01 || amount > 99_999_999) {
         return { state, result: fail(actionId, 'invalid-amount', rec.name) }
       }
