@@ -16,7 +16,7 @@ import { buildCapabilities } from '../assistant/capabilities'
 import type { OrchestratorInput } from '../assistant/orchestrator'
 import type { RemoteConversationContext } from '../assistant/conversation/remoteContext'
 import {
-  addDays, dueLabel, fmtBRL, fmtNum, fromISO, monthKey, todayISO, toISO, daysInMonth, parseMoney, daysBetween, MESES_PT_BR } from '../utils/format'
+  addDays, dueLabel, fmtBRL, fmtNum, fromISO, monthKey, todayISO, toISO, daysInMonth, parseMoney, daysBetween, isCalendarDate, MESES_PT_BR } from '../utils/format'
 import { normalizeName, promptSafe, sentenceCase } from '../utils/text'
 import { MAX_COMPOSE_FACTS } from '../assistant/grounding'
 import { MARGEM_EMPATE } from '../assistant/query/answer'
@@ -693,6 +693,30 @@ export function respostaDaMetaDoMes(s: AppState, t: string, today: string): stri
 /** Sem objetivo configurado, a meta diária é zero — "bateu a meta de R$ 0,00" é número certo com cara de mentira. */
 const SEM_META_DIARIA = 'Você ainda não tem meta diária: ela sai do objetivo de lucro do mês e das contas que você cadastrar. '
   + 'Defina o objetivo de lucro em Configurações que eu passo a dizer quanto falta a cada dia.'
+
+const BALANCE_QUESTION_WORDS = String.raw`(?:quanto|qual)(?:\s+(?:eu|era|tinha|tenho|foi|ficou|esta|e|no|de|o|meu)){0,6}`
+const ACCOUNT_BALANCE = String.raw`(?:saldo(?:\s+(?:em|na)\s+conta)?|(?:em|na)\s+(?:minha\s+)?conta)`
+const ASK_PAST_BALANCE = new RegExp(
+  String.raw`^(?:e\s+)?${BALANCE_QUESTION_WORDS}\s+${ACCOUNT_BALANCE}\s+(?:(?:no fim de|ao final de|em)\s+)?(?<past>anteontem|ontem)(?:,?\s+e\s+${BALANCE_QUESTION_WORDS}(?:\s+${ACCOUNT_BALANCE})?\s+(?<present>hoje|agora))?$`,
+)
+
+export function answerPastDriverBalance(s: AppState, message: string, today: string): string | undefined {
+  if (!isDriver(s.settings) || !/\b(?:saldo|conta)\b/i.test(message)) return undefined
+  const parts = normalizeQuestion(message).replace(/[.?!]+$/, '').trim().match(ASK_PAST_BALANCE)?.groups
+  if (!parts) return undefined
+  if (hasAmbiguousLegacyCardBalance(s)) return AMBIGUOUS_BALANCE_REPLY
+  const day = addDays(today, parts.past === 'ontem' ? -1 : -2)
+  const anchor = s.settings.balanceAsOf
+  const anchorDay = anchor?.slice(0, 10)
+  const hasAnchor = !!anchor && isCalendarDate(anchorDay) && (anchor === anchorDay || /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d/.test(anchor))
+  const past = hasAnchor && anchorDay <= day ? currentBalance(s, day) : undefined
+  const historical = past !== undefined && Number.isFinite(past)
+    ? `O saldo em conta ao fim de ${parts.past} era ${fmtBRL(past)} pelos registros do app.`
+    : `Não tenho o saldo do fim de ${parts.past}. Preciso de um saldo de referência dessa data ou de antes dela.`
+  if (!parts.present) return historical
+  const current = currentBalance(s, today)
+  return `${historical}\n\n${Number.isFinite(current) ? 'Seu saldo atual em conta é ' + fmtBRL(current) + '.' : 'O saldo atual está indisponível.'}`
+}
 
 function resolveLocal(s: AppState, input: string, context?: { today?: string; message: string }): AiReply {
   const t = normalizeQuestion(input)

@@ -16362,6 +16362,43 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAK — o saldo atual e o histórico precisam da data da referência.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', balance: 1_000, cards: [{ name: 'Inter' }], transactions: [
+      { type: 'income', category: 'corridas', amount: 180.75, date: '2026-11-24' },
+      { type: 'expense', category: 'pedagio', amount: 40.5, date: '2026-11-24' },
+      { type: 'expense', category: 'combustivel', amount: 70.1, date: today },
+      { type: 'saving', category: 'outros-out', amount: 300, date: today },
+      { type: 'income', category: 'corridas', amount: 9999, date: '2026-11-26' },
+    ] })
+    state.settings.balanceAsOf = '2026-11-20T08:00'
+    state.cardPayments = [{ id: 'gak-fatura', cardId: 'card0', amount: 25.75, paymentDate: '2026-11-24',
+      referenceMonth: '2026-11', fromBalance: true, settledInstallmentIds: [] }]
+    const cases = [
+      ['quanto no saldo ontem e quanto hoje?', /fim de ontem.*R\$\s*1\.114,50[\s\S]*saldo atual.*R\$\s*1\.044,40/i],
+      ['qual era meu saldo no fim de ontem?', /fim de ontem.*R\$\s*1\.114,50/i],
+      ['quanto eu tinha na minha conta ontem?', /fim de ontem.*R\$\s*1\.114,50/i],
+      ['quanto eu tinha na conta ontem e quanto tenho agora?', /fim de ontem.*R\$\s*1\.114,50[\s\S]*saldo atual.*R\$\s*1\.044,40/i],
+      ['quanto tinha de saldo anteontem?', /fim de anteontem.*R\$\s*1\.000,00/i],
+      ['quanto foi meu saldo ontem e qual meu saldo agora?', /fim de ontem.*R\$\s*1\.114,50[\s\S]*saldo atual.*R\$\s*1\.044,40/i],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('GAK-saldo-no-dia-' + i, { message, response: r.response }, String(expected),
+        r.response.mode === 'answer' && !r.response.actions.length && expected.test(r.response.reply)))
+    }
+    for (const [i, anchor] of [undefined, today + 'T08:00', '2026-11-20Tinválido'].entries()) {
+      const withoutHistory = buildState({ profile: 'driver', balance: 800 })
+      withoutHistory.settings.balanceAsOf = anchor
+      const r = await orchestrate({ state: withoutHistory, today, remoteEnabled: false, message: 'quanto no saldo ontem e quanto hoje?' })
+      out.push(result('GAK-saldo-sem-referencia-antiga-' + i, { anchor, response: r.response },
+        'Explica que falta referência para ontem e mostra só o saldo atual de R$ 800',
+        r.response.mode === 'answer' && !r.response.actions.length && /não tenho.*fim de ontem/i.test(r.response.reply)
+        && /saldo atual.*R\$\s*800,00/i.test(r.response.reply) && (r.response.reply.match(/R\$/g) || []).length === 1))
+    }
+  }
+
   return out
 }
 

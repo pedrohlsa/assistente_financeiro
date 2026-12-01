@@ -58,7 +58,7 @@ import type { AssistantDraft } from './drafts'
 import { applyCorrection, parseCorrection } from './corrections'
 import type { CorrectionPlan } from './corrections'
 import { findGoalByName, planAssistantActions } from './execute'
-import { askAssistant, ehDiaParado, listaDeLancamentos, normalizeQuestion, respostaDeCorridasAMais, respostaDeMetaCitada } from '../services/ai'
+import { answerPastDriverBalance, askAssistant, ehDiaParado, listaDeLancamentos, normalizeQuestion, respostaDeCorridasAMais, respostaDeMetaCitada } from '../services/ai'
 import { contaDeclarada, perguntaDeFatura, perguntaNominal } from './cashQuestions'
 import { buildCapabilities } from './capabilities'
 import { describeAction, META_OUTRA, NEXT_RIDE_DISTANCE, SAQUE, partesDoDia, totalComDoisPontos } from '../services/nlp'
@@ -3695,7 +3695,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       if (allApps) input = { ...input, message: `quanto entrou ${allApps[1]} somando todos os apps?` }
     }
   }
-  const dailyCheck = !input.pendingClarification && (answerFutureDailyGoal(input.state, input.message, today)
+  const dailyCheck = !input.pendingClarification && (answerPastDriverBalance(input.state, input.message, today)
+    || answerFutureDailyGoal(input.state, input.message, today)
     || answerDailyWorkCheck(input.state, input.message, today)
     || answerDailyMoneyCheck(input.state, input.message, today))
   if (dailyCheck) return { draft: input.draft || null, keepPending: true, focus: input.focus,

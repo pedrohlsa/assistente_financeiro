@@ -8226,3 +8226,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Gastei dezesseis e oitenta no pedágio da ida e doze e vinte no da volta” propõe duas despesas de pedágio, uma para cada trecho. Antes, a volta podia cair em Outros ou ficar descrita como pedágio da ida.
 - Quando o motorista diz um dia para a ida e outro para a volta, a proposta conserva as duas datas e os respectivos valores.
 - Uma sondagem avulsa passou em 48 combinações de valor e data, com verificação das duas despesas após confirmar.
+
+### Saldo de ontem e saldo atual (`GAK`)
+
+- “Quanto no saldo ontem e quanto hoje?” e “quanto tinha na minha conta ontem?” mostram os dias pedidos pelo cálculo de saldo do app. Antes, podiam repetir o saldo atual como se fosse o de ontem ou responder sobre vencimentos.
+- O saldo histórico considera as movimentações confirmadas até aquele dia e exige um saldo de referência válido anterior ou do próprio dia. Se a referência foi atualizada hoje, ou falta no backup, o assistente explica por que o saldo de ontem está indisponível.
