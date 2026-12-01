@@ -11,7 +11,7 @@ import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
-import { alternateBalances, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
+import { alternateBalances, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
 import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
@@ -1604,6 +1604,12 @@ function unaccountedMoney(clause: AnalyzedClause, today: string): number[] {
   const dates = clause.date ? findAllDates(normalized, today) : []
   const missing: number[] = []
   const atendimento = clause.actions.some(a => a.kind === 'income' && a.category === BUSINESS_CATEGORIES.service)
+  if (atendimento) {
+    const withoutDates = dates.reduceRight((rest, date) => rest.slice(0, date.start) + ' ' + rest.slice(date.end), normalized)
+    const unitService = parseBusinessServiceUnit(withoutDates)
+    if (unitService?.kind === 'income' && clause.actions.some(a =>
+      a.kind === 'income' && a.category === BUSINESS_CATEGORIES.service && a.amount === unitService.amount)) return []
+  }
   for (const m of normalized.matchAll(/(?<![\d.,])(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?![\d.,])/g)) {
     const at = m.index || 0
     if (grupos.some(g => at >= g.start && at < g.end) || origins.some(o => at >= o.at && at < o.end)
@@ -1755,12 +1761,17 @@ function separateBillArrivalFromPayment(text: string): string {
     /\b(?:conta|luz|energia|agua|aluguel|internet|boleto|condominio)\b/.test(normalizeName(payment)) ? boundary + payment : clause)
 }
 
+/** "Duas" sem unidade é ambíguo, mas o preço por peça determina quantidade. */
+function countedBusinessItem(text: string): string {
+  return text.replace(/^(?:(?:é|eh|tipo)\s+)*((?:(?:eu|hoje|hj|ontem|anteontem)\s+)*(?:vendi|comprei))\s+(?:dois|duas)(?=\s+[\p{L}][\p{L}\s-]{1,30}?\s+(?:a|por|de)\s+[^.!?;]+\bcada\b)/iu, '$1 2')
+}
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; business?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
 ): MessageAnalysis {
   const today = opts?.today || todayISO()
-  if (opts?.business) input = spokenBusinessPrice(input)
+  if (opts?.business) input = countedBusinessItem(spokenBusinessPrice(input))
   // "Meu 13º caiu 1600": o 13 é o NOME do salário extra, não R$ 13,00.
   const original = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(input.trim(), today)) : input.trim())
     .replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1'))))))))))))

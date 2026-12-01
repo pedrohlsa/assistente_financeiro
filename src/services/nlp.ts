@@ -38,11 +38,24 @@ const BUSINESS_UNCERTAIN = /\b(?:nao|nunca|nem|se|vou|vai|iria|custa|custaria|or
 const BUSINESS_AMOUNT = new RegExp(String.raw`(?<![\p{L}\d.,-])(?:R\$\s*)?${NUM}(?:\s+${MOEDA}\b)?(?![\d.,]\d)`, 'giu')
 const BUSINESS_PAYER = /^\s*(?:(?:hoje|ontem|anteontem|ja)\s+)*(?:(?:a|o)\s+)?(?:(?:cliente)\s+)?([\p{L}\p{M}][\p{L}\p{M}'’ -]*?)\s+(?:me\s+)?pagou\s+(.+)$/iu
 
+const BUSINESS_SERVICE_PER_UNIT = /^(?:fiz|atendi)\s+(\d{1,4}|dois|duas)\s+(?:atendimentos|clientes)\s+(?:por|a)\s+(?:r\$\s*)?(\d+(?:[.,]\d+)*)(?:\s+reais?)?\s+cada[.!]*$/
+
+export function parseBusinessServiceUnit(input: string): ParsedAction | undefined {
+  const unitService = normalizeName(input).trim().match(BUSINESS_SERVICE_PER_UNIT)
+  if (unitService) {
+    const count = /^(?:dois|duas)$/.test(unitService[1]) ? 2 : Number(unitService[1])
+    const amount = Math.round(count * parseMoney(unitService[2]) * 100) / 100
+    if (amount > 0) return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount, description: 'Atendimentos' }
+  }
+}
+
 export function parseBusinessEntry(input: string, readPayer: (name: string) => string | undefined): ParsedAction | undefined {
   const text = input.trim()
     .replace(/^(?:(?:e|eu|é|eh|tipo)\s+)+(?=(?:vendi|comprei|paguei|gastei|fiz|atendi)\b)/i, '')
     .replace(/\s+n[ée][,.!]*$/i, '')
   const normalized = normalizeName(text)
+  const service = parseBusinessServiceUnit(normalized)
+  if (service) return service
   if (text.includes('?') || BUSINESS_UNCERTAIN.test(normalized)) return undefined
   const payer = text.match(BUSINESS_PAYER)
   const amountText = payer?.[2] ?? text

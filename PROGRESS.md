@@ -8273,3 +8273,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 
 - “Quanto paguei de conta de luz este mês” lê a conta cadastrada Luz e encontra seu pagamento confirmado. O valor cadastrado da próxima cobrança e outros gastos de Casa ficam fora.
 - Se a conta Água existe e seu pagamento está pendente, a resposta explica a pendência e mantém o extrato intacto.
+
+### Preço unitário com quantidade curta no ditado (KP)
+
+- “Vendi duas escovinhas a doze e oitenta cada” lançava o preço de uma unidade. Agora propõe R$ 25,60. Uma compra de duas colas de R$ 10 dá R$ 20.
+- A mesma leitura funciona com muleta no começo. A venda ainda não paga continua fora do extrato.
+- “Fiz três atendimentos por cem reais cada” propõe R$ 300, com a categoria Atendimentos.

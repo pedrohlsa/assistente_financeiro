@@ -16194,6 +16194,29 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KP — cardinal curto do ditado é quantidade quando o preço tem "cada".
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'negocio' })
+    const cases = [
+      ['vendi duas escovinhas a doze e oitenta cada', 'income', 'venda-produtos', 25.6],
+      ['é tipo vendi dois kits a trinta vírgula cinquenta reais cada né', 'income', 'venda-produtos', 61],
+      ['comprei duas colas a dez reais cada', 'expense', 'material-produtos', 20],
+      ['vendi duas escovinhas a doze e oitenta cada mas a cliente ainda não pagou', undefined, undefined, undefined],
+      ['fiz três atendimentos por cem reais cada', 'income', 'atendimentos', 300],
+      ['fiz dois atendimentos por cento e cinquenta cada', 'income', 'atendimentos', 300],
+      ['vendi 2 kits a 25 reais cada', 'income', 'venda-produtos', 50],
+    ] as const
+    for (const [i, [message, kind, category, amount]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const action = response.actions[0]?.action
+      out.push(result(`KP-unidade-ditada-${i}`, { message, response }, { kind, category, amount },
+        state.transactions.length === 0 && (kind === undefined ? response.actions.length === 0
+          : response.mode === 'propose_actions' && response.actions.length === 1 && (action?.kind === 'income' || action?.kind === 'expense') && action.kind === kind &&
+            action.category === category && action.amount === amount)))
+    }
+  }
+
   return out
 }
 
