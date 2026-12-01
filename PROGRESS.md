@@ -8235,3 +8235,8 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 
 - “Recebi da Ana trezentos e vinte e cinco reais pelo site ontem” caía na ajuda ou perdia o nome da cliente. Agora propõe receita de R$ 325, com origem Ana e a data de ontem.
 - Variações com centavos, outro pagador e datas relativas exercitam a mesma leitura. As formas no futuro ou negadas ficam sem movimentação.
+
+### Comandos de agenda no salão (`KF`)
+
+- “Agenda a Ana amanhã às 15 horas para cílios” agora indica onde agendar. Variações com valor combinado, remarcação e cancelamento também apontam para a Agenda, sem gerar movimentação ou alterar horário.
+- Um gasto real de R$ 45 com cola, ditado no mesmo turno, continua disponível para confirmação.

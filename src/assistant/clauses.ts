@@ -1729,6 +1729,15 @@ function spokenBusinessPrice(text: string): string {
   return text.slice(0, end) + rest
 }
 
+const BUSINESS_SCHEDULE_COMMAND = /^(?:(?:e|eu|eh|tipo|por favor)\s+)*(?:agenda|agende|agendar|marca|marque|marcar|remarca|remarque|remarcar|desmarca|desmarque|desmarcar|cancela|cancele|cancelar)\s+/
+
+function businessScheduleCommand(text: string): boolean {
+  const normalized = normalizeName(text)
+  if (!BUSINESS_SCHEDULE_COMMAND.test(normalized)) return false
+  return /\b(?:agenda|horario|atendimento|cliente|cilios|sobrancelhas)\b/.test(normalized.replace(BUSINESS_SCHEDULE_COMMAND, ''))
+    || /\b(?:hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)\s+as\s+/.test(normalized)
+}
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; business?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
@@ -1819,6 +1828,8 @@ export function analyzeMessage(
         ? 'Esse valor virou crédito na fatura do cartão. Confira o ajuste na fatura do banco.'
       : !isQuestion && !negated && CREDIT_RETURN.test(part.text) && CREDIT_CARD_NOT_PIX.test(part.text)
         ? 'O valor voltou pelo cartão. Confira se aparece como crédito na fatura do banco.'
+      : opts?.business && !negated && businessScheduleCommand(part.text)
+        ? 'Para agendar, remarcar ou cancelar um atendimento, abra a Agenda. Nenhuma movimentação foi preparada para esse horário.'
       : businessCount ? 'Entendi a quantidade. Quanto você recebeu? Diga o valor total para eu preparar o lançamento.'
       : UNIT_SALE_PENDING.test(part.text) ? 'Há pagamento pendente nessa venda. Se recebeu uma parte, diga quanto entrou para eu preparar o lançamento.'
       : installmentCompletion ? 'Para baixar parcelas específicas, abra o plano em Cartões e parcelamentos e marque as parcelas que foram pagas.'

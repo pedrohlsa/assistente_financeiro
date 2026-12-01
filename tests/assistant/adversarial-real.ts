@@ -16019,6 +16019,27 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KF — horário e preço de atendimento a marcar não são recebimento.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'negocio' })
+    const cases = [
+      ['agenda a Ana amanhã às 15 horas para cílios', []],
+      ['é tipo agenda a Ana amanhã às quinze horas para fazer cílios por cento e oitenta reais né', []],
+      ['marca a Bia amanhã às nove para manutenção de cílios por 90', []],
+      ['remarca o atendimento da Ana para sexta às 14h', []],
+      ['cancela o horário da Bia amanhã', []],
+      ['agenda a Ana amanhã às 15 horas para cílios e comprei cola por 45', [45]],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(a => a.action.kind === 'expense' ? a.action.amount : a.action.kind)
+      out.push(result(`KF-agenda-comando-${i}`, { message, response }, expected,
+        JSON.stringify(actual) === JSON.stringify(expected) && /\bAgenda\b/.test(response.reply) &&
+        state.transactions.length === 0 && !state.businessAppointments?.length))
+    }
+  }
+
   return out
 }
 
