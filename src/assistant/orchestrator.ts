@@ -15,7 +15,7 @@ import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
 import { answerBillDueStatement, answerFutureDailyGoal, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
 import { answerRentVsOwn } from './rentVsOwnQuestion'
-import { answerGoalFitQuestion, goalNamedIn } from './goalFitQuestion'
+import { answerGoalFitQuestion, goalNamedIn, resolveGoalReference } from './goalFitQuestion'
 import { goalInFocus, rememberGoal } from './conversation/focus'
 import { goalDeadlineFromMonths, goalFeasibility, goalPaceMessage, monthYearLabel } from '../services/goalFeasibility'
 import { answerVehicleDocQuestion } from './vehicleDocQuestions'
@@ -3447,9 +3447,17 @@ function periodViewFocus(focus: ConversationFocus | undefined, kind: NonNullable
  * lembra do mesmo jeito, sem cada um precisar se registrar.
  */
 export async function orchestrate(entrada: OrchestratorInput): Promise<OrchestratorOutput> {
-  const out = await orchestrateCore(entrada)
-  const meta = goalNamedIn(entrada.state, entrada.message)
-  return meta ? { ...out, focus: rememberGoal(out.focus ?? entrada.focus, meta.name) } : out
+  // Com uma meta nova na tela, "essa meta" é ela: nada a trocar ainda.
+  const metaNaTela = entrada.pending?.some(p => p.action.kind === 'goal')
+  const message = metaNaTela ? entrada.message : resolveGoalReference(entrada.state, entrada.message, goalInFocus(entrada.focus))
+  const resolvida = message === entrada.message ? entrada : { ...entrada, message }
+  const out = await orchestrateCore(resolvida)
+  // A meta proposta nesta resposta também vira o foco: confirmada, é dela que
+  // o usuário fala em seguida.
+  const proposta = out.response.actions.map(a => a.action)
+    .find((a): a is Extract<typeof a, { kind: 'goal' | 'goal-update' | 'goal-deposit' }> => a.kind === 'goal' || a.kind === 'goal-update' || a.kind === 'goal-deposit')
+  const nome = goalNamedIn(resolvida.state, message)?.name || (proposta && 'name' in proposta ? proposta.name : undefined)
+  return nome && !isDriver(entrada.state.settings) ? { ...out, focus: rememberGoal(out.focus ?? entrada.focus, nome) } : out
 }
 
 async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<OrchestratorOutput> {

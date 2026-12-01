@@ -86,6 +86,31 @@ export function goalNamedIn(state: AppState, message: string): FinancialGoal | u
 // continua falando de todas.
 const META_NO_SINGULAR = /\b(?:ess|est|dess|dest)a\s+meta\b|\b(?:a|minha)\s+meta\b(?!\s+(?:d[oa]s?|de|para)\b)/
 
+// "Essa meta", "dessa meta", "nessa meta" — no singular, sem qualificador
+// ("essa meta mensal" e "essa meta de 5000" são outra conversa).
+const DEITICO = /(?<![\p{L}\d])([dn])?(?:essa|esta)\s+meta(?![\p{L}\d])(?!\s+(?:mensal|di[aá]ria|de\s+hoje|do\s+dia|do\s+m[eê]s|de\s+guardar|de\s+lucro|d[oa]s?|de)(?![\p{L}\d]))/giu
+
+/**
+ * Troca "essa meta" pelo NOME da meta a que ela se refere, para todo caminho
+ * do roteador (plano de guardar, progresso, depósito, pergunta de caber) ler
+ * a mesma coisa. A referência é a meta da conversa; sem conversa, a única meta
+ * em andamento. Se a meta da conversa não está salva (proposta ainda na tela,
+ * ou cancelada), não há troca: escolher outra seria falar de uma meta que o
+ * usuário não citou. Sem referência, vira "a meta" genérica e o caminho de
+ * cada pergunta pergunta qual.
+ */
+export function resolveGoalReference(state: AppState, message: string, focusGoal?: string): string {
+  if (isDriver(state.settings)) return message
+  DEITICO.lastIndex = 0
+  if (!DEITICO.test(message)) return message
+  const ativas = state.goals.filter(g => !g.done && g.target - g.saved > 0)
+  const alvo = focusGoal
+    ? ativas.find(g => normalizeName(g.name) === normalizeName(focusGoal))
+    : ativas.length === 1 ? ativas[0] : undefined
+  if (focusGoal && !alvo) return message
+  return message.replace(DEITICO, (_m, p?: string) => `${p ? `${p.toLowerCase()}a` : 'a'} meta${alvo ? ` ${alvo.name}` : ''}`)
+}
+
 const CONVITE = 'Para comparar, eu preciso saber quanto entra por mês: informe em Mais → Configurações ("Quanto entra por mês, em média") ou registre suas entradas por dois meses completos.'
 
 /** `focusGoal`: a meta da conversa (`goalInFocus`), que "essa meta" quer dizer. */

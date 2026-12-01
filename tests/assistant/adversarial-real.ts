@@ -17179,6 +17179,66 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('GMF-nao-liga-o-foco-de-consulta', t1.focus?.last, undefined, t1.focus?.last === undefined))
   }
 
+  // GMR — "essa meta" fora da pergunta de caber. "Quanto preciso guardar por
+  // mês pra essa meta?" respondia "Não encontrei essa meta" até com UMA meta só;
+  // "quanto já juntei dessa meta?" somava todas; "coloquei 200 nessa meta" não
+  // era entendido. A referência se resolve num ponto só, antes do roteador.
+  {
+    const hoje = todayISO()
+    const casa = { id: 'casa', name: 'Casa', target: 700000, saved: 0, deadline: '2040-12-31', createdAt: hoje }
+    const viagem = { id: 'vg', name: 'Viagem', target: 12000, saved: 2000, deadline: addDays(hoje, 365), createdAt: hoje }
+    type Foco = Awaited<ReturnType<typeof orchestrate>>['focus']
+    const estado = (goals: AppState['goals'], profile: 'autonomo' | 'driver' = 'autonomo') => {
+      const st = buildState({ profile })
+      st.settings.monthlyIncomeEstimate = 6000
+      st.goals = goals.map(g => ({ ...g }))
+      return st
+    }
+    const fala = async (st: AppState, m: string, focus?: Foco, pending?: Parameters<typeof orchestrate>[0]['pending']) => {
+      const o = await orchestrate({ state: st, message: m, today: hoje, remoteEnabled: false, focus, pending })
+      const opcoes = o.response.mode === 'clarify' ? (o.response.clarification?.options || []).map(x => x.label) : []
+      return { reply: o.response.reply, actions: o.response.actions.map(a => a.action), focus: o.focus || focus, opcoes }
+    }
+    const duas = estado([casa, viagem])
+    const t1 = await fala(duas, 'quanto falta pra meta casa?')
+    const plano = await fala(duas, 'quanto preciso guardar por mês pra essa meta?', t1.focus)
+    out.push(result('GMR-plano-usa-a-meta-da-conversa', plano.reply.slice(0, 160), 'fala da Casa, sem "Não encontrei"',
+      /meta Casa/.test(plano.reply) && !/Não encontrei/.test(plano.reply) && !/Viagem/.test(plano.reply)))
+    const t2 = await fala(duas, 'a meta da viagem cabe?', t1.focus)
+    const juntei = await fala(duas, 'quanto já juntei dessa meta?', t2.focus)
+    out.push(result('GMR-progresso-da-meta-da-conversa', juntei.reply.slice(0, 160), 'R$ 2.000 da Viagem, não a soma das metas',
+      /Viagem/.test(juntei.reply) && !/nas metas/.test(juntei.reply)))
+    const deposito = await fala(duas, 'coloquei 200 nessa meta', t2.focus)
+    const dep = deposito.actions[0] as { kind?: string; name?: string } | undefined
+    out.push(result('GMR-deposito-na-meta-da-conversa', deposito.actions, 'proposta de guardar R$ 200 na Viagem, para confirmar',
+      deposito.actions.length === 1 && dep?.kind === 'goal-deposit' && dep?.name === 'Viagem'))
+    const semFoco = await fala(duas, 'quanto preciso guardar por mês pra essa meta?')
+    out.push(result('GMR-sem-conversa-pergunta-qual', semFoco.reply, 'pergunta de qual meta, sem "Não encontrei"',
+      /De qual meta/.test(semFoco.reply) && /Casa/.test(semFoco.reply) && /Viagem/.test(semFoco.reply) && !/Não encontrei/.test(semFoco.reply)))
+    const depositoSemFoco = await fala(duas, 'coloquei 200 nessa meta')
+    out.push(result('GMR-deposito-sem-conversa-nao-escolhe', { reply: depositoSemFoco.reply, actions: depositoSemFoco.actions, opcoes: depositoSemFoco.opcoes }, 'pergunta a meta, com as duas como opção; nunca escolhe uma sozinho',
+      !depositoSemFoco.actions.length && depositoSemFoco.opcoes.includes('Casa') && depositoSemFoco.opcoes.includes('Viagem')))
+    const uma = estado([casa])
+    const unica = await fala(uma, 'quanto preciso guardar por mês pra essa meta?')
+    out.push(result('GMR-meta-unica-sem-conversa', unica.reply.slice(0, 160), 'fala da Casa', /meta Casa/.test(unica.reply) && !/Não encontrei/.test(unica.reply)))
+    const faltaUnica = await fala(uma, 'quanto falta pra essa meta?')
+    out.push(result('GMR-quanto-falta-meta-unica', faltaUnica.reply.slice(0, 160), 'fala da Casa', /Casa/.test(faltaUnica.reply)))
+    // Meta acabada de propor e ainda não salva: "essa meta" é ELA, não a Casa.
+    const criada = await fala(duas, 'quero juntar 5000 pro notebook em 6 meses', t1.focus)
+    const sobreNova = await fala(duas, 'quanto preciso guardar por mês pra essa meta?', criada.focus)
+    out.push(result('GMR-meta-proposta-nao-vira-outra', sobreNova.reply.slice(0, 160), 'não responde pela Casa nem pela Viagem',
+      !/meta Casa|meta Viagem/.test(sobreNova.reply)))
+    const comMeta = estado([casa, viagem, { id: 'nb', name: 'Notebook', target: 5000, saved: 0, deadline: addDays(hoje, 180), createdAt: hoje }])
+    const confirmada = await fala(comMeta, 'quanto preciso guardar por mês pra essa meta?', criada.focus)
+    out.push(result('GMR-meta-confirmada-vira-o-foco', confirmada.reply.slice(0, 160), 'fala do Notebook', /meta Notebook/.test(confirmada.reply)))
+    const outroPrazo = await fala(uma, 'consigo completar a meta casa até 2035?')
+    out.push(result('GMR-prazo-perguntado-uma-regua', outroPrazo.reply, 'a frase de sim ou não e a conta falam do mesmo prazo (2035)',
+      /até dezembro de 2035/.test(outroPrazo.reply.split('\n')[0]) && !/2040/.test(outroPrazo.reply)))
+    const motorista = estado([casa, viagem], 'driver')
+    const m1 = await fala(motorista, 'quanto falta pra meta casa?')
+    out.push(result('GMR-motorista-sem-foco-de-meta', m1.focus?.lastGoal, undefined, m1.focus?.lastGoal === undefined))
+  }
+
   return out
 }
 

@@ -2798,6 +2798,11 @@ function respostaDePlano(s: AppState, t: string, plano: PlanoDeGuardar, driverMo
   if (!meta) {
     const ativas = (s.goals || []).filter(g => !g.done)
     if (!ativas.length) return null
+    // "A meta", sem nome: o usuário não citou meta nenhuma que falte — é
+    // pergunta de qual, não "não encontrei".
+    if (/\bmeta\b(?!\s+(?!(?:ate|em|por|no|nos|na|ainda|ja|todo|cada)\b)[a-z0-9])/.test(t)) {
+      return { text: `De qual meta? Você tem ${listaDeNomes(ativas.map(g => g.name))}.` }
+    }
     return { text: `Não encontrei essa meta. Suas metas: ${listaDeNomes(ativas.map(g => g.name))}. Para criar outra, diga algo como "quero comprar um celular de 5000 em 6 meses".` }
   }
   const falta = round2(meta.target - meta.saved)
@@ -2816,7 +2821,13 @@ function respostaDePlano(s: AppState, t: string, plano: PlanoDeGuardar, driverMo
   if (!sobra) {
     // Sem mês completo para medir a sobra, a régua é o que entra por mês — a
     // mesma do card de Metas, e a resposta começa por sim ou não (regra 57).
-    const cabe = goalFitSentence(s, meta, hoje)
+    // Prazo perguntado diferente do da meta ("até 2035"): a frase de sim ou
+    // não usa o PERGUNTADO, senão abria com o ritmo de 2040 e fechava com a
+    // conta de 2035.
+    const ultimo = meses[meses.length - 1]
+    const prazoPedido = toISO(new Date(Number(ultimo.slice(0, 4)), Number(ultimo.slice(5, 7)), 0))
+    const avaliada = meta.deadline?.slice(0, 7) === ultimo ? meta : { ...meta, deadline: prazoPedido, paceKeptAt: undefined }
+    const cabe = goalFitSentence(s, avaliada, hoje)
     if (cabe) return { text: `${cabe}\n\nFaltam ${fmtBRL(falta)} para a meta ${meta.name}. ${conta}. Nada foi registrado.` }
     const convite = !driverMode && goalFeasibility(s, meta, hoje)?.level === 'unknown'
       ? ' Se informar quanto entra por mês (Mais → Configurações), eu digo se cabe.' : ''
