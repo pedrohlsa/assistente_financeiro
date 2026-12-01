@@ -1695,6 +1695,9 @@ function precoPorUnidade(text: string): string {
   return text.replace(/^(\s*(?:eu\s+)?(?:(?:hoje|ontem)\s+)?(?:comprei|paguei|peguei|tomei|comi)\s+(?:[2-9]|[1-9]\d)\s+[a-zà-úç]+(?:\s+de\s+[a-zà-úç]+)?\s+a\s+(?:r\$\s*)?\d+(?:[.,]\d+)?(?:\s*(?:reais|real|conto?s?))?)(?!\s*cada)(?=\s*[.!]?\s*$)/i, '$1 cada')
 }
 
+// Sem preço, a quantidade descreve a atividade do salão e não o caixa.
+const BUSINESS_COUNT_ONLY = /^(?:(?:eu|e|tipo|hoje|hj|ontem|anteontem)\s+)*(?:(?:fiz|atendi)\s+(?:\d+|um|uma|dois|duas)\s+(?:atendimentos?|clientes?)|vendi\s+(?:\d+|um|uma|dois|duas)\s+(?:kits?|produtos?|escovinhas?|seruns?|serum))(?:(?:\s+)(?:hoje|hj|ontem|anteontem|ne|e))*[.,!]*$/
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; business?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
@@ -1774,6 +1777,8 @@ export function analyzeMessage(
     const businessPayment = opts?.business && !isQuestion && !negated
       ? parseBusinessEntry(part.text, spokenPayerName) : undefined
     const businessPayer = businessPayment?.kind === 'income' && !!businessPayment.origin
+    const businessCount = opts?.business && !isQuestion && !negated
+      && BUSINESS_COUNT_ONLY.test(normalizeName(normalizeNumberWords(part.text).text))
     const localExplanation = specializedInflow || (internalTransfer ? INTERNAL_TRANSFER_REPLY
       : quotedOrExample(part.text) || (!isQuestion && !negated && NEGATIVE_MONEY_STATEMENT.test(part.text)
         ? 'O valor informado é negativo. Diga se foi uma taxa, uma devolução ou outro débito e qual foi o valor.'
@@ -1782,6 +1787,7 @@ export function analyzeMessage(
         ? 'Esse valor virou crédito na fatura do cartão. Confira o ajuste na fatura do banco.'
       : !isQuestion && !negated && CREDIT_RETURN.test(part.text) && CREDIT_CARD_NOT_PIX.test(part.text)
         ? 'O valor voltou pelo cartão. Confira se aparece como crédito na fatura do banco.'
+      : businessCount ? 'Entendi a quantidade. Quanto você recebeu? Diga o valor total para eu preparar o lançamento.'
       : UNIT_SALE_PENDING.test(part.text) ? 'Há pagamento pendente nessa venda. Se recebeu uma parte, diga quanto entrou para eu preparar o lançamento.'
       : installmentCompletion ? 'Para baixar parcelas específicas, abra o plano em Cartões e parcelamentos e marque as parcelas que foram pagas.'
       : paymentPending ? 'O recebimento ainda está pendente. Quando o dinheiro entrar, diga o valor e a data.'

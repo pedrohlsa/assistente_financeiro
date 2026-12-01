@@ -8214,3 +8214,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “O aluguel da casa 1 é 1800 por mês” e “o aluguel da casa 1 cai todo dia dez no valor de 1850” perguntavam o que ocorreu com o valor. Agora orientam a cadastrar a previsão no Planejamento.
 - “É tipo o aluguel da casa dois é mil e duzentos reais por mês né” e “meu aluguel do salão é oitocentos por mês” criavam propostas de despesa. Agora explicam que são previsões e não propõem lançamento.
 - “Meu salario é tres mil e duzentos reais todo mês” e “é tipo a internet custa noventa vírgula noventa reais por mês né” caíam na ajuda. Agora recebem a mesma orientação de recorrência.
+
+### Quantidades no salão (`KB`)
+
+- “Fiz 3 atendimentos e vendi 2 kits hoje” propunha duas receitas, de R$ 3 e R$ 2. O assistente agora pede o valor total recebido.
+- A mesma orientação vale para “vendi tres kits ontem né”, “tipo atendi duas clientes hoje” e “ontem fiz três atendimentos”. Uma despesa real na mesma fala é preservada.
+- “Atendi 3 clientes, 450” e “vendi 2 kits a 25 reais cada” continuam propondo R$ 450 e R$ 50, respectivamente.

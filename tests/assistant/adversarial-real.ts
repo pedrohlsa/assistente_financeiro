@@ -15939,6 +15939,28 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KB — quantidade de serviços ou produtos não é valor de caixa.
+  {
+    const today = todayISO()
+    const cases: [string, number[]][] = [
+      ['fiz 3 atendimentos e vendi 2 kits hoje', []],
+      ['vendi tres kits ontem né', []],
+      ['tipo atendi duas clientes hoje', []],
+      ['ontem fiz três atendimentos', []],
+      ['fiz 3 atendimentos e comprei cola por doze e oitenta ontem', [12.8]],
+      ['atendi 3 clientes, 450', [450]],
+      ['vendi 2 kits a 25 reais cada', [50]],
+    ]
+    for (const [i, [message, expected]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(a => a.action.kind === 'income' || a.action.kind === 'expense' ? a.action.amount : a.action.kind)
+      out.push(result(`KB-quantidade-salao-${i}`, { message, actual, reply: response.reply }, expected,
+        JSON.stringify(actual) === JSON.stringify(expected) && (i >= 5 || /valor/.test(response.reply)) &&
+        state.transactions.length === 0))
+    }
+  }
+
   return out
 }
 
