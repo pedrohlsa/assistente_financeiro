@@ -16177,6 +16177,42 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAE — totais de várias jornadas pedem os dias antes de virar lançamentos.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, period]] of ([
+      ['fechei a semana com 1830,75 e 57 corridas', /semana/i],
+      ['terminei o mês com 5700,30 e 173 corridas', /mês/i],
+      ['essa semana fiz 850,50 e 20 corridas', /semana/i],
+      ['fechei a semana passada com 1830,75 e 57 corridas', /semana/i],
+      ['no mês passado rodei 875 km e fiz 30 corridas', /mês/i],
+      ['ontem fechei a semana com 1830,75 e 57 corridas', /semana/i],
+      ['nessa semana trabalhei 37 horas', /semana/i],
+      ['fechei uma semana de trabalho com 1830,75 e 57 corridas', /semana/i],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('GAE-total-de-varias-jornadas-' + i, { message, response: r.response },
+        'Identifica o período e pede o detalhamento por dia sem propor lançar o total',
+        r.response.mode === 'clarify' && !r.response.actions.length && period.test(r.response.reply)
+        && /cada dia/i.test(r.response.reply) && !r.response.clarification.pendingActions?.length))
+    }
+
+    const total = 'ontem fechei a semana com 1830,75 e 57 corridas'
+    const first = await orchestrate({ state, today, message: total, remoteEnabled: false })
+    const context = first.response.mode === 'clarify' ? first.response.clarification : undefined
+    const repeated = await orchestrate({ state, today, message: total, remoteEnabled: false, pendingClarification: context })
+    const daily = await orchestrate({ state, today, message: 'ontem fiz 340,20 e 11 corridas', remoteEnabled: false,
+      pendingClarification: repeated.response.mode === 'clarify' ? repeated.response.clarification : undefined })
+    const actions = daily.response.actions.map(item => item.action)
+    out.push(result('GAE-repeticao-e-dia-informado', { repeated: repeated.response, daily: daily.response },
+      'Continua pedindo a divisão ao repetir o total e propõe só os dados do dia informado',
+      repeated.response.mode === 'clarify' && !repeated.response.actions.length
+      && daily.response.mode === 'propose_actions' && actions.length === 2
+      && actions.some(a => a.kind === 'income' && a.amount === 340.2 && a.date === '2026-11-24')
+      && actions.some(a => a.kind === 'work' && a.trips === 11 && a.date === '2026-11-24')))
+  }
+
   return out
 }
 

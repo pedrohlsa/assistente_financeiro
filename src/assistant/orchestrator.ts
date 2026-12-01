@@ -31,7 +31,7 @@ import { answerDailyWorkCheck, compareRideApps, driverInsight, matchesStatedValu
 import { buildRemoteConversation } from './conversation/remoteContext'
 import type { RemoteConversationContext, RemoteTurnRelation } from './conversation/remoteContext'
 import { buildTurnPlan, hasBlock } from './semantic/turn'
-import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readPricedRideGroups, readPricedRideQuestion, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
+import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readDriverPeriodReport, readPricedRideGroups, readPricedRideQuestion, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
 import { readRoadReport } from './semantic/roadReport'
 import { formatValue } from './query/answer'
 import type { FactUnit } from './query/types'
@@ -3762,6 +3762,11 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     }, today, readView)
   }
   if (caps.isDriver) {
+    const period = readDriverPeriodReport(input.message, today)
+    if (period) {
+      const question = `Isso é o total ${period === 'semana' ? 'da semana' : 'do mês'}. Quanto foi em cada dia? Diga a data e os valores ou medidas daquele dia.`
+      return keepPendingClarification(input, { question, options: [] })
+    }
     const estimate = !input.pendingClarification && readPricedRideQuestion(input.message, today)
     if (estimate) {
       const quantity = estimate.trips === 1 ? '1 corrida' : `${fmtNum(estimate.trips, 0)} corridas`

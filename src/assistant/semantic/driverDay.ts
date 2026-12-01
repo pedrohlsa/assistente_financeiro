@@ -163,6 +163,19 @@ export function readPricedRideQuestion(message: string, today: string) {
   return { trips, gross, needsTarget: !!need }
 }
 
+const CLOSED_WORK_PERIOD = /^(?:(?:hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?:fechei|terminei|encerrei)\s+(?:a|o|uma|um)\s+(?<period>semana|mes)(?:\s+passad[ao])?(?:\s+de\s+trabalho)?\s+(?:com|em)\s+(?<totals>.+)$/
+const PERIOD_THEN_WORK = /^(?:nesta|nessa|esta|essa|na|no|neste|nesse|este|esse)\s+(?<period>semana|mes)(?:\s+passad[ao])?\s+(?:eu\s+)?(?:fiz|ganhei|faturei|rodei|trabalhei)\s+(?<totals>.+)$/
+
+export function readDriverPeriodReport(message: string, today: string): 'semana' | 'mês' | undefined {
+  if (message.includes('?') || !/\b(?:semana|m[eê]s)\b/i.test(message)) return undefined
+  const text = normalizeName(normalizeNumberWords(message).text)
+  const reading = (text.match(CLOSED_WORK_PERIOD) || text.match(PERIOD_THEN_WORK))?.groups
+  if (!reading || !/\d\s*(?:km|horas?|h|corridas?|viagens?)\b/.test(reading.totals)) return undefined
+  if (/\b(?:paguei|gastei|abasteci|comprei|recebi|entrou|caiu|ou|talvez)\b/.test(reading.totals)) return undefined
+  if (findAllDates(reading.totals, today).some(date => date.kind !== 'period')) return undefined
+  return reading.period === 'semana' ? 'semana' : 'mês'
+}
+
 const SHIFT_WITH_APP_HOURS = new RegExp([
   String.raw`^(?:eu\s+)?(?:fiquei|passei|trabalhei|dirigi|fechei)\s+(?:por\s+)?(?<duration>${REPORTED_DURATION})`,
   String.raw`(?:\s+(?:no\s+volante|dirigindo|de\s+trabalho))?`,

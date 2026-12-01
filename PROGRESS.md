@@ -8192,3 +8192,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Quanto rodei no último feriado?”, “quantas horas trabalhei no feriado?” e “quanto lucrei no feriado?” pedem a data e consultam a medida solicitada com os registros daquele dia. Antes, tratavam o feriado como texto de busca.
 - Quando a data vem antes de “no feriado”, como em “quanto ganhei ontem, no feriado?”, a consulta usa o dia dito. Os filtros, como a receita da Uber, são preservados.
+
+### Total de semana ou mês em relato de trabalho (`GAE`)
+
+- “Ontem fechei a semana com 1.830,75 e 57 corridas”, “essa semana fiz 850,50 e 20 corridas” e relatos de horas ou km do mês pedem os dados de cada dia. Antes, o assistente podia concentrar a receita ou as medidas de todo o período em um dia.
+- Repetir o total mantém a pergunta em aberto. Quando o motorista informa um dia com os valores dele, o assistente prepara apenas os dados desse dia.
