@@ -2078,8 +2078,12 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
     && !/vale a pena|trabalhar/.test(t)) {
     const w = weekStats(s)
     if (w.hours <= 0) return { text: 'Ainda não tenho horas registradas. Diga "trabalhei 8 horas" (ou mande junto com o ganho do dia) que eu calculo seu lucro por hora real.' }
+    // "Qual a MELHOR hora pra rodar" pede o horário do dia, que o app não tem:
+    // o registro é do dia inteiro. Diz isso antes do ganho por hora médio.
+    const horario = /\b(?:melhor|pior)\s+(?:hora|horario)\b|\bque\s+horas?\s+(?:rende|compensa|da\s+mais)\b/.test(t)
     return {
-      text: `Nos últimos 7 dias você trabalhou ${fmtNum(w.hours)}h e lucrou ${fmtBRL(w.profit)} — ${fmtBRL(w.profitPerHour)}/hora (dado real).`,
+      text: (horario ? 'Não sei o melhor horário: você registra o dia inteiro, e eu não tenho a hora de cada corrida. O que dá para medir é a média: ' : '')
+        + `${horario ? 'n' : 'N'}os últimos 7 dias você trabalhou ${fmtNum(w.hours)}h e lucrou ${fmtBRL(w.profit)} — ${fmtBRL(w.profitPerHour)}/hora (dado real).`,
     }
   }
   if (driverMode && /(?:quanto|qual).*(?:por\s+viagem|por\s+corrida|a\s+viagem|cada\s+viagem|m[ée]dia\s+(?:por|da)\s+(?:viagem|corrida))/.test(t)) {

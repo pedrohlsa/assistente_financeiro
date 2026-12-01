@@ -16885,6 +16885,14 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('WLD-contato-nao-e-consulta', telefone, 'sem "Total recebido"', !/dado real|Total recebido/.test(telefone)))
   }
 
+  // WLD — "qual a melhor hora pra rodar?" pede o horário do dia, que o app não
+  // tem (o registro é do dia inteiro): diz isso antes do ganho por hora médio.
+  {
+    const today = todayISO()
+    const r = (await orchestrate({ state: motoristaRico(today), message: 'qual a melhor hora pra rodar?', today, remoteEnabled: false })).response.reply
+    out.push(result('WLD-melhor-hora', r, 'diz que não sabe o horário e mostra a média por hora', /^Não sei o melhor horário/.test(r) && /\/hora/.test(r)))
+  }
+
   return out
 }
 
