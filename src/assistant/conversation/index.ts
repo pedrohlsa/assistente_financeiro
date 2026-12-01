@@ -188,6 +188,18 @@ function respondeConversa(
   const hoje = opts.today || todayISO()
   const agora = opts.now ?? Date.now()
   const focus = opts.focus
+  const priorQuery = isDriver(state.settings) && isFocusFresh(focus, agora) && focus?.last === 'query'
+    ? focus.lastQueryPlan : undefined
+  const holiday = priorQuery && UNSPECIFIED_HOLIDAY.exec(message)
+  if (holiday && priorQuery && !priorQuery.comparePeriod
+    && (priorQuery.source === 'transactions' || priorQuery.source === 'work')
+    && /^\s*(?:e\s+)?$/i.test(message.slice(0, holiday.index))
+    && /^[?!.\s]*$/.test(message.slice(holiday.index + holiday[0].length))) {
+    const question = 'Qual foi a data do feriado? Pode dizer o dia e o mês.'
+    return { kind: 'clarify', reply: question, confidence: 'high',
+      clarification: { question, options: [], field: 'query-date' },
+      focus: { ...focus, updatedAt: agora, pendingQueryClarification: { kind: 'day', plan: priorQuery, question } } }
+  }
   const activeScenario = isFocusFresh(focus, agora) && focus?.last === 'scenario' ? focus.lastScenarioPlan : undefined
   if (activeScenario) {
     const awaitingBalance = activeScenario.planningIssue === SCENARIO_BALANCE_QUESTION || activeScenario.planningIssue === RESERVE_SPEND_BALANCE_QUESTION

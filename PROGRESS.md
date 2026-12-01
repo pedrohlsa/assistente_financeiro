@@ -8203,3 +8203,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Recebi só 40,50 da Uber dos 150 que iam cair” e “dos 150 que iam cair da Uber, recebi 40,50 ontem” mostram a diferença de R$ 109,50 e propõem o depósito de R$ 40,50 na plataforma e na data ditas. Antes, o valor esperado ficava em aberto ou a origem sumia.
 - Quando o depósito é maior que o total do qual faria parte, a proposta aguarda o valor correto. A resposta curta com o valor conserva a plataforma.
 - Nas sondagens avulsas, passaram 144 combinações de repasse com confirmação e 192 combinações de valor por corrida. Os casos cruzaram Uber, 99 e inDrive, distintos valores com centavos e datas.
+
+### Continuação “e no feriado?” (`GAG`)
+
+- A pergunta curta conserva o assunto do turno anterior. Depois de receita da Uber, quilometragem ou gasto com combustível, ela pede a data do feriado e usa os mesmos filtros. Antes, buscava a palavra “feriado” ou deixava “20/11” ser interpretado como um valor.
+- Uma data inválida mantém a pergunta em aberto. Uma nova consulta completa pode substituir o contexto do feriado.
+- Uma sondagem avulsa passou em 108 combinações de seis medidas, três maneiras de dizer “feriado” e seis maneiras de responder a data.

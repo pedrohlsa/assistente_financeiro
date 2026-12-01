@@ -71,7 +71,7 @@ export interface DriverSummary {
 
 export interface ConversationFocus {
   /** Plano local aguardando resposta curta à pergunta de desambiguação. */
-  pendingQueryClarification?: { kind: 'categories' | 'period'; plan: AssistantQueryPlan; question: string }
+  pendingQueryClarification?: { kind: 'categories' | 'period' | 'day'; plan: AssistantQueryPlan; question: string }
   pendingDriverClarification?: ChangeScope
   lastQueryPlan?: AssistantQueryPlan
   lastQuery?: QuerySummary

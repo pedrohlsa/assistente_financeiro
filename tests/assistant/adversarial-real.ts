@@ -16243,6 +16243,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && actual.action.kind === 'income' && actual.action.amount === 40.5 && actual.action.description === '99'))
   }
 
+  // GAG — "e no feriado?" mantém o plano anterior até receber a data.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 271.45, date: '2026-11-20' },
+      { type: 'income', category: 'corridas', description: '99', amount: 55, date: '2026-11-20' },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 174.81, date: '2026-11-24' },
+      { type: 'expense', category: 'combustivel', amount: 91.27, date: '2026-11-20' },
+      { type: 'expense', category: 'estacionamento', amount: 43.5, date: '2026-11-20' },
+      { type: 'expense', category: 'combustivel', amount: 59, date: '2026-11-24' },
+    ], workSessions: [
+      { date: '2026-11-20', km: 175, hours: 7 },
+      { date: '2026-11-24', km: 311, hours: 9 },
+    ] })
+    const ask = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>) => orchestrate({
+      state, message, today, remoteEnabled: false, focus: previous?.focus,
+      pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+    })
+    for (const [i, [initial, followUp, expected]] of ([
+      ['quanto ganhei na Uber ontem?', 'e no feriado?', /Uber.*R\$\s*271,45/i],
+      ['quanto rodei ontem?', 'e no último feriado?', /175 km/],
+      ['quanto gastei de combustível ontem?', 'e no feriado', /Combustível.*R\$\s*91,27/i],
+    ] as const).entries()) {
+      const first = await ask(initial)
+      const follow = await ask(followUp, first)
+      const invalid = await ask('31/11', follow)
+      const answer = await ask('20/11', invalid)
+      out.push(result('GAG-refinar-consulta-para-feriado-' + i, { follow: follow.response, invalid: invalid.response, answer: answer.response }, String(expected),
+        follow.response.mode === 'clarify' && !follow.response.actions.length && /data.*feriado/i.test(follow.response.reply)
+        && invalid.response.mode === 'clarify' && !invalid.response.actions.length
+        && answer.response.mode === 'answer' && !answer.response.actions.length && expected.test(answer.response.reply)))
+    }
+  }
+
   return out
 }
 

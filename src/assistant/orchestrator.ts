@@ -46,7 +46,7 @@ import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semanti
 import { classifyLocalDecision } from './semantic/confidence'
 import { modalidadeExplicita, planoContradizModalidade } from './semantic/modality'
 import { semAlegacaoDeExecucao } from './claims'
-import { composeAnswer, explainQueryResult, isQueryFailure, runQuery, validateQueryPlan } from './query'
+import { composeAnswer, explainQueryResult, isQueryFailure, runPlannedQuery, runQuery, validateQueryPlan } from './query'
 import { looksLikeDataQuestion, normalizeQuery, PAYER_PRONOUN_QUERY, planQuery } from './query/parse'
 import { namedCalendarWeek, parsePeriod, weekdayInCalendarWeek } from './query/period'
 import { rememberQuery } from './conversation'
@@ -4277,15 +4277,23 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: [], unresolved: [], clarification: pc, reply: pc.question },
     }
   }
-  if (pc?.field === 'query-date' && pc.queryTemplate) {
+  const pendingQuery = pc?.field === 'query-date' && !pc.queryTemplate && isFocusFresh(input.focus)
+    ? input.focus?.pendingQueryClarification : undefined
+  const queryForDay = caps.isDriver && pendingQuery?.kind === 'day' ? pendingQuery.plan : undefined
+  if (pc?.field === 'query-date' && (pc.queryTemplate || queryForDay)) {
     const said = normalizeName(input.message).replace(/[.!?]+$/g, '').trim()
     const date = dateInAnswer(weekdayChoiceWord(input.message), today)
     const choice = pc.options?.find(o => normalizeName(o.label) === said || o.value === said
       || ((date?.kind === 'date' || date?.kind === 'future') && date.date === o.value))
     const selectedDay = choice?.value ?? (!pc.options?.length && date?.kind === 'date' ? date.date : undefined)
     if (selectedDay) {
-      const query = pc.queryTemplate.replace('%DATE%', selectedDay)
-      const response = respostaLocal(input.state, query, today, true)
+      const period = queryForDay && parsePeriod(selectedDay, today)?.period
+      const answer = queryForDay && period ? runPlannedQuery(input.state, {
+        plan: { ...queryForDay, period }, confidence: 'high', recognized: ['dia de feriado informado'],
+      }, { today }) : null
+      const response = answer
+        ? { text: answer.reply, focus: rememberQuery(input.focus, answer.plan, answer.result, answer.explain) }
+        : pc.queryTemplate ? respostaLocal(input.state, pc.queryTemplate.replace('%DATE%', selectedDay), today, true) : null
       return {
         draft: null, keepPending: true, focus: response?.focus || input.focus,
         response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
@@ -4293,10 +4301,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       }
     }
     if (!pc.options?.length && date?.kind === 'future') return keepPendingClarification(input, pc)
-    if (!looksLikeQuestion(input.message) && !looksPast(input.message)) return {
-      draft: null, keepPending: true,
-      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: [], unresolved: [],
-        clarification: pc, reply: pc.question },
+    if (!looksLikeQuestion(input.message) && !looksPast(input.message)) {
+      return keepPendingClarification(input, pc)
     }
   }
   if (pc?.field === 'exact-amount' && pc.pendingActions?.length) {
