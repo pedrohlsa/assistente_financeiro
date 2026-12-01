@@ -10,7 +10,8 @@
 | “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
-| “abasteci 25,5 litros a 5,87 e paguei 150,00” | Propôs o abastecimento calculado de R$ 149,69 e mais uma despesa de R$ 150,00. | Se o valor digitado for o pagamento do abastecimento, só esse gasto deve ser lançado. |
+| “abasteci 20 L a 5,89” | Propôs R$ 20 de abastecimento e perguntou o que significava o preço. | Reconhecer “L” como unidade de volume e calcular o total. |
+| “abasteci 12 m³ de GNV e paguei 54,00” | Propôs R$ 12 de abastecimento e mais R$ 54 de despesa. | Os 12 são metros cúbicos. O registro de combustível só tem campo em litros. Preservar os R$ 54 sem guardar o volume na unidade errada. |
 
 ## Negócio próprio
 

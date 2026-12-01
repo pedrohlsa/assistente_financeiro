@@ -1755,6 +1755,33 @@ function expandPricedRidesInReport(input: string, today: string): string {
   return changed ? rewritten.join(' ') : input
 }
 
+const REFUEL_PAYMENT = /^(?:eu\s+)?(?:j[áa]\s+)?paguei\s+(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais?)?(?:\s+(?:no\s+(?:pix|d[ée]bito)|em\s+dinheiro))?(?:\s+e)?[.!]*$/i
+
+function reconcileRefuelPayment(clauses: AnalyzedClause[], today: string): void {
+  for (let i = 1; i < clauses.length; i++) {
+    const before = clauses[i - 1]
+    const payment = clauses[i]
+    if (before.actions.length !== 1 || payment.actions.length !== 1
+      || before.ambiguity || payment.ambiguity || before.temporal || payment.temporal
+      || before.dateAmbiguity || payment.dateAmbiguity) continue
+    const [fuel] = before.actions
+    const [paid] = payment.actions
+    if (fuel.kind !== 'fuel' || !fuel.liters || !fuel.pricePerLiter || !fuel.amount || paid.kind !== 'expense') continue
+    if (!/\be(?:\s+j[áa])?\s*$/i.test(before.text) || !REFUEL_PAYMENT.test(normalizeNumberWords(payment.text).text)
+      || (fuel.date || today) !== (paid.date || today)) continue
+    payment.actions = []
+    payment.handled = true
+    if (Math.round(fuel.amount * 100) === Math.round(paid.amount * 100)) continue
+    before.actions = []
+    payment.ambiguity = {
+      field: 'financial-event',
+      question: `Os ${fmtBRL(paid.amount)} foram o total desse abastecimento? Pelo volume e pelo preço por litro, a conta dá ${fmtBRL(fuel.amount)}.`,
+      options: [{ label: 'Sim, foi o total', value: 'sim', actions: [{ ...fuel, amount: paid.amount, pricePerLiter: undefined }] },
+        { label: 'Não, vou corrigir', value: 'nao', actions: [], reply: 'Certo. Me diga o valor e o que foi pago.' }],
+    }
+  }
+}
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; business?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
@@ -2725,6 +2752,8 @@ export function analyzeMessage(
   // água", "o da ana"). Sem ligar as duas, os 1200 saíam como recebidos hoje,
   // ao lado de um aviso de que algo ainda não tinha acontecido.
   moveFuturoReferido(clauses, today)
+
+  if (opts?.driver) reconcileRefuelPayment(clauses, today)
 
   // Nenhum valor explícito pode ficar escondido na descrição de outra ação.
   // O oráculo é independente do parser: lê os numerais da própria cláusula e

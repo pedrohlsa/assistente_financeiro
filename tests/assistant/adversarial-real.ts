@@ -16964,6 +16964,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GBF — o pagamento do abastecimento não é uma segunda despesa.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, total, liters, unit, date]] of ([
+      ['ontem botei 20 litros de etanol a 4,09 e paguei 81,80 no pix', 81.8, 20, 4.09, '2026-11-24'],
+      ['abasteci 20 litros a 5 e paguei 100', 100, 20, 5, today],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const { state: saved } = applyBatchPure(state, r.response.actions, { now: { date: today, time: '12:00' } })
+      const [record] = saved.fuelRecords
+      out.push(result('GBF-pagamento-do-abastecimento-' + i, { message, response: r.response, transactions: saved.transactions }, 'Grava um só abastecimento e uma só despesa',
+        r.response.mode === 'propose_actions' && r.response.actions.length === 1 && !r.response.unresolved.length
+        && saved.fuelRecords.length === 1 && saved.transactions.length === 1 && saved.transactions[0].amount === total
+        && record?.amount === total && record.liters === liters && record.pricePerLiter === unit && record.date === date))
+    }
+    for (const [i, [message, total, calculated, liters]] of ([
+      ['abasteci 25,5 litros a 5,87 e paguei 150,00', 150, 149.69, 25.5],
+      ['abasteci 20 litros a 5 e paguei 80', 80, 100, 20],
+    ] as const).entries()) {
+      const first = await orchestrate({ state, today, message, remoteEnabled: false })
+      const next = await orchestrate({ state, today, message: 'sim', remoteEnabled: false,
+        pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined })
+      const [item] = next.response.actions
+      const { state: saved } = applyBatchPure(state, next.response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result('GBF-total-diverge-do-abastecimento-' + i, [first.response, next.response], 'Pede confirmação do total pago e propõe uma única despesa',
+        first.response.mode === 'clarify' && !first.response.actions.length
+        && first.response.reply.includes(fmtBRL(total)) && first.response.reply.includes(fmtBRL(calculated))
+        && next.response.mode === 'propose_actions' && next.response.actions.length === 1
+        && item.action.kind === 'fuel' && item.action.amount === total && item.action.liters === liters && saved.transactions.length === 1
+        && saved.fuelRecords[0]?.pricePerLiter === Math.round(total / liters * 100) / 100))
+    }
+  }
+
   return out
 }
 

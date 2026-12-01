@@ -8350,3 +8350,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Após comparar “Uber essa semana e 99 semana passada”, “e hoje?” consulta as duas plataformas em hoje. Antes, a Uber podia continuar com a semana e só a 99 mudar de dia.
 - O mesmo acontece com “e ontem?” ou “e no mês passado?”. “E amanhã?” explica que o período ainda é futuro.
 - Foram 72 conversas avulsas com combinações de app, período inicial e novo período. Os valores de cada aplicativo foram conferidos contra o histórico.
+
+### Pagamento explícito do abastecimento (`GBF`)
+
+- “Botei 20 litros de etanol a 4,09 e paguei 81,80 no Pix” prepara uma única despesa de combustível. Antes, o pagamento podia virar uma segunda saída.
+- Se o total pago diverge da conta, o assistente mostra os dois valores e pede confirmação. Ao confirmar o total pago, o registro conserva o volume e calcula o preço efetivo por litro.
+- Nas 54 confirmações simuladas, o pagamento ficou ligado ao abastecimento quando descrevia a mesma compra. Pedágio de valor igual continuou como uma despesa separada.
