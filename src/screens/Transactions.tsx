@@ -84,6 +84,9 @@ export default function Transactions() {
   }, [inPeriod, category, query, state.categories])
 
   const visibleCats = state.categories.filter(c=>isProfileChoice(c,state.settings))
+  // "Outros" existe como entrada e como saída: dois filtros iguais não dizem qual é qual.
+  const repeated = new Set(visibleCats.filter((c, i) => visibleCats.findIndex(o => o.name === c.name) !== i).map(c => c.name))
+  const chipName = (c: { name: string; type: string }) => repeated.has(c.name) ? `${c.name} (${c.type === 'income' ? 'entradas' : 'saídas'})` : c.name
 
   const groups = useMemo(() => {
     const map = new Map<string, typeof filtered>()
@@ -105,7 +108,7 @@ export default function Transactions() {
       <label className="search-field"><Search size={18}/><input type="search" aria-label="Buscar movimentações" placeholder="Buscar descrição, categoria ou valor" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <ChipRow label="Período">{PERIODS.map(p=><Chip key={p.id} selected={period===p.id} onClick={()=>setPeriod(p.id)}>{p.label}</Chip>)}</ChipRow>
       {period==='custom' && <div className="form-grid"><DateField label="De" value={from} max={to || undefined} onChange={setFrom}/><DateField label="Até" value={to} min={from || undefined} onChange={setTo}/></div>}
-      <ChipRow label="Categoria"><Chip selected={!category} onClick={()=>setCategory('')}>Todas</Chip>{visibleCats.map(c=><Chip key={c.id} selected={category===c.id} onClick={()=>setCategory(c.id)}><CategoryIcon id={c.id} name={c.name}/>{c.name}</Chip>)}</ChipRow>
+      <ChipRow label="Categoria"><Chip selected={!category} onClick={()=>setCategory('')}>Todas</Chip>{visibleCats.map(c=><Chip key={c.id} selected={category===c.id} onClick={()=>setCategory(c.id)}><CategoryIcon id={c.id} name={c.name}/>{chipName(c)}</Chip>)}</ChipRow>
       <div className="card" style={{ padding: '13px 16px', marginBottom: 14 }}>
         <div className="grid-3">
           <div><div className="tiny">Receitas</div><div className="amount-pos" style={{ fontWeight: 700 }}>{fmtBRL(totalIn)}</div></div>
