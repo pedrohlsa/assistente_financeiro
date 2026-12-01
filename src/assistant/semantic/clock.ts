@@ -59,14 +59,20 @@ type DatedShiftWork =
   | { kind: 'invalid' | 'future' }
   | { kind: 'work'; window: { from: string; to: string }; minutes: { date: string; total: number }[]; rest: string; endTime?: string }
 
+const LEFT_HOME_TO_WORK = /\bsa[ií]\s+(?:a|pra|para)\s+(?:rodar|trabalhar)\b/i
+const SHIFT_CLOCK_PREFIX = /^(?:ness[ae]\s+jornada\s+)?(?:(?:comecei|iniciei|sa[ií]|trabalhei|rodei)(?:\s+(?:a|pra|para)\s+(?:rodar|trabalhar))?\s+)?(?:(?:a\s+partir\s+das|das|[àa]s?)\s+)?/i
+
+function shiftClockPoint(text: string): string | undefined {
+  return readPoint(text.trim().replace(SHIFT_CLOCK_PREFIX, ''))
+}
+
 function datedClockPoint(text: string, today: string) {
   const dates = findAllDates(text, today)
   const [d] = dates
   if (dates.length !== 1 || (d.kind !== 'date' && d.kind !== 'future')) return undefined
   const withoutDate = `${text.slice(0, d.start).trimEnd().replace(/\s+(?:de|em|no|na)\s*$/i, '')} ${text.slice(d.end)}`.trim().replace(/\s+/g, ' ')
-  const clock = withoutDate.replace(/^(?:ness[ae]\s+jornada\s+)?(?:(?:comecei|iniciei|sa[ií]|trabalhei|rodei)\s+)?(?:(?:a\s+partir\s+das|das|[àa]s?)\s+)?/i, '')
-  const time = readPoint(clock)
-  return time ? { date: d.date, time, future: d.kind === 'future' } : undefined
+  const time = shiftClockPoint(withoutDate)
+  return time ? { date: d.date, time, future: d.kind === 'future', explicitlyWorked: LEFT_HOME_TO_WORK.test(withoutDate) } : undefined
 }
 
 function datedWorkMinutes(window: { from: string; to: string }, start: string, end: string, rest: string): DatedShiftWork {
@@ -81,7 +87,7 @@ function datedWorkMinutes(window: { from: string; to: string }, start: string, e
   return { kind: 'work', window, minutes, rest, endTime: end }
 }
 
-/** Jornadas com data em cada ponta e relatos que já dizem as horas de cada lado da meia-noite. */
+/** Jornadas com início e fim e relatos que já dizem as horas de cada lado da meia-noite. */
 export function readDatedShiftWork(text: string, today: string): DatedShiftWork | undefined {
   if (!CLOCKED_SHIFT_START.test(text)) return undefined
   const message = text.trim().replace(/[.!]+$/, '')
@@ -104,15 +110,21 @@ export function readDatedShiftWork(text: string, today: string): DatedShiftWork 
   const end = message.match(CLOCKED_SHIFT_END)
   if (!end) return undefined
   const startText = message.slice(0, end.index)
-  if (!CLOCKED_SHIFT_START.test(startText) || findAllDates(message, today).length < 2) return undefined
+  if (!CLOCKED_SHIFT_START.test(startText)) return undefined
   const after = message.slice(end.index + end[0].length)
   const separator = after.match(END_OF_SHIFT_CLOCK)
   const endText = separator ? after.slice(0, separator.index) : after
   const rest = separator ? after.slice(separator.index + separator[0].length).trim() : ''
   const started = datedClockPoint(startText, today), ended = datedClockPoint(endText, today)
-  if (!started || !ended) return undefined
-  if (end[1] || started.future || ended.future) return { kind: 'future' }
-  return datedWorkMinutes({ from: started.date, to: ended.date }, started.time, ended.time, rest)
+  if ((!started && findAllDates(startText, today).length) || (!ended && findAllDates(endText, today).length)) return undefined
+  const explicitlyWorked = started?.explicitlyWorked ?? LEFT_HOME_TO_WORK.test(startText)
+  if (!explicitlyWorked && (!(started && ended) && /(?:^|\s)sa[ií](?=\s|$)/i.test(startText) || !started && !ended)) return undefined
+  const startTime = started?.time ?? shiftClockPoint(startText)
+  const endTime = ended?.time ?? shiftClockPoint(endText)
+  if (!startTime || !endTime) return undefined
+  if (end[1] || started?.future || ended?.future) return { kind: 'future' }
+  const date = started?.date ?? ended?.date ?? today
+  return datedWorkMinutes({ from: started?.date ?? date, to: ended?.date ?? date }, startTime, endTime, rest)
 }
 
 export function elapsedMinutes(token: string): number | undefined {

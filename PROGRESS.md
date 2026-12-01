@@ -8255,3 +8255,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - Depois de uma pausa inválida, “45 minutos”, “foi meia hora” e “sem pausa” retomam a duração e o dia da jornada. Antes, o assistente caía na ajuda ou precisava receber a jornada inteira de novo.
 - O ganho já entendido continua na mesma proposta. Uma nova pausa maior ou igual à jornada, um número inválido ou uma pergunta não preparam horas.
 - Em 60 conversas avulsas, uma pausa inválida seguida de uma válida deixou a receita intacta e salvou a duração correta após confirmação.
+
+### Início e fim da jornada ditos separadamente (`GAP`)
+
+- “Ontem saí pra rodar às 7 da manhã e parei às 3 da tarde” prepara 8 horas de trabalho no dia informado. Antes, o assistente podia cair na ajuda ou só propor o ganho dito junto.
+- O assistente pede os dias e horários se o fim parece cair no dia seguinte. Se a hora de parar ainda é planejada, pede o horário real depois da jornada.
+- Uma sondagem avulsa passou em 72 confirmações. Variou as frases de início, a posição da data, as horas e os números de ganho e quilometragem, e conferiu as ações salvas.

@@ -16514,6 +16514,35 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAP — o motorista pode relatar dois horários separados para o mesmo dia.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, minutes, date, income]] of ([
+      ['ontem saí pra rodar às 7 da manhã e parei às 3 da tarde', 480, '2026-11-24', undefined],
+      ['comecei ontem às 7h20 e parei às 15h05', 465, '2026-11-24', undefined],
+      ['ontem saí para trabalhar às 7h10 e terminei às 16h40', 570, '2026-11-24', undefined],
+      ['saí ontem pra rodar às 6h25 e parei às 14h15', 470, '2026-11-24', undefined],
+      ['ontem saí pra rodar às 7 da manhã e parei às 3 da tarde, ganhei 260,50', 480, '2026-11-24', 260.5],
+      ['saí pra rodar às 5h10 e parei às 7h25', 135, today, undefined],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      out.push(result('GAP-inicio-e-fim-' + i, { message, response: r.response },
+        'Conserva a duração do turno e o dia, além da receita quando informada',
+        r.response.mode === 'propose_actions' && !r.response.unresolved.length
+        && actions.length === (income === undefined ? 1 : 2)
+        && actions.some(a => a.kind === 'work' && Math.round((a.hours || 0) * 60) === minutes && a.date === date)
+        && (income === undefined || actions.some(a => a.kind === 'income' && a.amount === income && a.date === date))))
+    }
+    const crossing = await orchestrate({ state, today, remoteEnabled: false, message: 'comecei anteontem às 21h e parei às 3h' })
+    out.push(result('GAP-virada-sem-segundo-dia', crossing.response, 'Pede o dia de fim e não inventa horas',
+      crossing.response.mode === 'clarify' && !crossing.response.actions.length && /dias? e os horários/i.test(crossing.response.clarification.question)))
+    const future = await orchestrate({ state, today, remoteEnabled: false, message: 'comecei ontem às 7h e vou parar às 15h' })
+    out.push(result('GAP-fim-ainda-planejado', future.response, 'Pede o encerramento real, sem propor horas',
+      future.response.mode === 'answer' && !future.response.actions.length && /horário real de saída/i.test(future.response.reply)))
+  }
+
   return out
 }
 
