@@ -1,6 +1,6 @@
 // Regressões adversariais pelo caminho que a tela usa: mensagem → orchestrate
 // → resposta/proposta/foco. O oráculo financeiro é literal, não runScenario.
-import type { AppState } from '../../src/models/types'
+import type { AppState, ParsedAction } from '../../src/models/types'
 import { orchestrate } from '../../src/assistant/orchestrator'
 import { segment } from '../../src/assistant/clauses'
 import { findDate } from '../../src/assistant/dates'
@@ -17237,6 +17237,117 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const motorista = estado([casa, viagem], 'driver')
     const m1 = await fala(motorista, 'quanto falta pra meta casa?')
     out.push(result('GMR-motorista-sem-foco-de-meta', m1.focus?.lastGoal, undefined, m1.focus?.lastGoal === undefined))
+  }
+
+  // PAI / MAE — os dois primeiros usuários de verdade (01/12). O pai vive de
+  // aluguel (perfil autônomo, entradas recorrentes por casa); a mãe atende
+  // cílios e unhas (perfil negócio). Achados LENDO as respostas a frases do
+  // jeito que eles falam (regra 35):
+  // · "fiz 3 manicures hoje de 45 cada" virava receita de R$ 3,00, e "fiz uma
+  //   manicure de 45" caía na ajuda: o salão só conhecia serviço de cílios.
+  // · "a Carla ficou me devendo 60 da manicure" virava DESPESA de R$ 60.
+  // · "fiz uma extensão de cílios de 150 na Maria" gravava a descrição
+  //   "Extensão de cílios de na maria", sem a cliente.
+  // · "recebi 1750 da casa 2" com o aluguel da Casa 2 em aberto lançava uma
+  //   receita avulsa e deixava a prevista pendente: confirmar o card depois
+  //   contava o aluguel DUAS vezes.
+  {
+    const hoje = todayISO()
+    const noMes = (n: number, d: number) => { const [y, m] = hoje.split('-').map(Number); return new Date(y, m - 1 + n, d, 12).toISOString().slice(0, 10) }
+    type Turno = { reply: string; actions: ParsedAction[]; opcoes: string[]; out: Awaited<ReturnType<typeof orchestrate>> }
+    const conversa = async (st: AppState, msgs: string[]): Promise<Turno> => {
+      let prev: Awaited<ReturnType<typeof orchestrate>> | undefined
+      for (const m of msgs) {
+        prev = await orchestrate({ state: st, message: m, today: hoje, remoteEnabled: false, focus: prev?.focus, draft: prev?.draft || undefined,
+          pending: prev?.response.actions.length ? prev.response.actions : undefined,
+          pendingClarification: prev?.response.mode === 'clarify' ? prev.response.clarification : undefined })
+      }
+      const r = prev!.response
+      return { reply: r.reply, actions: r.actions.map(a => a.action), opcoes: r.mode === 'clarify' ? (r.clarification?.options || []).map(o => o.label) : [], out: prev! }
+    }
+    const mae = () => buildState({ profile: 'negocio' })
+    const receita = (t: Turno) => t.actions.filter(a => a.kind === 'income') as Extract<ParsedAction, { kind: 'income' }>[]
+
+    const uma = await conversa(mae(), ['fiz uma manicure de 45'])
+    out.push(result('MAE-uma-manicure', uma.actions, 'receita de R$ 45 em Atendimentos',
+      receita(uma).length === 1 && receita(uma)[0].amount === 45 && receita(uma)[0].category === 'atendimentos'))
+    const servicos = ['fiz um pé e mão de 70', 'fiz uma sobrancelha de 35', 'fiz uma pedicure de 40', 'fiz um alongamento de unha de 150', 'fiz uma manutenção de 80, ela pagou no pix']
+    const lidos = await Promise.all(servicos.map(async f => ({ f, t: await conversa(mae(), [f]) })))
+    out.push(result('MAE-servicos-do-salao', lidos.filter(x => receita(x.t).length !== 1 || receita(x.t)[0].category !== 'atendimentos').map(x => [x.f, x.t.reply.slice(0, 80)]), 'cada frase vira um atendimento',
+      lidos.every(x => receita(x.t).length === 1 && receita(x.t)[0].category === 'atendimentos' && receita(x.t)[0].amount === Number(x.f.match(/(\d+)(?!.*\d)/)![1]))))
+    const cada = await conversa(mae(), ['fiz 3 manicures hoje de 45 cada'])
+    out.push(result('MAE-quantidade-vezes-preco', cada.actions, 'R$ 135 hoje, nunca R$ 3',
+      receita(cada).length === 1 && receita(cada)[0].amount === 135 && (!receita(cada)[0].date || receita(cada)[0].date === hoje)))
+    const cilios = await conversa(mae(), ['fiz 2 extensões de cílios de 150 cada'])
+    out.push(result('MAE-quantidade-de-cilios', cilios.actions, 'R$ 300', receita(cilios).length === 1 && receita(cilios)[0].amount === 300))
+    const semCada = await conversa(mae(), ['fiz 3 manicures de 45'])
+    out.push(result('MAE-sem-cada-pergunta', { reply: semCada.reply, opcoes: semCada.opcoes, actions: semCada.actions }, 'pergunta se 45 era de cada ou o total, sem R$ 3',
+      !semCada.actions.length && semCada.opcoes.some(o => o.includes('135')) && semCada.opcoes.some(o => o.includes('45'))))
+    const quantidades = ['fiz 3 manicures de 45 cada', 'fiz 4 sobrancelhas hoje, 35 cada', 'atendi 3 clientes de 50 cada', 'fiz 2 pedicures de 40 cada']
+    const lidas = await Promise.all(quantidades.map(async f => ({ f, t: await conversa(mae(), [f]) })))
+    out.push(result('MAE-quantidade-nunca-e-valor', lidas.map(x => [x.f, receita(x.t).map(a => a.amount)]), 'nenhum valor igual à quantidade',
+      lidas.every(x => receita(x.t).length === 1 && receita(x.t)[0].amount === Number(x.f.match(/(\d+)/)![1]) * Number(x.f.match(/(\d+)\s+cada/)![1]))))
+    const cliente = await conversa(mae(), ['fiz uma extensão de cílios de 150 na Maria'])
+    const rc = receita(cliente)[0]
+    out.push(result('MAE-cliente-vira-origem', rc, 'R$ 150, cliente Maria, descrição sem "na maria"',
+      !!rc && rc.amount === 150 && rc.origin === 'Maria' && !/maria|\bde\s+na\b/i.test(rc.description || '')))
+    const fiadoNoFim = await conversa(mae(), ['fiz uma manicure de 45 na Carla mas ela ficou me devendo'])
+    out.push(result('MAE-servico-fiado-nao-entra', { reply: fiadoNoFim.reply, actions: fiadoNoFim.actions }, 'nenhuma entrada de R$ 45; uma explicação só',
+      !fiadoNoFim.actions.length && (fiadoNoFim.reply.match(/Não registrei/g) || []).length === 1))
+    const fiado = await conversa(mae(), ['a Carla ficou me devendo 60 da manicure'])
+    out.push(result('MAE-fiado-nao-e-despesa', { reply: fiado.reply, actions: fiado.actions }, 'nenhuma despesa; diz que não registrou e como registrar quando ela pagar',
+      !fiado.actions.some(a => a.kind === 'expense') && /quando .*pagar/i.test(fiado.reply)))
+    const pagouFiado = await conversa(mae(), ['a Carla pagou os 60 que tava devendo'])
+    out.push(result('MAE-fiado-pago-e-entrada', pagouFiado.actions, 'entrada de R$ 60 da Carla',
+      receita(pagouFiado).length === 1 && receita(pagouFiado)[0].amount === 60 && receita(pagouFiado)[0].origin === 'Carla'))
+    const maquininha = await conversa(mae(), ['recebi 120 de cílios no cartão, a maquininha cobrou 5'])
+    out.push(result('MAE-taxa-da-maquininha', maquininha.actions, 'entrada de R$ 120 e taxa de R$ 5 nas despesas do salão',
+      receita(maquininha)[0]?.amount === 120 && maquininha.actions.some(a => a.kind === 'expense' && a.amount === 5 && a.category === 'despesas-salao')))
+    const clienteVirgula = await conversa(mae(), ['fiz uma manutenção de 80 na Joana, pagou no pix'])
+    out.push(result('MAE-cliente-antes-da-forma-de-pagamento', clienteVirgula.actions, 'R$ 80 da Joana, descrição "Manutenção"',
+      receita(clienteVirgula)[0]?.origin === 'Joana' && receita(clienteVirgula)[0]?.description === 'Manutenção'))
+    const semAvisoFalso = await conversa(mae(), ['fiz 4 sobrancelhas hoje, 35 cada'])
+    out.push(result('MAE-cada-sem-valor-solto', semAvisoFalso.reply, 'R$ 140 sem perguntar pelos R$ 4 e R$ 35',
+      receita(semAvisoFalso)[0]?.amount === 140 && !/Você mencionou/.test(semAvisoFalso.reply)))
+    const motorista = await conversa(buildState({ profile: 'driver' }), ['fiz 3 corridas de 45 cada'])
+    out.push(result('MAE-motorista-igual', motorista.actions, 'R$ 135 em Corridas e 3 viagens, como antes',
+      motorista.actions.some(a => a.kind === 'income' && a.amount === 135 && a.category === 'corridas')
+      && motorista.actions.some(a => a.kind === 'work' && (a as { trips?: number }).trips === 3)))
+
+    const pai = () => {
+      const st = buildState({ profile: 'autonomo', transactions: [
+        { type: 'income', amount: 1800, category: 'aluguel', origin: 'Casa 1', description: 'Aluguel', date: noMes(-1, 5) },
+        { type: 'income', amount: 1750, category: 'aluguel', origin: 'Casa 2', description: 'Aluguel', date: noMes(-1, 10) },
+      ] })
+      st.recurring = [
+        // O mês passado já foi confirmado; o deste mês está em aberto.
+        { id: 'r2', name: 'Aluguel Casa 2', amount: 1750, frequency: 'monthly', dueDay: 1, category: 'aluguel', kind: 'income', origin: 'Casa 2',
+          startDate: noMes(0, 1), interval: 1, intervalUnit: 'month', occurrences: [] },
+      ] as AppState['recurring']
+      return st
+    }
+    const confirma = (t: Turno) => t.actions.length === 1 && t.actions[0].kind === 'recurring-confirm' && (t.actions[0] as { recurringId?: string }).recurringId === 'r2'
+    const comValor = await conversa(pai(), ['recebi 1750 da casa 2'])
+    out.push(result('PAI-aluguel-recebido-confirma-a-prevista', comValor.actions, 'confirma o aluguel previsto da Casa 2, nunca receita avulsa', confirma(comValor)))
+    const semValor = await conversa(pai(), ['recebi o aluguel da casa 2'])
+    out.push(result('PAI-aluguel-sem-valor-usa-o-cadastrado', { reply: semValor.reply, actions: semValor.actions }, 'confirma com R$ 1.750, sem perguntar o valor',
+      confirma(semValor) && !/Qual foi o valor/.test(semValor.reply)))
+    const pagou = await conversa(pai(), ['a casa 2 pagou'])
+    out.push(result('PAI-a-casa-pagou', { reply: pagou.reply.slice(0, 120), actions: pagou.actions }, 'confirma o aluguel da Casa 2', confirma(pagou)))
+    const outraFonte = await conversa(pai(), ['recebi 300 da casa 1'])
+    out.push(result('PAI-sem-prevista-continua-receita', outraFonte.actions, 'receita avulsa de R$ 300 da Casa 1',
+      receita(outraFonte).length === 1 && receita(outraFonte)[0].amount === 300))
+    for (const [id, primeira] of [['futuro', 'paguei 200 semana que vem'], ['amanha', 'recebi 500 amanhã']] as const) {
+      const preso = await conversa(pai(), [primeira, 'quanto recebi de aluguel esse mês?'])
+      out.push(result(`PAI-pergunta-nova-sai-da-pergunta-de-data-${id}`, preso.reply.slice(0, 200), 'responde a pergunta nova e diz que o lançamento ficou sem registrar',
+        !/data válida|ainda não chegou/.test(preso.reply) && /aluguel/i.test(preso.reply) && /não foi registrado/.test(preso.reply)))
+    }
+    const parte = await conversa(pai(), ['recebi 1000 da casa 1, o resto ele paga semana que vem'])
+    out.push(result('PAI-parte-agora-resto-depois', { reply: parte.reply.slice(0, 160), actions: parte.actions }, 'receita de R$ 1.000 da Casa 1 hoje, sem perguntar se "semana que vem" já aconteceu',
+      receita(parte).length === 1 && receita(parte)[0].amount === 1000 && !/ainda não chegou/.test(parte.reply)))
+    const chuveiro = await conversa(pai(), ['paguei o conserto do chuveiro da casa 1, 120'])
+    out.push(result('PAI-conserto-de-casa-nao-e-veiculo', chuveiro.actions, 'despesa de R$ 120 fora da categoria de manutenção do veículo',
+      chuveiro.actions.length === 1 && chuveiro.actions[0].kind === 'expense' && (chuveiro.actions[0] as { category?: string }).category !== 'manutencao'))
   }
 
   return out

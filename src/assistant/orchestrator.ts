@@ -377,6 +377,9 @@ function temporalClarification(t: TemporalSignal): AssistantClarification {
   }
 }
 
+const CONSERTO_DE_CASA = /(?<![a-z])(?:chuveiro|torneira|pia|vaso|descarga|encanador|encanamento|eletricista|telhado|telhas?|portao|janela|porta|fechadura|vazamento|infiltracao|pintura|pintor|geladeira|fogao|maquina\s+de\s+lavar|ar\s+condicionado|casa|apartamento|apto|kitnet|imovel|banheiro|cozinha|quarto|muro|calha|caixa\s+d\s*agua)(?![a-z])/
+const CONSERTO_DE_VEICULO = /(?<![a-z])(?:carro|moto|veiculo|pneus?|oleo|freios?|motor|oficina|mecanico|embreagem|suspensao|radiador)(?![a-z])/
+
 function actionForProfile(action: ParsedAction, caps: AssistantCapabilities, mensagem = ''): ParsedAction {
   if (caps.isDriver) {
     // "Corrida PARTICULAR de 80", "passageiro POR FORA": o normalizador tira o
@@ -405,6 +408,12 @@ function actionForProfile(action: ParsedAction, caps: AssistantCapabilities, men
   }
   if (action.kind === 'maintenance') {
     return { kind: 'expense', amount: action.cost, category: 'manutencao', description: `Troca de ${action.item}`, date: action.date }
+  }
+  // "Conserto do CHUVEIRO da Casa 1": "conserto" sozinho mandava para a
+  // Manutenção do veículo — que fora do motorista nem aparece nos formulários.
+  if (action.kind === 'expense' && action.category === 'manutencao') {
+    const n = normalizeName(`${action.description || ''} ${mensagem}`)
+    if (CONSERTO_DE_CASA.test(n) && !CONSERTO_DE_VEICULO.test(n)) return { ...action, category: 'casa' }
   }
   // Fora do motorista, "fiz uma corrida de 25 pro trabalho" é a corrida que a
   // pessoa PAGOU como passageira, não receita. Quem diz que RECEBEU do app
@@ -3033,7 +3042,7 @@ function proposeDatedActions(input: OrchestratorInput, actions: ParsedAction[], 
       choices.push({ field: 'date', question: `O horário ${action.time} ainda não chegou hoje. Em que dia aconteceu?`, pendingActions: [action] })
       return []
     }
-    const fixed = action.kind === 'expense' ? resolveRecurringStatement(input.state, action, '', caps, today) : null
+    const fixed = action.kind === 'expense' || action.kind === 'income' ? resolveRecurringStatement(input.state, action, '', caps, today) : null
     if (!fixed) return [candidate(action, 'local')]
     if ('clarification' in fixed) choices.push(fixed.clarification)
     else notes.push(fixed.note)
@@ -3377,7 +3386,7 @@ function resolveRecurringStatement(
   }
   if (actions.length > 1) return {
     clarification: {
-      question: `Encontrei mais de um vencimento para "${sentenceCase(description)}". Qual ocorrência foi ${payment.kind === 'income' ? 'recebida' : 'paga'}?`,
+      question: `Encontrei mais de um vencimento para "${sentenceCase(description || matches.pending[0].rec.name)}". Qual ocorrência foi ${payment.kind === 'income' ? 'recebida' : 'paga'}?`,
       field: 'recurring-occurrence',
       options: actions.map(({ action, pending: p }, i) => ({
         value: String(i + 1),
@@ -3399,8 +3408,21 @@ function resolveRecurringStatement(
   }
 }
 
+/** A pergunta nova é respondida, e o lançamento que esperava a data não some calado. */
+async function perguntaNovaSobreData(input: OrchestratorInput): Promise<OrchestratorOutput> {
+  const out = await orchestrate({ ...input, pendingClarification: undefined })
+  const nota = 'O lançamento anterior não foi registrado porque a data ficou em aberto. Se quiser, mande de novo dizendo quando foi.'
+  return { ...out, response: { ...out.response, reply: `${out.response.reply}\n\n${nota}` } }
+}
+
 function recurringStatementWithoutAmount(message: string, today: string): RecurringStatement | null {
   if (looksLikeQuestion(message)) return null
+  // "A Casa 2 pagou", "o inquilino da Casa 2 já pagou o aluguel": a fonte pagou.
+  const fonte = normalizeName(message).match(/^(?:(?:o|a)\s+)?(?:inquilin[oa]\s+d[aeo]\s+)?([a-z0-9][a-z0-9 ]*?)\s+(?:ja\s+)?(?:me\s+)?(?:pagou|depositou|transferiu|mandou)(?:\s+(?:o\s+)?aluguel)?(?:\s+(?:hoje|ontem|anteontem|agora|ja))?[.!]*$/)
+  if (fonte && /[a-z]/.test(fonte[1]) && !/^(?:ele|ela|eles|elas|ninguem|alguem|quem|voce|eu)$/.test(fonte[1])) {
+    const date = findDate(message, today)
+    return { kind: 'income', description: '', origin: fonte[1], ...(date?.kind === 'date' && date.date !== today ? { date: date.date } : {}) }
+  }
   const m = normalizeName(message).match(/^(?:ja\s+|hoje\s+|ontem\s+|anteontem\s+)?(paguei|quitei|recebi)\s+(?:[ao]s?\s+)?(?:(?:conta|boleto)\s+d[aeo]\s+)?([a-z0-9][a-z0-9 ]*?)(?:\s+(?:hoje|ontem|anteontem|agora|ja))?[.!]*$/)
   if (!m || !/[a-z]/.test(m[2])) return null
   const date = findDate(message, today)
@@ -4557,6 +4579,7 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     if (iso) {
       return proposeDatedActions(input, withDate(pc.pendingActions, iso), caps, today)
     }
+    if (looksLikeQuestion(input.message) && !/\d/.test(input.message)) return perguntaNovaSobreData(input)
     // Resposta inválida ou fora da janela: a pergunta continua aberta. Cair no
     // fluxo comum descartava `pendingClarification`; pior, uma data completa de
     // outro mês podia ser reduzida ao número do dia e reinterpretada.
@@ -4600,6 +4623,10 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
         },
       }
     }
+    // Sem data na resposta e com uma PERGUNTA nova ("quanto recebi esse
+    // mês?"), a pergunta é respondida: repetir "ainda não entendi a data" a
+    // cada mensagem prendia o usuário. O que esperava a data fica dito.
+    if (!corrected && looksLikeQuestion(input.message)) return perguntaNovaSobreData(input)
     // Sem data na resposta e com um RELATO novo ("recebi 200 do João"), a
     // pergunta de data cai: repeti-la engolia o lançamento seguinte.
     if (!corrected && /^\s*(?:(?:eu|hoje|ontem|ja)\s+)?(?:gastei|paguei|recebi|ganhei|comprei|abasteci|vendi|transferi|guardei|fiz|rodei|tirei|entrou|caiu)\b/i.test(input.message)
@@ -5471,7 +5498,7 @@ Confirmar?`,
 
   const resolveFixedBills = (proposals: AssistantCandidateAction[]) => {
     const resolved = proposals.flatMap(c => {
-      if (c.action.kind !== 'expense') return [c]
+      if (c.action.kind !== 'expense' && c.action.kind !== 'income') return [c]
       const clause = analysis.clauses.find(part => part.id === c.clauseId)
       const fixed = resolveRecurringStatement(input.state, c.action, clause?.text || '', caps, today)
       if (!fixed) return [c]

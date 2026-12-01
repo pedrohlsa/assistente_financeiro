@@ -579,6 +579,23 @@ export function pendingRecurrings(s: AppState, t = todayISO(), includeSnoozed = 
 const mesesPorNome = MESES_PT_BR.map(normalizeName)
 const nomeDaCompetencia = new RegExp(String.raw`\s+(?:de|referente\s+(?:a|ao|a\s+mes\s+de))\s+(${mesesPorNome.join('|')})(?:\s+de\s+(\d{4}))?$`)
 
+/**
+ * ENTRADA recorrente identificada pela FONTE: "recebi 1750 da Casa 2", "recebi o
+ * aluguel da Casa 2", "a Casa 2 pagou". O nome cadastrado ("Aluguel Casa 2")
+ * quase nunca é dito por inteiro; a fonte é. As palavras que sobram precisam
+ * estar no nome — "recebi a multa da Casa 2" não é o aluguel.
+ */
+function matchesIncomeSource(r: RecurringExpense, description: string, origin: string): boolean {
+  const registered = normalizeName(r.origin)
+  if ((r.kind || 'expense') !== 'income' || !registered) return false
+  const escaped = registered.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const suffix = new RegExp(`(?:^|\\s+)(?:(?:d[aeo]|n[ao])\\s+)?${escaped}$`)
+  if (origin ? origin !== registered : !suffix.test(description)) return false
+  const rest = description.replace(suffix, '').split(' ').filter(w => w && !/^(?:o|a|os|as|do|da|de)$/.test(w))
+  const nameWords = normalizeName(r.name).split(' ')
+  return rest.every(w => nameWords.includes(w) || w === 'aluguel' && normalizeName(r.category) === 'aluguel')
+}
+
 function matchesRecurringName(r: RecurringExpense, description: string, origin: string): boolean {
   const registeredOrigin = normalizeName(r.origin)
   if (origin && registeredOrigin && origin !== registeredOrigin) return false
@@ -644,10 +661,11 @@ export function matchRecurringPayment(
   dueDate?: string,
 ): { pending: PendingRecurring[]; alreadyPaid: boolean; conflictingReference?: boolean } | null {
   const name = normalizeName(payment.description)
-  if (!name) return null
   const origin = normalizeName(payment.origin)
+  if (!name && !(payment.kind === 'income' && origin)) return null
   const matches = (description: string) => s.recurring.filter(r =>
-    (r.kind || 'expense') === payment.kind && matchesRecurringName(r, description, origin))
+    (r.kind || 'expense') === payment.kind && (matchesRecurringName(r, description, origin)
+      || (payment.kind === 'income' && matchesIncomeSource(r, description, origin))))
   let accounts = matches(name)
   let reference: string | undefined
   if (!accounts.length) {

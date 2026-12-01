@@ -10,7 +10,7 @@ import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
-import { alternateBalances, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
+import { alternateBalances, isSalonCount, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
 import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel, readPaidBillReference } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
@@ -208,6 +208,24 @@ const NAMED_PAYMENT_PENDING = /\b(?:pix|dinheiro|pagamento)\s+(?:ainda\s+)?n[ãa
 // "A casa 3 ainda não pagou", "o cliente João não pagou": a fonte do usuário
 // ainda deve. Caía no menu de ajuda.
 const SOURCE_NOT_PAID = /^\s*(?:(?:a|o)\s+)?(?:casa|kitnet|apartamento|apto|loja|sala|inquilin[oa]|cliente)\b[^.;!?]{0,30}?\b(?:ainda\s+)?(?:n[ãa]o|nem)\s+(?:me\s+)?pag(?:ou|aram)\b(?:\s+(?:ainda|o\s+aluguel|esse\s+m[eê]s|este\s+m[eê]s))*\s*[.!]*$/i
+// Fiado: "a Carla ficou me devendo 60", "o inquilino tá me devendo 200". O
+// dinheiro NÃO entrou — e lido como frase comum virava DESPESA de R$ 60.
+const RESTO_DEPOIS = String.raw`(?:e\s+|mas\s+)?(?:o\s+)?(?:resto|restante|que\s+falta)\s+(?:(?:ele|ela|eles|elas|o\s+inquilino|a\s+inquilina|o\s+cliente|a\s+cliente)\s+)?(?:(?:me\s+)?(?:paga|vai\s+pagar|v[aã]o\s+pagar|deposita|manda|passa)|fic(?:a|ou)\s+(?:pra|para)|vem|entra|cai)\b[^.;!?]*`
+const RESTO_DEPOIS_APOS_VIRGULA = new RegExp(String.raw`\s*[,;]\s*(${RESTO_DEPOIS})`, 'iu')
+/** Sem busca para trás de tamanho variável: ela ficava cúbica em texto longo. */
+function separaRestoDepois(text: string): string {
+  if (!/(?<![\p{L}])(?:resto|restante|que\s+falta)(?![\p{L}])/iu.test(text)) return text
+  const m = text.match(RESTO_DEPOIS_APOS_VIRGULA)
+  if (!m || m.index === undefined) return text
+  const antes = text.slice(0, m.index)
+  const frase = antes.slice(Math.max(antes.search(/[^.;!?]*$/), 0))
+  if (!/\d/.test(frase) || !/(?<![\p{L}])(?:recebi|ganhei|me\s+pagou|pagou|caiu|entrou)(?![\p{L}])/iu.test(frase)) return text
+  return `${antes}. ${m[1]}${text.slice(m.index + m[0].length)}`
+}
+const RESTO_DEPOIS_SOZINHO = new RegExp(String.raw`^\s*${RESTO_DEPOIS}\s*[.!]?\s*$`, 'iu')
+const OWED_TO_ME = /(?<![\p{L}\p{M}])(?:(?:ficou|fic[oa]u|t[áa]|est[áa]|continua|vai\s+ficar)\s+(?:me\s+)?devendo|me\s+deve|pendurou|deixou\s+(?:pendurado|fiado)|fiado)(?![\p{L}\p{M}])/iu
+// "Fiquei devendo 60 pro mecânico": também não saiu dinheiro nenhum ainda.
+const I_OWE = /(?<![\p{L}\p{M}])(?:fiquei|t[ôo]|estou|vou\s+ficar)\s+devendo(?![\p{L}\p{M}])/iu
 const PAYMENT_DENIED = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:n[ãa]o|nem|[nñ]|ningu[eé]m)\s+(?:me|nos)\s+(?:pagou|pagaram|${PIX_INCOMING}|${GAVE_TO_ME})\b`, 'iu')
 const OWN_ACCOUNTS = /\bentre\s+(?:as\s+)?(?:(?:minhas|nossas)\s+(?:duas\s+)?contas|contas\s+pr[óo]prias)\b|\b(?:da|de)\s+(?:minha|nossa)\s+conta\b[^.;!?]{0,55}\b(?:para|pra)\s+(?:a\s+)?(?:minha|nossa)\s+conta\b|\bde\s+uma\s+conta\s+(?:minha|nossa)\s+(?:pra|para)\s+(?:a\s+)?outra\b/i
 const TO_OWN_ACCOUNT = new RegExp(String.raw`^(?:(?:eu|hoje|hj|ontem|anteontem|j[áa])\s+){0,4}(?:(?:transferi|mandei|enviei)\s+(?:(?:um\s+)?pix(?:\s+de)?\s+)?|fiz\s+(?:um\s+)?pix(?:\s+de)?\s+)${RECORD_NUMBER}(?:\s+d[aeo]\s+(?:nubank|inter|ita[uú]|bradesco|santander|caixa|picpay|banco\s+do\s+brasil|(?:meu|minha)\s+[\p{L}][\p{L}\s]{1,25}?))?\s+(?:pra|para)\s+(?:mim(?:\s+mesm[oa])?|(?:a\s+)?(?:minha|nossa)\s+(?:(?:outra|pr[óo]pria)\s+)?conta(?:\s+d[aeo]\s+[\p{L}][\p{L}\s]{1,25}?)?)(?!\s+(?:e|ou)\s+(?:pra|para)\b)(?=\s*(?:[,;.!]|$|e\s*$|(?:hoje|ontem|anteontem)\b))`, 'iu')
@@ -965,6 +983,15 @@ export function extractOrigins(originalClause: string): { value: string; at: num
   return out.sort((a, b) => a.at - b.at)
 }
 
+function owedReply(text: string): string {
+  const quem = text.match(/^\s*(?:(?:a|o)\s+)?(?:cliente\s+)?([\p{L}][\p{L}'’-]+)\s+(?:ficou|t[áa]|est[áa]|continua|vai|me|pendurou|deixou)/iu)?.[1]
+    || text.match(/(?<![\p{L}])(?:n[ao]|d[ao]|pr[ao])\s+(\p{Lu}[\p{L}'’-]+)/u)?.[1]
+  const nome = quem && spokenPayerName(quem)
+  const valor = text.match(/\d+(?:[.,]\d+)*/)?.[0]
+  const exemplo = nome ? `"${nome} pagou${valor ? ` ${valor}` : ''}"` : `"recebi${valor ? ` ${valor}` : ''}"`
+  return `Não registrei nada: esse dinheiro ainda não entrou. Quando ${nome || 'a pessoa'} pagar, diga ${exemplo} que eu lanço a entrada.`
+}
+
 /** Compatibilidade: a primeira origem do trecho. */
 export const extractOrigin = (t: string): string | undefined => extractOrigins(t)[0]?.value
 
@@ -1596,7 +1623,13 @@ function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolea
       || dates.some(date => at >= date.start && at < date.end)) continue
     const before = normalized.slice(Math.max(0, at - 24), at)
     const after = normalized.slice(at + m[0].length, at + m[0].length + 24)
-    if (atendimento && /^\s+clientes?\b/i.test(after)) continue
+    if (atendimento && (/^\s+clientes?\b/i.test(after) || isSalonCount(after))) continue
+    // "Fiz 4 sobrancelhas, 35 CADA": o preço de cada está no total registrado.
+    const qtdSalao = atendimento && /^\s*(?:reais\s+)?cada\b/i.test(after) ? normalized.match(/\b(?:fiz|atendi)\s+(\d{1,2})\s/i) : null
+    if (qtdSalao && represented.some(v => Math.abs(v - Number(qtdSalao[1]) * parseMoney(m[0])) < 0.005)) {
+      represented.splice(represented.findIndex(v => Math.abs(v - Number(qtdSalao[1]) * parseMoney(m[0])) < 0.005), 1)
+      continue
+    }
     // "Na 99", "pela 99": é a plataforma, não R$ 99,00.
     const plataforma99 = m[0] === '99' && /\b(?:na|no|pela|pelo|da|do|de|a)\s*$/i.test(before) && !/^\s*(?:reais|real|conto|contos|pila)\b/i.test(after)
     const anoDeCompetencia = /^(?:19|20)\d{2}$/.test(m[0]) && ANO_DE_COMPETENCIA.test(normalizeName(before))
@@ -1733,7 +1766,13 @@ export function analyzeMessage(
 ): MessageAnalysis {
   const today = opts?.today || todayISO()
   // "Meu 13º caiu 1600": o 13 é o NOME do salário extra, não R$ 13,00.
-  const report = opts?.driver ? expandPricedRidesInReport(input.trim(), today) : input.trim()
+  // "Recebi 1000 da Casa 1, O RESTO ELE PAGA SEMANA QUE VEM": o resto é outra
+  // frase, sobre dinheiro que não entrou. Junto, a data futura dele fazia o app
+  // perguntar se "semana que vem" já tinha acontecido — e a entrada se perdia.
+  const comResto = (opts?.driver ? input.trim() : separaRestoDepois(input.trim()))
+    // "Recebi 120 no cartão, A MAQUININHA COBROU 5": a taxa é um gasto do salão.
+    .replace(opts?.business ? /\s*[,;]\s*(?:e\s+)?(?:a\s+)?maquininha\s+(?:me\s+)?(?:cobrou|comeu|descontou|tirou|levou|ficou\s+com)\s+(?:r\$\s*)?(\d+(?:[.,]\d+)?)(?:\s+reais)?/i : /(?!)/, '. taxa da maquininha $1')
+  const report = opts?.driver ? expandPricedRidesInReport(input.trim(), today) : comResto
   const normalizedReport = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(report, today)) : report)
     .replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1'))))))))))))
   const original = opts?.driver ? explicitDriverDistance(normalizedReport) : normalizedReport
@@ -1806,6 +1845,8 @@ export function analyzeMessage(
     const standalonePending = /^(?:o\s+)?(?:pix|dinheiro|pagamento)\s+/i.test(part.text) && PAYMENT_NOT_RECEIVED.test(part.text)
     const paymentPending = standalonePending || PAYMENT_DENIED.test(part.text) || SOURCE_NOT_PAID.test(part.text) || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
       || (/\b(?:mas|por[ée]m|s[oó]\s+que)\s*$/i.test(part.text) && PAYMENT_NOT_RECEIVED.test(following))))
+    // "To devendo quanto" é pergunta mesmo sem o ponto de interrogação.
+    const fiado = !opts?.driver && !isQuestion && !negated && !/(?<![\p{L}])(?:quanto|qual|quem|quando)(?![\p{L}])/iu.test(part.text)
     const businessPayment = opts?.business && !isQuestion && !negated
       ? parseBusinessEntry(part.text, spokenPayerName) : undefined
     const businessPayer = businessPayment?.kind === 'income' && !!businessPayment.origin
@@ -1820,6 +1861,14 @@ export function analyzeMessage(
       : UNIT_SALE_PENDING.test(part.text) ? 'Há pagamento pendente nessa venda. Se recebeu uma parte, diga quanto entrou para eu preparar o lançamento.'
       : installmentCompletion ? 'Para baixar parcelas específicas, abra o plano em Cartões e parcelamentos e marque as parcelas que foram pagas.'
       : paymentPending ? 'O recebimento ainda está pendente. Quando o dinheiro entrar, diga o valor e a data.'
+      // "Fiz uma manicure de 45 na Carla, MAS ELA FICOU ME DEVENDO": as duas
+      // partes dão a MESMA explicação (as notas são juntadas sem repetir), e o
+      // serviço não vira entrada.
+      : fiado && RESTO_DEPOIS_SOZINHO.test(part.text) ? 'O restante ainda não entrou, então não lancei essa parte. Quando receber, diga quanto entrou que eu registro.'
+      // Motorista fora (regra 2): a corrida fiada já vira só a viagem.
+      : fiado && OWED_TO_ME.test(following) && !/\d/.test(following) && /\d/.test(part.text) ? owedReply(`${part.text} ${following}`)
+      : fiado && OWED_TO_ME.test(part.text) ? owedReply(!/\d/.test(part.text) && previousClause && /\d/.test(previousClause.text) ? `${previousClause.text} ${part.text}` : part.text)
+      : fiado && I_OWE.test(part.text) && /\d/.test(part.text) ? 'Não registrei nada: ficar devendo não tira dinheiro da conta. Quando você pagar, diga quanto pagou que eu lanço.'
       : opts?.driver && !isQuestion && !negated && DISTANCE_ON_FOOT.test(normalizeNumberWords(part.text).text)
         ? 'A quilometragem do veículo conta os trechos dirigidos.'
       : !businessPayer && thirdPartyReference(part.text) ? 'Esse trecho fala da movimentação de outra pessoa. Se afetou sua conta, diga se o dinheiro entrou ou saiu e qual foi o valor.'

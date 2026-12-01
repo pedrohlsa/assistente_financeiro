@@ -8368,3 +8368,23 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - Bloco `GMF-` (7 casos, fail-first).
 - Visto e não mexido: depois de "quanto falta pra meta casa?", "e mês passado?" responde de novo "Falta para a meta Casa" — comportamento anterior do refino de consulta, não desta mudança.
 - Depois: `resolveGoalReference` troca "essa/dessa/nessa meta" pelo NOME antes do roteador (meta da conversa; sem conversa, a única meta), então plano de guardar, progresso, depósito e pergunta de caber leem o mesmo. Meta da conversa que não está salva (proposta na tela ou cancelada) não é trocada por outra. Sem referência, o plano pergunta "De qual meta?" e o depósito oferece as metas como opção. A meta proposta numa resposta também vira o foco. A frase de sim ou não do plano usa o prazo PERGUNTADO ("até 2035"), não o da meta. Bloco `GMR-` (11 casos).
+
+### Os primeiros usuários: aluguéis e salão (01/12, Claude)
+
+Os primeiros usuários reais são um dono de imóveis (perfil autônomo, aluguel por casa) e uma profissional de cílios e unhas (perfil negócio). Frases do jeito que eles falam, lidas uma a uma (regra 35). Bloco `PAI-`/`MAE-` em `adversarial-real.ts`, todos vermelhos antes.
+
+- **Quantidade não é dinheiro no salão.** "Fiz 3 manicures hoje de 45 cada" virava R$ 3,00, e "fiz uma manicure de 45" caía na ajuda: `parseBusinessEntry` só conhecia cílios. Agora conhece unhas, pé e mão, pedicure, sobrancelha, henna, depilação etc. (`SALAO_SERVICO`); "N serviços de V cada" é N × V; sem "cada" pergunta "de cada ou o total?" (o `porItem` do leitor geral aceita `fiz`/`atendi`, e "10 sacos de cimento por 350" segue sendo o total). O oráculo de valor solto (`unaccountedMoney`) entende a quantidade e o preço de cada.
+- **Cliente é origem.** "...de 150 na Maria" gravava a descrição "Extensão de cílios de na maria". A forma de pagamento no fim ("pagou no pix") sai antes da leitura.
+- **Fiado não é despesa.** "A Carla ficou me devendo 60" virava DESPESA de R$ 60. Agora não registra e diz como registrar quando ela pagar; "fiz uma manicure de 45 na Carla, mas ela ficou me devendo" também não vira entrada. "A Carla pagou os 60 que tava devendo" é a entrada. Motorista fora (a corrida fiada já vira só a viagem). "To devendo quanto" continua pergunta.
+- **Taxa da maquininha.** "Recebi 120 no cartão, a maquininha cobrou 5" vira entrada + gasto do salão.
+- **Aluguel recebido confirma a prevista (regras 19 e 65).** "Recebi 1750 da Casa 2" com o aluguel da Casa 2 em aberto lançava receita avulsa e deixava a prevista pendente — confirmar o card depois contava o aluguel duas vezes. `matchRecurringPayment` reconhece ENTRADA pela fonte (`matchesIncomeSource`), e o orquestrador resolve receita como resolvia despesa. "Recebi o aluguel da Casa 2" e "a Casa 2 pagou" usam o valor cadastrado.
+- **"O resto ele paga semana que vem"** vira outra frase: a entrada de agora é registrada e o resto é explicado, em vez de perguntar se "semana que vem" já aconteceu.
+- **Pergunta nova durante a pergunta de data** é respondida, com o aviso de que o lançamento anterior ficou sem registrar. Antes, toda mensagem recebia "Ainda não consegui entender uma data válida".
+- **Conserto de casa não é manutenção do veículo.** "Conserto do chuveiro da Casa 1" ia para Manutenção, que fora do motorista nem aparece nos formulários; vai para Casa.
+
+Visto e não mexido (próximas rodadas):
+- "Qual casa me dá mais dinheiro?" e "qual serviço dá mais dinheiro?" olham só o mês corrente; no começo do mês, coroa quem pagou primeiro.
+- "Quanto rendeu cada casa nos últimos 3 meses?" devolve o total, sem separar por casa; "descontando os gastos" não é entendido.
+- "Quantos atendimentos fiz esse mês?" devolve dinheiro, não a contagem.
+- Origem dita em minúscula ("casa 1") num gasto não é trocada pela grafia já usada ("Casa 1").
+- Recebimento PARCIAL de aluguel previsto confirma a ocorrência inteira com o valor dito.

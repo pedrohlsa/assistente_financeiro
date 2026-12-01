@@ -29,7 +29,25 @@ const NEGATIVE_BALANCE = new RegExp(String.raw`^${BALANCE_LEAD}(?:(?:minha\s+con
 const ALTERNATE_BALANCE = new RegExp(String.raw`^\s+ou\s+${BALANCE_VALUE}(?:\s+${MOEDA})?\s*[.!]*$`, 'i')
 const PAYMENT_BALANCE_CONTEXT = new RegExp(String.raw`^(?<paid>(?:(?:eu|hoje|hj|ontem|anteontem|j[áa])\s+)*(?:paguei|gastei|comprei|abasteci|quite[ií])\s+[^;!?\n]*?\d[^;!?\n]*?)\s+(?:usando\s+|com\s+|d[eo]\s+)(?:(?:o|meu|o\s+meu)\s+)?saldo\s*(?:(?:de|que\s+era)\s+)?${BALANCE_VALUE}(?![\d.,]\d)(?:\s+${MOEDA})?(?=\s*(?:[,.;!?]|$|e\s+(?:meu\s+saldo|(?:gastei|paguei|abasteci|recebi|ganhei|fiquei|quanto|qual)\b)))`, 'i')
 
-const BUSINESS_SERVICE = /^(?:fiz\s+(?:um(?:a)?\s+)?)?(?:extensao|alongamento|aplicacao|manutencao|remocao)\s+d[eo]\s+cilios\b/
+// O que o salão FAZ — cílios, unhas, pés e mãos, sobrancelha. Só cílios era
+// conhecido: "fiz uma manicure de 45" caía na ajuda.
+const SALAO_OBJETO = String.raw`(?:cilios|unhas?|sobrancelhas?|pes|maos|pele)`
+const SALAO_SERVICO = String.raw`(?:(?:extens(?:ao|oes)|alongamentos?|aplicac(?:ao|oes)|manutenc(?:ao|oes)|remoc(?:ao|oes)|volumes?|lifting|design|limpezas?|banhos?\s+de\s+gel|blindagens?)\s+d[eoa]s?\s+${SALAO_OBJETO}|manicures?|pedicures?|pe\s+e\s+mao|mao\s+e\s+pe|unhas?(?:\s+(?:de\s+)?(?:gel|fibra|acrigel|porcelana))?|esmaltac(?:ao|oes)|cutilage(?:m|ns)|banhos?\s+de\s+gel|blindagens?|sobrancelhas?|henna|depilac(?:ao|oes)|spa\s+dos\s+pes|podologia|lash\s+lifting|cilios)`
+// Sem o objeto, "manutenção" só é atendimento com "fiz": "manutenção do ar 200" é gasto.
+const SALAO_SERVICO_COM_FIZ = String.raw`(?:extens(?:ao|oes)|alongamentos?|aplicac(?:ao|oes)|manutenc(?:ao|oes)|remoc(?:ao|oes)|volumes?)`
+const SALAO_QTD = String.raw`(?:uma?\s+|\d{1,2}\s+)?`
+const BUSINESS_SERVICE = new RegExp(String.raw`^(?:fiz\s+${SALAO_QTD})?${SALAO_SERVICO}(?![a-z])|^fiz\s+${SALAO_QTD}${SALAO_SERVICO_COM_FIZ}(?![a-z])`)
+// "3 manicures", "2 extensões de cílios", "4 clientes": quantidade, não dinheiro.
+const SALAO_CONTAGEM = new RegExp(String.raw`^(?:${SALAO_SERVICO}|${SALAO_SERVICO_COM_FIZ}|clientes?|atendimentos?|pessoas?)(?![a-z])`)
+/** "4 sobrancelhas", "3 clientes": o número antes disso é quantidade. */
+export const isSalonCount = (after: string): boolean => SALAO_CONTAGEM.test(normalizeName(after).trim())
+// "Fiz 3 manicures hoje DE 45 CADA": quantidade × preço de cada.
+const SALAO_CADA = new RegExp(String.raw`^(fiz|atendi)\s+(\d{1,2})\s+(.+?)\s*,?\s+(?:(?:de|a|por)\s+)?(?:r\$\s*)?${NUM}\s*(?:reais\s+)?cada(?:\s+uma?)?(?![\p{L}])\s*(.*)$`, 'iu')
+// "..., ela pagou no pix": a forma de pagamento não é parte do serviço.
+const SALAO_FORMA_DE_PAGAMENTO = /\s*[,;]?\s*(?:e\s+)?(?:(?:ela|ele|a\s+cliente|o\s+cliente)\s+)?(?:pagou|pago|paga|recebi|foi)?\s*(?:no|na|via|em|pelo)\s+(?:pix|dinheiro|esp[ée]cie|cart[ãa]o(?:\s+de\s+(?:cr[ée]dito|d[ée]bito))?|cr[ée]dito|d[ée]bito|maquininha)\s*[.!]?\s*$/i
+// Cliente no fim: "... de 150 na Maria", "... pra Ana Paula".
+const SALAO_CLIENTE = /^(?:n[ao]|d[ao]|pr[ao]|para\s+[ao])\s+([\p{L}][\p{L}'’-]+(?:\s+[\p{L}][\p{L}'’-]+)?)\s*[.,;!]?$/iu
+const NAO_E_CLIENTE = /^(?:salao|estudio|loja|casa|rua|clinica|espaco|hora|semana|mes|dia|manha|tarde|noite|maquininha|pix|cartao|dinheiro)$/
 const BUSINESS_MATERIAL = /\b(?:colas?|fios?|pincas?|removedor(?:es)?|descartave(?:l|is)|microbrush(?:es)?|adesivos?|pads?)\b/
 const BUSINESS_OVERHEAD = /\b(?:aluguel|luz|energia|agua|internet|manutencao|equipamentos?|limpeza|divulgacao)\b/
 const BUSINESS_SPACE = /\b(?:salao|estudio|loja|espaco comercial)\b/
@@ -40,17 +58,36 @@ const BUSINESS_AMOUNT = new RegExp(String.raw`(?<![\p{L}\d.,-])(?:R\$\s*)?${NUM}
 const BUSINESS_PAYER = /^\s*(?:(?:hoje|ontem|anteontem|ja)\s+)*(?:(?:a|o)\s+)?(?:(?:cliente)\s+)?([\p{L}\p{M}][\p{L}\p{M}'’ -]*?)\s+(?:me\s+)?pagou\s+(.+)$/iu
 
 export function parseBusinessEntry(input: string, readPayer: (name: string) => string | undefined): ParsedAction | undefined {
-  const text = input.trim().replace(/^(?:e|eu)\s+/i, '')
+  const bruto = input.trim().replace(/^(?:e|eu)\s+/i, '')
+  const cada = normalizeNumberWords(bruto).text.match(SALAO_CADA)
+  if (cada && SALAO_CONTAGEM.test(normalizeName(cada[3]).replace(/\s+(?:hoje|ontem|anteontem)$/, ''))) {
+    const qtd = Number(cada[2]), preco = parseMoney(cada[4])
+    const total = Math.round(qtd * preco * 100) / 100
+    const resto = cada[5].replace(SALAO_FORMA_DE_PAGAMENTO, '').trim()
+    if (qtd >= 1 && total > 0 && (!resto || /^(?:hoje|ontem|anteontem)[.!]?$/i.test(resto))) {
+      const servico = cada[3].replace(/\s+(?:hoje|ontem|anteontem)$/i, '').trim()
+      return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount: total,
+        description: /^cliente|^atendimento|^pessoa/i.test(normalizeName(servico)) ? 'Atendimento' : cleanDescription(`${qtd} ${servico}`) }
+    }
+  }
+  const text = bruto.replace(SALAO_FORMA_DE_PAGAMENTO, '')
   const normalized = normalizeName(text)
   if (text.includes('?') || BUSINESS_UNCERTAIN.test(normalized)) return undefined
   const payer = text.match(BUSINESS_PAYER)
-  const amountText = payer?.[2] ?? text
+  // "A Carla pagou OS 60 QUE TAVA DEVENDO": é o fiado sendo pago — entrada.
+  const amountText = payer?.[2].replace(/^(?:os|as|o|a)\s+(?=(?:r\$\s*)?\d)/i, '')
+    .replace(/\s+(?:que\s+(?:ela\s+|ele\s+)?(?:tava|estava|ficou)\s+(?:me\s+)?devendo|que\s+(?:ela\s+|ele\s+)?(?:me\s+)?devia|do\s+fiado|da\s+d[íi]vida)\s*[.!]?$/i, '') ?? text
   const values = [...amountText.matchAll(BUSINESS_AMOUNT)].filter(m => {
     const after = normalizeName(amountText.slice((m.index ?? 0) + m[0].length))
     // "Atendi 3 clientes, 450": o primeiro número é a quantidade atendida.
-    return !/^clientes?\b/.test(after)
+    return !SALAO_CONTAGEM.test(after)
   })
   if (values.length !== 1) return undefined
+  // "Fiz 3 manicures de 45": de cada ou o total? Sem "cada" nem "no total",
+  // quem pergunta é o leitor geral, com as duas contas prontas.
+  if (/^(?:fiz|atendi)\s+([2-9]|\d{2})\s/.test(normalized) && !/\b(?:no\s+total|ao\s+todo|tudo)\b/.test(normalized)
+    && SALAO_CONTAGEM.test(normalized.replace(/^(?:fiz|atendi)\s+\d{1,2}\s+/, ''))
+    && /\b(?:de|a|por)\s+(?:r\$\s*)?\d/.test(normalized)) return undefined
   const [match] = values
   const amount = parseMoney(match[1])
   if (!(amount > 0)) return undefined
@@ -61,7 +98,12 @@ export function parseBusinessEntry(input: string, readPayer: (name: string) => s
     || /^(?:hoje|ontem|anteontem)\b/i.test(after))) {
     return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount, origin }
   }
-  const subject = `${before} ${after}`.trim().replace(/[,.!]+$/, '')
+  // A cliente no fim é ORIGEM, não descrição: "Extensão de cílios de na maria".
+  const cliente = !origin && BUSINESS_SERVICE.test(normalized) ? after.match(SALAO_CLIENTE) : null
+  const nomeCliente = cliente && !NAO_E_CLIENTE.test(normalizeName(cliente[1]).split(' ')[0])
+    ? cliente[1].replace(/(^|\s)(\p{L})/gu, (_m, sp: string, l: string) => sp + l.toUpperCase()) : undefined
+  const afterSemCliente = nomeCliente ? '' : after
+  const subject = `${before} ${afterSemCliente}`.trim().replace(/[,.!]+$/, '')
     .replace(/^(?:paguei|comprei|gastei|quitei|vendi|fiz|atendi)\s*/i, '')
     .replace(/^(?:de|com|pela|pelo|por)\s+/i, '')
     .replace(/\s+(?:de|com|pela|pelo|por|ficou(?: em)?)$/i, '')
@@ -69,7 +111,8 @@ export function parseBusinessEntry(input: string, readPayer: (name: string) => s
   if (/^vendi\b/.test(normalized)) return { kind: 'income', category: BUSINESS_CATEGORIES.sale, amount, description }
   if (/^atendi\b/.test(normalized) || BUSINESS_SERVICE.test(normalized)) {
     return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount,
-      description: /^atendi\b/.test(normalized) ? 'Atendimento' : description }
+      description: /^atendi\b/.test(normalized) ? 'Atendimento' : cleanDescription(description?.replace(/^uma?\s+/i, '')),
+      ...(nomeCliente ? { origin: nomeCliente } : {}) }
   }
   if (BUSINESS_BUY.test(normalized) && BUSINESS_MATERIAL.test(normalized)) {
     return { kind: 'expense', category: BUSINESS_CATEGORIES.materials, amount, description }
@@ -1059,13 +1102,18 @@ export function parseNaturalFull(
   // "Comprei 2 pizzas DE 45": cada uma ou as duas? A quantidade virava o
   // valor (R$ 2,00). Sem "cada" nem "no total", o app pergunta, com as duas
   // contas prontas. "A 25 cada" já é lido por `vendaPorUnidade`.
-  const porItem = input.match(/^\s*((?:(?:eu|hoje|hj|ontem|anteontem)\s+)*)(comprei|gastei\s+com|paguei)\s+(\d{1,2})\s+([\p{L}][\p{L}-]*s)\s+(?:de|por)\s+(?:r\$\s*)?(\d+(?:[.,]\d+)?)(?![\d.,])\s*(?:reais)?(\s+(?:no\s+total|ao\s+todo|tudo))?\s*[.!]?\s*$/iu)
-  if (porItem && !/\bcada\b/i.test(input)) {
+  // "Fiz 3 manicures DE 45" é a mesma dúvida do lado da entrada.
+  const porItem = input.match(/^\s*((?:(?:eu|hoje|hj|ontem|anteontem)\s+)*)(comprei|gastei\s+com|paguei|fiz|atendi)\s+(\d{1,2})\s+([\p{L}][\p{L}-]*s(?:\s+de\s+[\p{L}]+)?)\s+(?:de|por|a)\s+(?:r\$\s*)?(\d+(?:[.,]\d+)?)(?![\d.,])\s*(?:reais)?(\s+(?:no\s+total|ao\s+todo|tudo))?\s*[.!]?\s*$/iu)
+  const entrada = !!porItem && /^(?:fiz|atendi)$/i.test(porItem[2])
+  // "10 sacos DE CIMENTO por 350" continua sendo o total: só o serviço do
+  // salão ("2 extensões de cílios") leva o complemento.
+  if (porItem && !/\bcada\b/i.test(input) && !(entrada && /^(?:corridas|viagens|entregas)\b/i.test(porItem[4]))
+    && (entrada || !/\sde\s/i.test(porItem[4]))) {
     const qtd = Number(porItem[3]), preco = parseNum(porItem[5])
     if (qtd >= 2 && preco > 0) {
       const item = porItem[4]
-      const base = parseNatural(`${porItem[1]}comprei ${porItem[5]} de ${item}`)
-      const desp = base.find(x => x.kind === 'expense') as any
+      const base = parseNatural(entrada ? `${porItem[1]}recebi ${porItem[5]} de ${item}` : `${porItem[1]}comprei ${porItem[5]} de ${item}`)
+      const desp = base.find(x => x.kind === (entrada ? 'income' : 'expense')) as any
       if (desp) {
         const total = Math.round(qtd * preco * 100) / 100
         const desc = `${qtd} ${item}`
