@@ -17190,6 +17190,39 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
         && (!amount || (tx?.type === 'income' && tx.amount === amount && tx.description === platform))))
     }
   }
+
+  // GBM — no ditado, um novo dia seguido do seu verbo abre outro registro.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const before = '2026-11-23'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, expenses, incomes, distances]] of ([
+      ['ontem paguei 10 hoje paguei 20', [[yesterday, 10, 'outros-out'], [today, 20, 'outros-out']], [], []],
+      ['hoje gastei 80 de gasolina ontem paguei 48 no pedágio', [[today, 80, 'combustivel'], [yesterday, 48, 'pedagio']], [], []],
+      ['anteontem botei 90 de etanol ontem paguei 30 de estacionamento hoje paguei 12,75 de pedágio',
+        [[before, 90, 'combustivel'], [yesterday, 30, 'estacionamento'], [today, 12.75, 'pedagio']], [], []],
+      ['hoje recebi 260 na Uber ontem ganhei 150 na 99', [], [[today, 260, 'Uber'], [yesterday, 150, '99']], []],
+      ['ontem rodei 150 km hoje rodei 95 km', [], [], [[yesterday, 150], [today, 95]]],
+      ['dia 20/11 paguei 30 de pedágio dia 21/11 paguei 20 de estacionamento',
+        [['2026-11-20', 30, 'pedagio'], ['2026-11-21', 20, 'estacionamento']], [], []],
+      ['ontem paguei 50 de seguro hoje gastei 10 no pedágio', [[yesterday, 50, 'outros-out'], [today, 10, 'pedagio']], [], []],
+      ['anteontem gastei 40 no pedágio hj gastei 21 no estacionamento', [[before, 40, 'pedagio'], [today, 21, 'estacionamento']], [], []],
+      ['ontem paguei 12,50 hoje paguei 12,50', [[yesterday, 12.5, 'outros-out'], [today, 12.5, 'outros-out']], [], []],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const { state: saved } = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const actualExpenses = saved.transactions.filter(tx => tx.type === 'expense').map(tx => [tx.date, tx.amount, tx.category])
+      const actualIncomes = saved.transactions.filter(tx => tx.type === 'income').map(tx => [tx.date, tx.amount, tx.description])
+      const actualDistances = saved.workSessions.map(w => [w.date, w.km])
+      const compact = (rows: readonly (readonly unknown[])[]) => rows.map(row => JSON.stringify(row)).sort().join('|')
+      out.push(result('GBM-data-no-ditado-sem-virgula-' + i, { message, response, actualExpenses, actualIncomes, actualDistances },
+        'Cada fato fica com seu dia, mesmo sem vírgula ou conector entre os relatos.',
+        response.mode === 'propose_actions' && !response.unresolved.length
+        && compact(actualExpenses) === compact(expenses) && compact(actualIncomes) === compact(incomes)
+        && compact(actualDistances) === compact(distances)))
+    }
+  }
   return out
 }
 

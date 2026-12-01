@@ -595,6 +595,8 @@ export const PEDE_APAGAR = /^\s*(?:por\s+favor\s+)?(?:apaga|apague|apagar|exclui
 const COMMAND_VERBS =
   `ganhei|ganhou|recebi|recebeu|faturei|lucrei|entrou|caiu|gastei|gastou|paguei|pagou|comprei|comprou|parcelei|passei|troquei|instalei|abasteci|coloquei|botei|rodei|andei|dirigi|percorri|trabalhei|quero|queria|vou|vamos|vai|pretendo|fiz|guardei|guarda|guardar|separei|separa|separar|depositei|investi|tirei|retirei|sobrou|sobra|vendi|apliquei|(?:me\\s+)?oferece(?:u|ram)|${COMPLETED_MONEY}|${RECORD_DIRECTIVE}|(?:${RECORD_VERB})\\s+que\\s+(?:eu\\s+)?(?:${PAST_MONEY_VERBS}|${COMPLETED_MONEY})`
 
+const DATE_BEFORE_REPORT_VERB = new RegExp(String.raw`^\s+(?:eu\s+)?(?:${PAST_MONEY_VERBS})\b`, 'i')
+const DATE_MARKER = /\b(?:hoje|hj|ontem|anteontem|dia|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)\b|\d[/-]\d/gi
 const WISH_ABANDONED = /\b(?:queria\s+comprar|pensei\s+que|achei\s+que)\b/i
 const ABANDONING = /^\s*(?:eu\s+)?(?:desisti|deixei\s+pra\s+l[áa]|mudei\s+de\s+ideia)\b/i
 const ALMOST_HAPPENED = new RegExp(String.raw`^\s*(?:(?:eu|s[oó]|ainda)\s+)*quase\s+(?:${PAST_MONEY_VERBS}|${INFINITIVOS_DINHEIRO})\b`, 'i')
@@ -935,6 +937,30 @@ export function segment(text: string, today = todayISO(), driver?: boolean): { t
     if (inside(dayStart)) continue
     push(dayStart)
     cuts.delete(after)
+  }
+
+  // "Ontem paguei 10 hoje paguei 20": o novo dia pode abrir o próximo
+  // relato sem vírgula. Exige dois dias explícitos e um fato em cada parte.
+  if (driver && (text.match(DATE_MARKER)?.length ?? 0) > 1) {
+    const dates = findAllDates(text, today)
+    for (let i = 1; i < dates.length; i++) {
+      const previous = dates[i - 1]
+      const next = dates[i]
+      if (previous.kind !== 'date' || next.kind !== 'date' || previous.date === next.date || inside(next.start)) continue
+      const verb = text.slice(next.end).match(DATE_BEFORE_REPORT_VERB)
+      if (!verb) continue
+      const start = Math.max(...[...cuts].filter(cut => cut <= next.start))
+      if (previous.start < start) continue
+      const left = text.slice(start, next.start)
+      if (!looksPast(left) || looksLikeQuestion(left) || looksNegated(left, driver)
+        || readPaidBillReference(text.slice(start, next.end), today)) continue
+      const withoutDate = text.slice(start, previous.start) + ' ' + text.slice(previous.end, next.start)
+      if (!/\d/.test(withoutDate) && !findNumberWords(withoutDate).length) continue
+      push(next.start)
+      for (const cut of cuts) {
+        if (cut > next.start && cut < next.end + verb[0].length) cuts.delete(cut)
+      }
+    }
   }
 
   const sorted = [...cuts].sort((a, b) => a - b)

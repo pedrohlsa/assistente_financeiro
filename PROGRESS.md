@@ -8392,3 +8392,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Concluí 9 corridas na Uber e uma corrida foi cancelada” prepara nove viagens. Antes, o cancelamento podia descartar o relato inteiro.
 - Se a pessoa diz que a cancelada estava dentro do total, o assistente usa essa relação. Quando a frase deixa isso em aberto, pergunta quantas foram concluídas e mantém o dinheiro já recebido na proposta.
 - Os dez casos falharam antes da correção. Em 144 confirmações simuladas, os totais, as datas e o faturamento informado ficaram ligados ao relato original.
+
+### Datas no ditado sem pontuação (`GBM`)
+
+- “Ontem paguei 10 hoje paguei 20” atribui uma despesa a cada dia. Antes, “hoje” podia ficar na primeira parte e a segunda despesa herdava “ontem”.
+- A separação também vale para receitas de plataformas, distâncias e abastecimentos quando cada fato tem seu próprio dia e verbo. Dois pagamentos de valor igual conservam seus respectivos dias.
+- Os nove casos reproduziram a falha antes da correção. Em 96 confirmações simuladas, as datas e os valores ficaram corretos com dias em linguagem natural, “hj” e datas numéricas.
