@@ -8249,3 +8249,8 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Aluguéis por origem (`KI`)
 
 - “Quanto entrou de cada aluguel no mês passado” e “quanto recebi de cada aluguel mês passado né” procuravam um texto literal no extrato. Agora listam as receitas de aluguel por origem, sem misturar serviços, salário ou o aluguel pago pelo próprio usuário.
+
+### Refinar o aluguel por imóvel em outro turno (`KJ`)
+
+- Após “quanto eu recebi de aluguel este mês”, “e da casa 2” conserva o período e a categoria e filtra a origem Casa 2. A outra receita com a mesma origem fica fora.
+- “E do apartamento 3” informa falta de lançamento quando não há aluguel registrado dessa origem.

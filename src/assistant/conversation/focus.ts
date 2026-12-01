@@ -1115,6 +1115,17 @@ function refinaConsulta(
     return planned({ ...base, filter: filtro }, `sem ${alvo}`)
   }
 
+  if (state.settings.profile === 'autonomo' && base.source === 'transactions'
+    && base.filter.txType?.length === 1 && base.filter.txType[0] === 'income'
+    && base.filter.categories?.length === 1 && base.filter.categories[0] === 'aluguel') {
+    const rentalSite = t.match(/^e\s+(?:(?:d[ao]|n[ao]|so)\s+)?((?:casa|apartamento|apto|kitnet|imovel)\s+[\p{L}\d][\p{L}\d\s.'-]*?)\s*[?.!]*$/u)?.[1]
+    if (rentalSite) {
+      const filter = { ...base.filter, origin: rentalSite }
+      delete filter.origins
+      return planned({ ...base, group: 'none', filter, label: `Total recebido - Aluguel · ${sentenceCase(rentalSite)}` }, `origem ${rentalSite}`)
+    }
+  }
+
   // ---- restrição: "e só aluguel?", "e no Nubank?" -----------------------
   // "E alimentação?", "e com lazer?", "e de mercado?": sem "no/na", só vale
   // quando o nome É uma categoria ou um cartão — senão a elipse é outra coisa.

@@ -16089,6 +16089,25 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KJ — o imóvel é filtro da consulta de aluguel no turno seguinte.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'autonomo' })
+    state.transactions = [
+      { id: 'house1', type: 'income', category: 'aluguel', amount: 1800, origin: 'Casa 1', date: today },
+      { id: 'house2', type: 'income', category: 'aluguel', amount: 1265.45, origin: 'Casa 2', date: today },
+      { id: 'house2-work', type: 'income', category: 'freelance', amount: 440, origin: 'Casa 2', date: today },
+    ]
+    const first = await orchestrate({ state, today, message: 'quanto eu recebi de aluguel este mês', remoteEnabled: false })
+    for (const [i, [message, amount]] of ([['e da casa 2', '1.265,45'], ['e do apartamento 3', undefined]] as const).entries()) {
+      const turn = await orchestrate({ state, today, message, focus: first.focus, remoteEnabled: false })
+      out.push(result(`KJ-refino-imovel-${i}`, { message, reply: turn.response.reply, focus: turn.focus }, amount || 'sem dado',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 &&
+        (amount ? turn.response.reply.includes(amount) && !/3\.065,45|1\.705,45/.test(turn.response.reply)
+          : /[Nn][ãa]o tenho nenhum lan[çc]amento/.test(turn.response.reply))))
+    }
+  }
+
   return out
 }
 
