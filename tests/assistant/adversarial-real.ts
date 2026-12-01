@@ -16392,6 +16392,49 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && empty.response.actions.length === 0 && /nenhum lan[çc]amento|n[ãa]o tenho entrada de sal[áa]rio/i.test(empty.response.reply)))
   }
 
+  // PAE — a compra por unidade só movimenta o que saiu, incluindo sinal e quitação.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const cases = [
+      ['comprei 2 tintas a 19 cada e paguei 20 de sinal', [[20, 'tintas', today]]],
+      ['comprei 3 colas a 30 cada paguei só 25 de entrada ontem', [[25, 'colas', yesterday]]],
+      ['é tipo comprei três kits a quarenta reais cada e paguei vinte e oitenta de sinal no pix anteontem né',
+        [[20.8, 'kits', addDays(today, -2)]]],
+      ['comprei dois kits a doze e oitenta cada e só paguei dez reais de entrada', [[10, 'kits', today]]],
+      ['comprei 2 colas a 30 cada paguei 25 de sinal e recebi 120 de cílios ontem',
+        [[25, 'colas', today], ['income', 120, yesterday]]],
+      ['comprei 2 caixas a 15 reais cada paguei no pix', [[30, 'caixas', today]]],
+      ['comprei 2 colas a 30 cada e paguei tudo ontem', [[60, 'colas', yesterday]]],
+      ['comprei 2 colas a 30 cada e já paguei ontem', [[60, 'colas', yesterday]]],
+      ['comprei 2 colas a 30 cada ainda vou pagar 25 de sinal amanhã', [], /pagamento.*pendente/i],
+      ['comprei 2 colas a 30 cada e paguei o sinal', [], /qual.*valor.*sinal|qual.*sinal.*valor/i],
+      ['comprei 2 kits a 20 cada e paguei 50 de sinal', [], /qual.*valor.*sinal|qual.*sinal.*valor/i],
+      ['comprei 2 colas a 30 cada e paguei 30 de entrada e ficou faltando 30', [[30, 'colas', today]]],
+      ['comprei 2 colas a 30 cada e paguei 25 de sinal da reforma', [[60, 'colas', today], [25, 'sinal da reforma', today]]],
+      ['comprei 2 colas a 30 cada e paguei, 20 de sinal ontem', [[20, 'colas', yesterday]]],
+      ['comprei 2 colas a 30 cada paguei no pix mas ainda não saiu', [], /pagamento.*pendente/i],
+      ['comprei 2 colas a 30 cada e paguei 20 de sinal na sexta',
+        [[20, 'colas', addDays(today, -((fromISO(today).getDay() + 2) % 7 || 7))]]],
+    ] as const
+    for (const [i, [message, expected, reply]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(({ action }) => action.kind === 'expense'
+        ? [action.amount, normalizeName(action.description), action.date || today]
+        : action.kind === 'income' ? ['income', action.amount, action.date || today] : action.kind)
+      out.push(result(`PAE-compra-sinal-${i}`, { message, actual, response }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (expected.length ? response.mode === 'propose_actions' && !/faltou o valor/i.test(response.reply)
+          : response.mode === 'answer' && !!reply?.test(response.reply))))
+    }
+    const state = buildState({ profile: 'negocio' })
+    const credit = await orchestrate({ state, message: 'comprei 2 colas a 30 cada e paguei 20 de sinal no cartão', today, remoteEnabled: false })
+    out.push(result('PAE-compra-sinal-cartao', credit, 'Pergunta as parcelas do sinal de R$ 20 e mantém o caixa intacto',
+      credit.response.mode === 'clarify' && credit.response.clarification.field === 'installments' && credit.response.actions.length === 0
+      && credit.draft?.partial.kind === 'card-purchase' && credit.draft.partial.total === 20 && state.transactions.length === 0))
+  }
+
   return out
 }
 

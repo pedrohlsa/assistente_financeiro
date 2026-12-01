@@ -8310,3 +8310,10 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Quanto recebi de salário ontem”, “quanto de salário entrou ontem” e “me diz qnto caiu de salário ontem” devolviam participação de 100% sobre todas as entradas. Agora somam somente Salário, dentro do dia pedido.
 - Com R$ 2.500 de salário e R$ 120 de freela no dia, a resposta traz R$ 2.500. “E anteontem” preserva o filtro e encontra os R$ 1.750 daquela data.
 - “Quanto meu salário representa do que eu recebi ontem” continua sendo uma pergunta de participação e retorna 95,4%. Sem salário registrado, a resposta informa a falta de entrada.
+
+### Sinal e quitação em compras por unidade no salão (PAE)
+
+- “Comprei 2 tintas a 19 cada e paguei 20 de sinal” propunha R$ 38 mais R$ 20. Agora propõe só R$ 20 de tintas. O reconhecimento inclui “de entrada”, centavos ditados e a data efetiva do pagamento.
+- “Comprei 2 colas a 30 cada e paguei 30 de entrada e ficou faltando 30” lança somente o desembolso de R$ 30, após confirmação. Se o sinal estiver sem valor ou superar o total da compra, o chat pergunta quanto saiu.
+- “Comprei 2 caixas a 15 reais cada paguei no pix” propõe R$ 30 uma vez. “Já paguei ontem” usa a data da quitação. Com “paguei no pix mas ainda não saiu”, o chat informa a pendência.
+- “Comprei 2 colas a 30 cada e paguei 20 de sinal no cartão” prepara o rascunho de cartão de R$ 20 e pede as parcelas. Um gasto separado, como “paguei 25 de sinal da reforma”, continua independente da compra de colas.

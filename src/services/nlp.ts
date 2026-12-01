@@ -396,9 +396,23 @@ export const UNIT_SALE_PENDING = /^a\s+venda\s+d[aeo]\s+[^.;!?]+\s+ficou\s+com\s
 const UNPAID_UNIT_PURCHASE = new RegExp(String.raw`${AFTER_UNIT_SALE}(?:(?:eu|ainda|at[ée]\s+agora)\s+)*(?:n[ãa]o\s+(?:paguei|quitei|saiu(?:\s+do\s+caixa)?)|(?:s[óo]\s+)?vou\s+pagar|s[óo]\s+pago)(?![\wÀ-ÿ])[^.;!?]*?(?=\s+(?:e\s+)?(?:paguei|quitei|gastei|comprei|vendi|recebi)\b|[.;!?]|$)`, 'i')
 export const UNIT_PURCHASE_PENDING = /^a\s+compra\s+ficou\s+com\s+pagamento\s+pendente\b/i
 
+const UNIT_PURCHASE_LEAD = /^(?:(?:[ée]h?|tipo|ent[ãa]o)\s+)+(?=(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*comprei\b)/i
+const PURCHASE_PAYMENT_HEAD = String.raw`${AFTER_UNIT_SALE}(?:j[áa]\s+)?(?:${ONLY_AMOUNT}\s+)?paguei(?![\wÀ-ÿ])`
+const PURCHASE_METHOD = String.raw`(?:no\s+pix|via\s+pix|em\s+dinheiro|(?:no|pelo)\s+(?:cart[ãa]o(?:\s+de\s+(?:cr[ée]dito|d[ée]bito))?|cr[ée]dito|d[ée]bito))`
+const PURCHASE_DATE = String.raw`(?:${RECEIPT_DAY}|(?:n[ao]\s+)?(?:segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)(?:-feira)?(?:\s+passad[oa])?(?![\wÀ-ÿ]))`
+const PURCHASE_NOT_CLEARED = /^\s*[,;]?\s*(?:mas|por[ée]m|s[óo]\s+que)\s+(?:ainda\s+)?n[ãa]o\s+saiu(?:\s+d[oa]\s+(?:(?:minha|nossa)\s+)?(?:caixa|conta))?(?=\s*(?:[,.;!?]|$)|\s+e\s+\p{L})/iu
+const PURCHASE_PAYMENT_END = String.raw`(?:\s+(?:mas\s+foi\s+)?(?<method>${PURCHASE_METHOD}))?(?:\s+(?:em\s+)?(?<date>${PURCHASE_DATE}))?(?:\s+n[ée](?![\wÀ-ÿ]))?`
+const PURCHASE_PAYMENT_TAIL = String.raw`(?=\s*(?:[.,;!]|$)|\s+(?:(?:e\s+)?(?:paguei|gastei|comprei|recebi|vendi)|(?:(?:e|mas)\s+)?(?:ficou\s+faltando|falta))\b|\s+(?:mas|por[ée]m|s[óo]\s+que)\s+(?:ainda\s+)?n[ãa]o\s+saiu\b)`
+const PURCHASE_DEPOSIT = new RegExp(String.raw`${PURCHASE_PAYMENT_HEAD}[,:]?\s+(?:${ONLY_AMOUNT}\s+)?(?:r\$\s*)?${NUM}(?:\s+${MOEDA}\b)?\s+de\s+(?:sinal|entrada)(?:\s+dessa\s+compra)?${PURCHASE_PAYMENT_END}${PURCHASE_PAYMENT_TAIL}`, 'i')
+const PURCHASE_PAID_IN_FULL = new RegExp(String.raw`${PURCHASE_PAYMENT_HEAD}(?![,:]\s*(?:r\$\s*)?\d)(?:\s+(?:tudo|o\s+total|integralmente|[àa]\s+vista))?${PURCHASE_PAYMENT_END}${PURCHASE_PAYMENT_TAIL}`, 'i')
+const PURCHASE_DEPOSIT_WITHOUT_AMOUNT = new RegExp(String.raw`${PURCHASE_PAYMENT_HEAD}\s+(?:o\s+sinal|a\s+entrada)${PURCHASE_PAYMENT_END}${PURCHASE_PAYMENT_TAIL}`, 'i')
+const PURCHASE_BALANCE_DUE = new RegExp(String.raw`^\s*(?:[,;]\s*)?(?:e\s+)?(?:ficou\s+faltando|falta(?:m|va|vam|ram)?)\s+(?:pagar\s+)?(?:r\$\s*)?${NUM}(?:\s+${MOEDA}\b)?${PURCHASE_PAYMENT_TAIL}`, 'i')
+export const UNIT_PURCHASE_DEPOSIT_UNCLEAR = /^o\s+valor\s+do\s+sinal\s+da\s+compra\s+precisa\s+ser\s+confirmado\b/i
+
 export function vendaPorUnidade(input: string, business = false): string {
   if (!/\b(?:cada|unidade|pe[çc]a|kg)\b/i.test(input)) return input
-  const m = normalizeNumberWords(input).text.match(UNIT_SALE)
+  const unitText = business ? input.replace(UNIT_PURCHASE_LEAD, '') : input
+  const m = normalizeNumberWords(unitText).text.match(UNIT_SALE)
   if (!m) return input
   const [, prefix, verb, quantity, item, unitPrice, tail] = m
   const total = Math.round(parseNum(quantity) * parseNum(unitPrice) * 100) / 100
@@ -423,6 +437,19 @@ export function vendaPorUnidade(input: string, business = false): string {
   if (business && /^comprei$/i.test(verb)) {
     const unpaid = tail.match(UNPAID_UNIT_PURCHASE)
     if (unpaid) return 'a compra ficou com pagamento pendente' + tail.slice(unpaid[0].length)
+    const deposit = tail.match(PURCHASE_DEPOSIT)
+    const fullPayment = deposit ? null : tail.match(PURCHASE_PAID_IN_FULL)
+    const missingDeposit = deposit || fullPayment ? null : tail.match(PURCHASE_DEPOSIT_WITHOUT_AMOUNT)
+    const payment = deposit || fullPayment || missingDeposit
+    if (payment) {
+      const paid = deposit ? parseNum(deposit[1]) : total
+      const { date, method } = payment.groups || {}
+      const remainder = tail.slice(payment[0].length)
+      if (PURCHASE_NOT_CLEARED.test(remainder)) return 'a compra ficou com pagamento pendente' + remainder.replace(PURCHASE_NOT_CLEARED, '')
+      const rest = deposit || missingDeposit ? remainder.replace(PURCHASE_BALANCE_DUE, '') : remainder
+      if (missingDeposit || !(paid > 0 && paid <= total)) return 'o valor do sinal da compra precisa ser confirmado' + rest
+      return `${date ? `${date} ` : prefix}${verb} ${item.trim()} por ${String(paid).replace('.', ',')}${method ? ` ${method}` : ''}${rest}`
+    }
   }
   // "...E 2 TORTAS A 50": o próximo item da mesma lista, no mesmo formato. O
   // preço "a 50" segue o "cada" do primeiro; sem isto, a descrição engolia o
