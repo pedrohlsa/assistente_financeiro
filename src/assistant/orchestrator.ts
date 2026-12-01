@@ -3313,6 +3313,29 @@ function periodViewFocus(focus: ConversationFocus | undefined, kind: NonNullable
     lastQuery: undefined, lastQueryPlan: undefined, lastAnswerExplanation: undefined, updatedAt: Date.now() }
 }
 
+function readBusinessSchedule(state: AppState, message: string, today: string): string | undefined {
+  const text = normalizeName(stripFillers(message).text).replace(/[?!.]+$/, '').trim()
+  const match = text.match(/^(?:(tenho|tem)\s+(?:alguem|algum(?:a)?\s+(?:horario|atendimento))\s+(?:marcad[oa]|agendad[oa])|(quantos)\s+atendimentos(?:\s+(?:tao|estao|tem|tenho))?\s+(?:marcados|agendados)|(?:que|qual|quais)\s+atendimentos?\s+(?:tenho|tem)\s+na\s+agenda)(?:\s+(?:pra|para|em|no)\s+|\s+)?(.*)$/)
+  if (!match) return undefined
+  const [, yesNo, count, period] = match
+  const date = period ? findDate(period, today) : undefined
+  if (period && (!date || (date.kind !== 'date' && date.kind !== 'future'))) {
+    return 'Qual dia você quer consultar na Agenda?'
+  }
+  if (date && (period.slice(0, date.start) + period.slice(date.end)).trim()) return undefined
+  const day = date?.kind === 'date' || date?.kind === 'future' ? date.date : today
+  const items = (state.businessAppointments || []).filter(a => a.date === day && (!a.status || a.status === 'scheduled'))
+    .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'))
+  const label = dateLabel(day, today)
+  if (!items.length) return `${yesNo ? 'Não. ' : ''}Nenhum atendimento agendado ${label}.`
+  const summary = `${yesNo ? 'Sim. ' : ''}${items.length} ${items.length === 1 ? 'atendimento agendado' : 'atendimentos agendados'} ${label}.`
+  if (count || yesNo) return summary
+  const clients = new Map((state.businessClients || []).map(client => [client.id, client.name]))
+  const details = items.slice(0, 10).map(a => `• ${a.time || 'Sem horário'} · ${clients.get(a.clientId) || 'Cliente não identificado'} · ${a.service}`)
+  if (items.length > details.length) details.push('Abra a Agenda para ver os demais horários.')
+  return [summary, ...details].join('\n')
+}
+
 export async function orchestrate(entradaBruta: OrchestratorInput): Promise<OrchestratorOutput> {
   const started = Date.now()
   // FRONTEIRA (regra 46): caractere invisível e de controle saem AQUI, antes de
@@ -3640,6 +3663,13 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
   const semTotalDito = input.pendingClarification ? input.message : partesDoDia(totalComDoisPontos(input.message))
   if (semTotalDito !== input.message) input = { ...input, message: semTotalDito }
   const caps = buildCapabilities(input.state)
+  if (isBusiness(caps) && !input.pendingClarification && !input.draft) {
+    const reply = readBusinessSchedule(input.state, input.message, today)
+    if (reply) return {
+      draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply },
+    }
+  }
   if (!caps.isDriver && !input.draft && !input.pendingClarification) {
     const partialPayment = await preparePaymentWithRemainder(input, caps, today)
     if (partialPayment) return partialPayment

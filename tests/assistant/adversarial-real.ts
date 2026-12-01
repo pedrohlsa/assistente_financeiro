@@ -16040,6 +16040,33 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KG — perguntas sobre a agenda leem os horários, sem contar cancelados.
+  {
+    const today = todayISO()
+    const tomorrow = addDays(today, 1)
+    const state = buildState({ profile: 'negocio' })
+    state.businessClients = [{ id: 'a', name: 'Ana' }, { id: 'b', name: 'Bia' }]
+    state.businessAppointments = [
+      { id: 'late', clientId: 'a', service: 'Cílios', date: tomorrow, time: '15:00', status: 'scheduled' },
+      { id: 'early', clientId: 'b', service: 'Sobrancelhas', date: tomorrow, time: '10:00', status: 'scheduled' },
+      { id: 'past', clientId: 'a', service: 'Manutenção', date: today, time: '10:00', status: 'completed' },
+      { id: 'cancel', clientId: 'a', service: 'Limpeza', date: tomorrow, time: '11:00', status: 'cancelled' },
+    ]
+    const p = await orchestrate({ state, message: 'comprei cola por 45', today, remoteEnabled: false })
+    const cases = [
+      ['tenho alguém marcado pra amanhã', /^(Sim\.).*2 atendimento/s],
+      ['quantos atendimentos tão agendados pra hoje', /nenhum atendimento agendado/i],
+      ['que atendimento tenho na agenda amanhã', /10:00[^\n]*Bia[\s\S]*15:00[^\n]*Ana/],
+      ['tenho algum horário marcado pra ontem', /^Não\./],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const turn = await orchestrate({ state, message, today, remoteEnabled: false, pending: p.response.actions, focus: p.focus })
+      out.push(result(`KG-consulta-agenda-${i}`, { message, response: turn.response }, expected.source,
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && turn.keepPending === true &&
+        expected.test(turn.response.reply) && !/Limpeza|R\$/.test(turn.response.reply) && state.transactions.length === 0))
+    }
+  }
+
   return out
 }
 
