@@ -67,7 +67,7 @@ import { catById, guessCategory, usableCategories } from '../data/categories'
 import { addDays, fmtBRL, fmtHours, fmtNum, fromISO, MESES_PT_BR, nowPaymentTime, nowTime, parseMoney, todayISO, toISO, uid } from '../utils/format'
 import { matchRecurringPayment, occurrencesBetween, periodStats, possibleRecurringTransactions, recurringActiveOn, recurringLinkAction } from '../services/calc'
 import { normalizeName, sentenceCase } from '../utils/text'
-import { normalizeNumberWords, NUMBER_WORD_RE } from './numbers'
+import { normalizeNumberWords, NUMBER_WORD_RE, wordsToNumber } from './numbers'
 import { brDate, dateInAnswer, dateLabel, findAllDates, findDate, normalizeSpokenCalendarDays, previousYearOf, readNightShiftRange, resolveDayInWindow } from './dates'
 import { applyPreferenceAliases, parsePreferenceCommand } from './preferences'
 import type { PreferenceMutation } from './preferences'
@@ -3367,6 +3367,15 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     .replace(/⛽\uFE0F?/gu, ' gasolina ')
     .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]+/gu, ' ').replace(/\s{2,}/g, ' ').trim()
   if (autoCorrigida && autoCorrigida !== input.message) input = { ...input, message: autoCorrigida }
+  if (input.state.settings.profile === 'autonomo') {
+    // "Casa dois e mil e duzentos" são um identificador e um valor.
+    const homes = input.message.replace(/(\bd[ao]\s+casa\s+)(dois|tr[eê]s|quatro|cinco|seis|sete|oito|nove)(?=\s*(?:[.,;!?]|$)|\s+(?:e|hoje|hj|ontem|anteontem|no|via)\b)/gi,
+      (match, origin: string, spoken: string) => {
+        const number = wordsToNumber([spoken])
+        return number === null ? match : origin + number
+      })
+    if (homes !== input.message) input = { ...input, message: homes }
+  }
   // "Aluguel: recebi 1800 e 1750": o rótulo antes dos dois-pontos vale para
   // cada valor da lista. Sem ele, o primeiro ia para Outros e o segundo virava
   // pergunta.

@@ -32,3 +32,12 @@
 |---|---|---|
 | “Qual cliente me pagou mais este mês”, com a base rica de aluguel | Respondeu “Casa 1, com R$ 1.800,00” e listou Casa 2 depois. | O agrupamento usa todas as origens. O extrato antigo não distingue locatário, cliente de serviço e nome do imóvel quando a origem é texto livre. |
 | “O vale transporte foi depositado hoje 180”, perfil CLT vazio | Caiu na ajuda genérica. | É preciso separar depósito em conta de benefício creditado num cartão de transporte. A fala não informa a modalidade. |
+
+### Sondas ainda abertas
+
+| Frase | Resposta observada | Questão em aberto |
+|---|---|---|
+| “A empresa depositou meu salário ontem dois mil e setecentos reais” | Caiu na ajuda genérica no CLT. | Reconhecer o depósito já realizado com o pagador explícito e conferir a data de ontem. |
+| “Paguei 80 na internet ontem e 80 no telefone hoje” | Propôs R$ 80 de internet ontem e deixou 80 do telefone sem ação. | Herdar o verbo de pagamento para o segundo item e preservar os dois valores iguais em datas diferentes. |
+| “Comprei tres colas de vinte reais cada não paguei ainda” | Propôs R$ 60 em Outros. | A descrição fala de compra com pagamento pendente. O cálculo unitário não deve virar saída já paga. |
+| “A Ana pagou 180 via pix pela manutenção de cílios ontem” | Respondeu que era movimentação de outra pessoa. | O texto identifica o serviço e a pagadora, mas pode faltar evidência de que o Pix entrou na conta de quem fala. |

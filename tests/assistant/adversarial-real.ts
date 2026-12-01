@@ -16217,6 +16217,23 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KQ — número de imóvel por extenso não se soma ao valor seguinte.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'autonomo' })
+    const cases: [string, [number, string][]][] = [
+      ['recebi mil e duzentos da casa dois e mil e duzentos da casa três', [[1200, 'casa 2'], [1200, 'casa 3']]],
+      ['recebi trezentos e vinte e cinco reais da casa dois ontem', [[325, 'casa 2']]],
+      ['recebi doze vírgula oitenta da casa quatro e trinta e um da casa cinco', [[12.8, 'casa 4'], [31, 'casa 5']]],
+    ]
+    for (const [i, [message, expected]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(a => a.action.kind === 'income' ? [a.action.amount, normalizeName(a.action.origin)] : a.action.kind)
+      out.push(result(`KQ-imovel-ditado-${i}`, { message, response, actual }, expected,
+        response.mode === 'propose_actions' && JSON.stringify(actual) === JSON.stringify(expected) && state.transactions.length === 0))
+    }
+  }
+
   return out
 }
 

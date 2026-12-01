@@ -8279,3 +8279,8 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Vendi duas escovinhas a doze e oitenta cada” lançava o preço de uma unidade. Agora propõe R$ 25,60. Uma compra de duas colas de R$ 10 dá R$ 20.
 - A mesma leitura funciona com muleta no começo. A venda ainda não paga continua fora do extrato.
 - “Fiz três atendimentos por cem reais cada” propõe R$ 300, com a categoria Atendimentos.
+
+### Identificadores ditados de imóvel (KQ)
+
+- “Recebi mil e duzentos da casa dois e mil e duzentos da casa três” antes perdia um recebimento e inventava o nome Casa 2200. Agora preserva as duas entradas de R$ 1.200 e seus imóveis.
+- Variações com centavos e nomes numerados diferentes exercitam o mesmo pareamento.
