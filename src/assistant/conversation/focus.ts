@@ -26,7 +26,7 @@ import { normalizeNumberWords } from '../numbers'
 import { parsePeriod, previousPeriod } from '../query/period'
 import { runQuery } from '../query/engine'
 import { validateQueryPlan, isQueryFailure } from '../query/validate'
-import { ehResiduo, PAYER_PRONOUN_QUERY, planQuery } from '../query/parse'
+import { ehResiduo, normalizePropertyNumber, PAYER_PRONOUN_QUERY, planQuery } from '../query/parse'
 import type { PlannedQuery } from '../query/parse'
 import type { AssistantQueryPlan, AssistantQueryResult, FactUnit, QueryFilter, QueryPeriod } from '../query/types'
 import type { AssistantScenarioPlan, AssistantScenarioResult } from '../scenario/types'
@@ -376,7 +376,10 @@ export function resolveFollowUp(
   // "E dando MIL de entrada?" — o número por extenso vira algarismo aqui, pelo
   // mesmo conversor que o parser de registro usa. Sem isso o refino não achava
   // valor nenhum e a continuação caía como pergunta nova.
-  const t = semAcento(normalizeNumberWords(message).text)
+  const spoken = semAcento(message)
+  const propertyFollowUp = state.settings.profile === 'autonomo' && focus.last === 'query'
+    && /^e\s+(?:(?:d[ao]|n[ao]|so)\s+)?(?:casa|apartamento|apto|kitnet|kitinete|imovel)\b/.test(spoken)
+  const t = propertyFollowUp ? normalizePropertyNumber(state, spoken) : semAcento(normalizeNumberWords(message).text)
 
   if (focus.last === 'driver' && /^e\s+(?:qual\s+foi\s+)?o\s+segundo\b/.test(t)) {
     const d = focus.lastDriver?.analysis.drivers[1]
@@ -643,7 +646,7 @@ function refinaConsulta(
       const period = p?.period || base.period
       const comparePeriod = p && base.comparePeriod ? previousPeriod(period) : base.comparePeriod
       return planned({ ...base, filter, period, comparePeriod, group: 'origin', order: undefined, limit: Math.max(8, base.limit),
-        label: 'Total recebido - Aluguéis por origem' }, 'aluguel por origem')
+        label: 'Total recebido - Aluguéis' }, 'aluguel por origem')
     }
     if (base.group === 'origin' && /^(?:no\s+)?total$/.test(view) && !p) {
       return planned({ ...base, group: 'none', order: undefined, limit: 1, label: 'Total recebido - Aluguéis' }, 'total de aluguéis')

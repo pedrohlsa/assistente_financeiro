@@ -8341,3 +8341,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Quanto do meu salário gastei no mercado ontem” com R$ 300 de mercado, R$ 2.500 de salário e R$ 120 de freela devolvia 11,5% sobre todas as entradas. Agora retorna 12% sobre o salário. A frase “quanto da minha renda” continua usando as receitas do período.
 - A comparação usa o salário registrado em cada período. R$ 300 sobre R$ 2.500 dá 12%, enquanto R$ 100 sobre R$ 1.000 dá 10%. A diferença aparece em pontos percentuais.
 - Sem salário confirmado em um dos períodos, o AssistFin explica a falta da base e evita inventar um percentual para esse período.
+
+### Número do imóvel em consultas ditadas (PAJ)
+
+- “Quanto entrou da casa um no mês passado”, “quanto a casa dois me rendeu” e “quanto da casa dois caiu esse mês” agora recuperam os recebimentos da origem correspondente quando ela existe no histórico.
+- “Casa número dois” e “apto quarenta e três” aceitam os identificadores cadastrados como Casa 2 e Apto 43. “E da casa um” conserva a consulta e o período em foco.
+- “Casa Dois Irmãos” não é reescrita como Casa 2. A sonda apontou um defeito separado no filtro de nomes longos, que ainda pode encurtar o nome exibido para Casa dois.

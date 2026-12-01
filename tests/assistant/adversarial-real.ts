@@ -16627,6 +16627,52 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && !/anteontem:\s*\d+\s*%/i.test(missingComparison.response.reply)))
   }
 
+  // PAJ — identificadores ditados identificam imóveis sem apagar nomes próprios.
+  {
+    const today = todayISO()
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    const state = autonomoRico(today)
+    state.transactions.push(
+      { id: 'paj-irmaos', type: 'income', amount: 875, category: 'aluguel', date: lastMonth, origin: 'Casa Dois Irmãos' },
+      { id: 'paj-43', type: 'income', amount: 325, category: 'aluguel', date: lastMonth, origin: 'Apto 43' },
+    )
+    const cases = [
+      ['quanto entrou da casa dois no mês passado', 1200],
+      ['quanto entrou da casa um no mês passado', 1800],
+      ['quanto a casa dois me rendeu no mês passado', 1200],
+      ['qnto a casa dois rendeu no mês passado', 1200],
+      ['quanto da casa 2 caiu no mês passado', 1200],
+      ['quanto da casa dois caiu no mês passado', 1200],
+      ['quanto entrou da casa número dois no mês passado', 1200],
+      ['quanto entrou do apto quarenta e três no mês passado', 325],
+      ['quanto recebi de aluguel da casa dois no mês passado', 1200],
+      ['quanto entrou da casa dois irmãos no mês passado', 875],
+      ['quanto entrou da casa dois e da casa um no mês passado', 3000],
+      ['quanto entrou da casa dois esse mês', 1200, today],
+      ['quanto da casa dois caiu esse mês', 1200, today],
+    ] as const
+    for (const [i, [message, amount, periodEnd = lastMonth]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result(`PAJ-imovel-consulta-${i}`, { message, response, focus }, amount,
+        response.mode === 'answer' && response.actions.length === 0 && response.reply.includes(fmtBRL(amount))
+        && focus?.lastQueryPlan?.filter.txType?.join() === 'income' && focus.lastQuery?.total === amount
+        && focus.lastQueryPlan.period.to === periodEnd))
+    }
+    const first = await orchestrate({ state, message: 'quanto recebi de aluguel no mês passado', today, remoteEnabled: false })
+    const follow = async (message: string, prior: typeof first) => orchestrate({ state, message, today, remoteEnabled: false,
+      pending: prior.response.actions, pendingClarification: prior.response.mode === 'clarify' ? prior.response.clarification : undefined,
+      draft: prior.draft ?? undefined, focus: prior.focus })
+    const two = await follow('e da casa dois', first)
+    const one = await follow('e da casa um', two)
+    const group = await follow('e de cada casa', one)
+    out.push(result('PAJ-imovel-consulta-turnos', { first, two, one, group }, 'Casa 2, Casa 1 e detalhamento sem rótulo repetido',
+      two.response.mode === 'answer' && two.response.reply.includes(fmtBRL(1200))
+      && one.response.mode === 'answer' && one.response.reply.includes(fmtBRL(1800))
+      && one.focus?.lastQueryPlan?.period.to === lastMonth && one.response.actions.length === 0
+      && group.response.mode === 'answer' && group.response.actions.length === 0
+      && !/por origem por origem/i.test(group.response.reply) && group.response.reply.includes(fmtBRL(875))))
+  }
+
   return out
 }
 
