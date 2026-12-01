@@ -1701,7 +1701,9 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
     else if (/\bmenor\b|\bmenos\b/.test(t0)) order = 'value-asc'
   }
 
-  const shareBase: AssistantQueryPlan['shareBase'] = baseProporcao ? 'income' : 'same'
+  const salaryShare = state.settings.profile === 'clt' && source === 'transactions' && metric === 'share'
+    && /\bsalario$/.test(baseProporcao?.[0] || '')
+  const shareBase: AssistantQueryPlan['shareBase'] = salaryShare ? 'salary' : baseProporcao ? 'income' : 'same'
 
   let limiteLista: number | undefined
   if (limiteValor) {

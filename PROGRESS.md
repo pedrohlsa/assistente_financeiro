@@ -8335,3 +8335,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Paguei minha internet doze vírgula oitenta no pix ontem” caía na ajuda. Agora propõe R$ 12,80 de Internet para ontem. As variantes com “doze e oitenta”, números digitados, Pix e débito seguem o mesmo caminho.
 - “Quitei minha conta de telefone trinta e dois reais hoje” respondia sobre vencimentos. Agora propõe R$ 32 para hoje. “Paguei a água ontem quarenta e vinte por pix” fica em R$ 40,20 para ontem.
 - A correção “na verdade foi quinze e oitenta” só altera o valor. Se Internet já está configurada como conta fixa, a proposta baixa o vencimento pelo valor informado, após confirmação.
+
+### Percentual de gasto sobre o salário no CLT (PAI)
+
+- “Quanto do meu salário gastei no mercado ontem” com R$ 300 de mercado, R$ 2.500 de salário e R$ 120 de freela devolvia 11,5% sobre todas as entradas. Agora retorna 12% sobre o salário. A frase “quanto da minha renda” continua usando as receitas do período.
+- A comparação usa o salário registrado em cada período. R$ 300 sobre R$ 2.500 dá 12%, enquanto R$ 100 sobre R$ 1.000 dá 10%. A diferença aparece em pontos percentuais.
+- Sem salário confirmado em um dos períodos, o AssistFin explica a falta da base e evita inventar um percentual para esse período.

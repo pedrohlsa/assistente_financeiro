@@ -214,7 +214,7 @@ export interface AssistantQueryPlan {
    * mesmo tipo daria sempre 100%, que é o pior tipo de resposta: certa na
    * aritmética e sem sentido nenhum.
    */
-  shareBase?: 'income' | 'expense' | 'same'
+  shareBase?: 'income' | 'expense' | 'same' | 'salary'
   businessScope?: typeof BUSINESS_QUERY_SCOPES[number]
   /** Mostra as compras pela data da operação ao lado das faturas do período. */
   showCardPurchases?: boolean

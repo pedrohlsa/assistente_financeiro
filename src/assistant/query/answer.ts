@@ -219,7 +219,9 @@ export function leadSimNao(t: string, plan: AssistantQueryPlan, total: number, c
 export function composeAnswer(r: AssistantQueryResult): string {
   const p = r.plan
   const periodo = p.period.label
-  if (r.shareWithoutBase) return `Sem receita confirmada ${periodo}, não dá para calcular a participação de produto.`
+  if (r.shareWithoutBase) return p.shareBase === 'salary'
+    ? `Sem salário confirmado ${periodo}, não dá para calcular essa proporção.`
+    : `Sem receita confirmada ${periodo}, não dá para calcular a participação de produto.`
 
   const compras = r.cardPurchases
   const nomeCartao = p.filter.cardNames?.join(', ')
@@ -306,6 +308,8 @@ export function composeAnswer(r: AssistantQueryResult): string {
     const antes = formatValue(r.compareTotal, r.unit)
     const d = r.delta || 0
     const direcao = d > 0 ? 'acima' : 'abaixo'
+    const diferenca = p.metric === 'share' && p.shareBase === 'salary'
+      ? `${fmtNum(Math.abs(d), 1)} p.p.` : formatValue(Math.abs(d), r.unit)
     const pct = r.deltaPct !== undefined && r.deltaPct !== 0 ? ` (${r.deltaPct > 0 ? '+' : ''}${r.deltaPct}%)` : ''
     // Sem lançamento no período comparado, "R$ 0,00 … acima" não compara nada.
     // E o período principal tem nome: "o período principal ficou" era jargão.
@@ -313,7 +317,7 @@ export function composeAnswer(r: AssistantQueryResult): string {
       ? `${maiuscula(p.comparePeriod.label)} não há lançamentos para comparar.`
       : d === 0
         ? `${maiuscula(p.comparePeriod.label)} foi exatamente o mesmo valor.`
-        : `${maiuscula(p.comparePeriod.label)}: ${antes}. ${maiuscula(p.period.label)} ficou ${formatValue(Math.abs(d), r.unit)} ${direcao}${pct}.`)
+        : `${maiuscula(p.comparePeriod.label)}: ${antes}. ${maiuscula(p.period.label)} ficou ${diferenca} ${direcao}${pct}.`)
   }
 
   // ---- situação das faturas ---------------------------------------------

@@ -16575,6 +16575,58 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && fixed.occurrenceDate === yesterday && fixed.date === yesterday && fixed.amount === 12.8 && state.transactions.length === 0))
   }
 
+  // PAI — gastos sobre o salário usam a base de cada período, sem outras receitas.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const state = buildState({ profile: 'clt', transactions: [
+      { type: 'income', amount: 2500, category: 'salario', date: yesterday },
+      { type: 'income', amount: 120, category: 'freelance', date: yesterday },
+      { type: 'expense', amount: 300, category: 'alimentacao', description: 'Mercado', date: yesterday },
+      { type: 'income', amount: 1000, category: 'salario', date: beforeYesterday },
+      { type: 'expense', amount: 100, category: 'alimentacao', description: 'Mercado', date: beforeYesterday },
+    ] })
+    const base = 'quanto do meu salário gastei no mercado ontem'
+    const cases = [
+      [base, /\b12\s*%/],
+      ['quanto do meu salário foi pro mercado ontem', /\b12\s*%/],
+      ['quanto usei do meu salário no mercado ontem', /\b12\s*%/],
+      ['que porcentagem do meu salário foi para mercado ontem', /\b12\s*%/],
+      ['quantos porcento do salário gastei no mercado ontem', /\b12\s*%/],
+      ['quanto o mercado representa do meu salário ontem', /\b12\s*%/],
+      ['quanto o mercado pesou no meu salário ontem', /\b12\s*%/],
+      ['quanto da minha renda gastei no mercado ontem', /11[,.]5\s*%/],
+      ['quanto meu salário representa do que eu recebi ontem', /95[,.]4\s*%/],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result(`PAI-percentual-salario-${i}`, { message, response, focus }, expected.source,
+        response.mode === 'answer' && response.actions.length === 0 && expected.test(response.reply)
+        && focus?.lastQueryPlan?.shareBase === (i < 7 ? 'salary' : i === 7 ? 'income' : 'same')))
+    }
+
+    const comparison = base + ' comparado com anteontem'
+    const compared = await orchestrate({ state, message: comparison, today, remoteEnabled: false })
+    out.push(result('PAI-percentual-salario-compara', compared, '12% ontem e 10% anteontem',
+      compared.response.mode === 'answer' && compared.response.actions.length === 0 && /\b12\s*%/.test(compared.response.reply)
+      && /anteontem:\s*10\s*%/i.test(compared.response.reply) && compared.focus?.lastQuery?.total === 12
+      && compared.focus.lastQueryPlan?.comparePeriod?.to === beforeYesterday))
+
+    const noYesterday = { ...state, transactions: state.transactions.filter(t => t.date !== yesterday || t.category !== 'salario') }
+    const missingBase = await orchestrate({ state: noYesterday, message: base, today, remoteEnabled: false })
+    out.push(result('PAI-percentual-salario-sem-base', missingBase, 'Explica que não há salário confirmado, sem porcentagem',
+      missingBase.response.mode === 'answer' && missingBase.response.actions.length === 0
+      && /sem sal[áa]rio confirmado/i.test(missingBase.response.reply) && !missingBase.response.reply.includes('%')))
+
+    const noComparison = { ...state, transactions: state.transactions.filter(t => t.date !== beforeYesterday || t.category !== 'salario') }
+    const missingComparison = await orchestrate({ state: noComparison, message: comparison, today, remoteEnabled: false })
+    out.push(result('PAI-percentual-salario-sem-base-anterior', missingComparison, '12% ontem, sem base de salário anteontem',
+      missingComparison.response.mode === 'answer' && missingComparison.response.actions.length === 0
+      && /\b12\s*%/.test(missingComparison.response.reply) && /sal[áa]rio.*anteontem/i.test(missingComparison.response.reply)
+      && !/anteontem:\s*\d+\s*%/i.test(missingComparison.response.reply)))
+  }
+
   return out
 }
 

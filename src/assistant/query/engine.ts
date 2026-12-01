@@ -589,9 +589,9 @@ function agrega(state: AppState, plan: AssistantQueryPlan, periodo: { from: stri
  * tipo dos dois lados devolveria sempre 100%.
  */
 function baseParaShare(state: AppState, plan: AssistantQueryPlan, today: string): number {
-  const tipoBase = plan.shareBase === 'income' ? (['income'] as any)
-    : plan.shareBase === 'expense' ? (['expense'] as any)
-      : plan.filter.txType
+  const fromSalary = plan.shareBase === 'salary'
+  const tipoBase: AssistantQueryPlan['filter']['txType'] = fromSalary || plan.shareBase === 'income' ? ['income']
+    : plan.shareBase === 'expense' ? ['expense'] : plan.filter.txType
   const limpo: AssistantQueryPlan = {
     ...plan,
     group: 'none',
@@ -599,6 +599,7 @@ function baseParaShare(state: AppState, plan: AssistantQueryPlan, today: string)
     ...(plan.businessScope && { businessScope: 'all' as const }),
     filter: {
       txType: tipoBase,
+      ...(fromSalary && { categories: ['salario'] }),
       realizedOnly: plan.filter.realizedOnly,
       plannedOnly: plan.filter.plannedOnly,
     },
@@ -690,6 +691,7 @@ export function runQuery(state: AppState, plan: AssistantQueryPlan, today = toda
     && !plan.filter.categories?.length && !plan.filter.status?.length
     ? (state.cards || []).find(c => c.name === plan.filter.cardNames![0]) : undefined
   if (cardDebt) total = cardOutstanding(state, cardDebt.id)
+  const salaryShare = plan.metric === 'share' && plan.shareBase === 'salary'
   let base = 0
   // "Por dia" divide pelos dias CORRIDOS. Para quem não trabalha todo dia, o
   // número muda muito conforme o divisor — a resposta diz qual foi.
@@ -711,14 +713,19 @@ export function runQuery(state: AppState, plan: AssistantQueryPlan, today = toda
     caveats.push(`Não tenho quilometragem de trabalho registrada ${plan.comparePeriod.label} para comparar.`)
   } else if (plan.comparePeriod) {
     const c = agrega(state, plan, plan.comparePeriod, today)
-    const compareBase = plan.businessScope && plan.metric === 'share'
+    const compareBase = salaryShare || (plan.businessScope && plan.metric === 'share')
       ? baseParaShare(state, { ...plan, period: plan.comparePeriod }, today) : base
     compareCount = c.rows.length
     compareTotal = plan.metric === 'share'
-      ? (compareBase > 0 ? (c.ag.total / compareBase) * 100 : plan.businessScope ? undefined : 0)
+      ? (compareBase > 0 ? (c.ag.total / compareBase) * 100 : (plan.businessScope || salaryShare) ? undefined : 0)
       : c.ag.total
-    compareGroups = new Map([...c.ag.groups.entries()].map(([k, g]) =>
-      [k, aplicaMetrica(g.valores, g.rows, plan, state, plan.comparePeriod!, today)]))
+    if (salaryShare && compareBase <= 0) {
+      caveats.push(`Sem salário confirmado ${plan.comparePeriod.label} para calcular a proporção daquele período.`)
+    } else {
+      compareGroups = new Map([...c.ag.groups.entries()].map(([k, g]) =>
+        [k, salaryShare ? g.valores.reduce((sum, value) => sum + value, 0) / compareBase * 100
+          : aplicaMetrica(g.valores, g.rows, plan, state, plan.comparePeriod!, today)]))
+    }
   }
 
   const groups: QueryGroupResult[] = [...ag.groups.entries()].map(([key, g]) => {
@@ -887,7 +894,7 @@ export function runQuery(state: AppState, plan: AssistantQueryPlan, today = toda
   }
 
   const datas = rows.map(row => row.date).filter(Boolean).sort()
-  const facts = montaFatos(plan, total, limitados, compareTotal, rows.length, unit, state)
+  const facts = salaryShare && base <= 0 ? [] : montaFatos(plan, total, limitados, compareTotal, rows.length, unit, state)
 
   // "Quanto gastei com troca de óleo" sem período é "este mês" por padrão; a
   // troca foi há 20 dias e a resposta era só "não tenho lançamento este mês",
@@ -964,7 +971,7 @@ export function runQuery(state: AppState, plan: AssistantQueryPlan, today = toda
       || (plan.source === 'plans' && plan.field !== 'paid') || (rows.length > 0 && rows.every(row => !!row.estimated)),
     sample: { rows: rows.length, from: datas[0] || plan.period.from, to: datas[datas.length - 1] || plan.period.to },
     empty: rows.length === 0 && !(plan.businessScope && plan.metric === 'share' && base > 0),
-    ...(plan.businessScope && plan.metric === 'share' && { shareWithoutBase: base <= 0 }),
+    ...((salaryShare || (plan.businessScope && plan.metric === 'share')) && { shareWithoutBase: base <= 0 }),
     ...(driving && !rows.length ? { missingDistance: true } : {}),
     caveats,
     facts,

@@ -353,7 +353,9 @@ export function validateQueryPlan(
     : Math.min(Math.max(Math.round(limitRaw), 1), MAX_GROUPS)
 
   const shareBase = raw.shareBase === 'income' || raw.shareBase === 'expense' || raw.shareBase === 'same'
-    ? raw.shareBase : undefined
+    ? raw.shareBase
+    : raw.shareBase === 'salary' && state.settings.profile === 'clt' && source === 'transactions' && metric === 'share'
+      ? raw.shareBase : undefined
 
   return {
     ok: true,

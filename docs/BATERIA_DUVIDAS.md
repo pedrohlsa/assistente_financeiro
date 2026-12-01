@@ -39,6 +39,6 @@
 |---|---|---|
 | “A Ana pagou 180 via pix pela manutenção de cílios ontem” | Respondeu que era movimentação de outra pessoa. | O texto identifica o serviço e a pagadora, mas pode faltar evidência de que o Pix entrou na conta de quem fala. |
 | “Paguei 80 na internet ontem e 80 em janeiro no telefone” | Propôs “Janeiro” como descrição de uma despesa de R$ 80 ontem. | A segunda conta tem período expresso em mês. O app precisa perguntar o dia e conservar a primeira conta. |
-| “Quanto do meu salário gastei no mercado ontem”, com salário de R$ 2.500, freela de R$ 120 e gasto de R$ 300 | Respondeu 11,5%, usando R$ 2.620 como base. | A proporção pedida é 12% sobre o salário. O plano de consulta precisa preservar a categoria no denominador. |
 | “Qual dos aluguéis está pendente”, com a base rica sem previsões de aluguel | Respondeu com o total de despesas do mês. | A consulta pede recebimentos previstos em aberto por imóvel. É preciso dizer quando faltam previsões cadastradas. |
 | “Quanto de aluguel do mês passado caiu este mês” | Respondeu o gasto de Casa no mês passado. | O mês de referência do aluguel e a data do recebimento são informações distintas. Lançamentos avulsos antigos podem não ter a referência. |
+| “Qual percentual do salário foi para o mercado ontem” | Respondeu que não havia lançamento com “o mercado”, apesar da cobrança registrada como Mercado. | A preposição e o artigo devem preservar a busca do estabelecimento. |
