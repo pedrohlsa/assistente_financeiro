@@ -30,7 +30,9 @@ export default function Onboarding() {
   const [platforms, setPlatforms] = useState<string[]>([])
   const [activity, setActivity] = useState('')
   const [target, setTarget] = useState('')
-  const [days, setDays] = useState<number[]>([])
+  // Segunda a sábado já vêm MARCADOS na tela, à vista para ajustar. Começar
+  // vazio deixava quem pulava a pergunta sem meta diária e com um aviso na Home.
+  const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6])
   const [invalidDeadline, setInvalidDeadline] = useState(false)
   const driver = isDriver({ profile })
   const business = isBusiness({ profile })
@@ -224,7 +226,7 @@ export default function Onboarding() {
                 setPlatforms([])
                 setActivity('')
                 setTarget('')
-                setDays([])
+                setDays([1, 2, 3, 4, 5, 6])
                 setStep(3)
               }}
             >
