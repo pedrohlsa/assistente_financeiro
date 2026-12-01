@@ -16769,6 +16769,38 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAY — o saldo que a plataforma ainda precisa liberar não entrou.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, app, date]] of ([
+      ['já caiu 130 da 99 e falta a 99 liberar 110', 130, '99', undefined],
+      ['caiu 130 da 99 e ainda falta liberar 110', 130, '99', undefined],
+      ['ontem recebi 135,70 da Uber e ainda falta a Uber liberar 80,25', 135.7, 'Uber', '2026-11-24'],
+      ['recebi 155,30 do inDrive mas o inDrive ainda não liberou 47,90', 155.3, 'inDrive', undefined],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [item] = r.response.actions
+      out.push(result('GAY-repasse-parcial-a-liberar-' + i, { message, response: r.response },
+        'Prepara somente a parcela recebida e conserva a plataforma e a data',
+        r.response.mode === 'propose_actions' && !r.response.unresolved.length && r.response.actions.length === 1
+        && item.action.kind === 'income' && item.action.amount === amount && item.action.description === app && item.action.date === date))
+    }
+    const stated = await orchestrate({ state, today, message: 'já fiz 130 de corrida e falta a 99 liberar 110', remoteEnabled: false })
+    out.push(result('GAY-nao-supoe-que-faturado-caiu', stated.response, 'Pergunta se o saldo a liberar faz parte do total',
+      stated.response.mode === 'clarify' && !stated.response.actions.length && /incluídos/.test(stated.response.clarification.question)))
+    const debt = await orchestrate({ state, today, message: 'a 99 ainda não liberou 110', remoteEnabled: false })
+    out.push(result('GAY-repasse-ainda-na-plataforma', debt.response, 'Explica que a 99 ainda deve o repasse, sem registro',
+      debt.response.mode === 'answer' && !debt.response.actions.length && debt.response.reply.includes(fmtBRL(110))
+      && /99/.test(debt.response.reply) && /penden|ainda|quando/i.test(debt.response.reply)))
+    const shift = await orchestrate({ state, today, message: 'trabalhei hoje 7h e a 99 ainda não liberou 110', remoteEnabled: false })
+    const [work] = shift.response.actions
+    out.push(result('GAY-jornada-e-repasse-a-liberar', shift.response, 'Só a jornada fica disponível para confirmar',
+      (shift.response.mode === 'answer_and_actions' || shift.response.mode === 'propose_actions') && shift.response.actions.length === 1
+      && work.action.kind === 'work' && work.action.hours === 7 && work.action.date === today
+      && shift.response.reply.includes(fmtBRL(110)) && /penden|ainda|quando/i.test(shift.response.reply)))
+  }
+
   return out
 }
 

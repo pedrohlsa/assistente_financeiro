@@ -8308,3 +8308,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Rodei 180 hoje mas só recebo 240 amanhã” conserva a distância e explica que o pagamento ainda é futuro. Antes, o assistente perguntava se o valor era ganho ou gasto e oferecia registrar no dia errado.
 - O mesmo vale para horas trabalhadas e para datas como “daqui a 2 dias”. Ao confirmar, apenas o trabalho entra no histórico.
 - Nas 72 confirmações simuladas, a data e a medida da jornada ficaram certas e o repasse futuro ficou sem lançamento.
+
+### Repasse que ainda falta liberar (`GAY`)
+
+- Em “já caiu 130 da 99 e falta a 99 liberar 110”, a proposta fica com os R$ 130 recebidos. Antes, o saldo a liberar abria uma pergunta genérica.
+- Uma jornada junto de “a 99 ainda não liberou 110” conserva só a jornada e explica o repasse pendente. Quando o motorista diz “já fiz 130”, o assistente pergunta se o valor pendente faz parte do total.
+- Uma sondagem de 72 confirmações variou os três apps, a data, os centavos e a forma de dizer o saldo a liberar. Em todas, só o valor recebido foi salvo.
