@@ -8177,3 +8177,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Preciso fazer 4 corridas de 28,50 cada na Uber?” passou a mostrar R$ 114,00 de faturamento estimado e pedir o objetivo de faturamento quando ele não foi informado. Antes, propunha contar viagens e perguntava o que significava o valor.
 - “Se eu fizer 4 corridas de 28,50 cada na Uber, quanto dá?” usa o preço e a quantidade da frase. A verificação não cria proposta de receita ou de trabalho e mantém propostas anteriores na tela.
+
+### Data do pagamento e vencimento da conta (`GAB`)
+
+- “Paguei a conta de luz que chegou ontem” e “paguei o seguro que vence dia 15” separam a data da conta da data do pagamento. Antes, podiam propor o lançamento no dia em que a conta chegou ou venceu.
+- A despesa avulsa usa o dia do pagamento dito ou assume hoje quando ele não vem na frase. Em uma conta fixa com vencimento informado, o assistente liga a ocorrência correspondente ao dia em que o pagamento aconteceu.

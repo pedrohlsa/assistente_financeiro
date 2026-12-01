@@ -68,7 +68,7 @@ import { addDays, fmtBRL, fmtHours, fmtNum, fromISO, MESES_PT_BR, nowPaymentTime
 import { matchRecurringPayment, occurrencesBetween, periodStats, possibleRecurringTransactions, recurringActiveOn, recurringLinkAction } from '../services/calc'
 import { normalizeName, sentenceCase } from '../utils/text'
 import { normalizeNumberWords, NUMBER_WORD_RE } from './numbers'
-import { brDate, dateInAnswer, dateLabel, findAllDates, findDate, normalizeSpokenCalendarDays, previousYearOf, readNightShiftRange, resolveDayInWindow } from './dates'
+import { brDate, dateInAnswer, dateLabel, findAllDates, findDate, normalizeSpokenCalendarDays, previousYearOf, readNightShiftRange, readPaidBillReference, resolveDayInWindow } from './dates'
 import { applyPreferenceAliases, parsePreferenceCommand } from './preferences'
 import type { PreferenceMutation } from './preferences'
 
@@ -3285,7 +3285,9 @@ function resolveRecurringStatement(
   // daria baixa no vencimento inteiro, inclusive no saldo ainda a pagar.
   if (/^parte\s+d[aeo]s?\b/i.test(payment.description || '')) return null
   const reference = text.match(/(?:[,;]\s*|\s+(?:com\s+)?)vencimento\s+(?:d[eo]\s+)?(.+)$/i)
-  const due = reference && findDate(reference[1], today)
+  const bill = !reference && caps.isDriver && payment.kind === 'expense'
+    ? readPaidBillReference(normalizeNumberWords(text).text, today) : undefined
+  const due = reference ? findDate(reference[1], today) : bill?.due
   const occurrenceDate = due && (due.kind === 'date' || due.kind === 'future') ? due.date : undefined
   const description = reference ? payment.description?.replace(/\s+(?:com\s+)?vencimento.*$/i, '') : payment.description
   const matches = matchRecurringPayment(state, { ...payment, description }, today, occurrenceDate)
@@ -3293,7 +3295,7 @@ function resolveRecurringStatement(
   if (payment.time || spokenClock(text).remaining !== text) {
     return { note: `Esse pagamento corresponde a uma conta fixa. Confira o vencimento em Planejamento. O assistente só grava horário informado em entradas e despesas avulsas.` }
   }
-  if (reference && !occurrenceDate) return { note: 'Qual é a data de vencimento dessa conta fixa? Informe dia, mês e ano.' }
+  if ((reference || bill?.due) && !occurrenceDate) return { note: 'Qual é a data de vencimento dessa conta fixa? Informe dia, mês e ano.' }
   if (matches.conflictingReference) return { note: 'O mês informado é diferente do mês do vencimento. Qual ocorrência você pagou?' }
   const future = matches.pending.find(p => p.futurePaymentDate)
   if (future?.futurePaymentDate) {
@@ -5422,7 +5424,8 @@ Confirmar?`,
   candidates = resolveInvoicePayments(resolveFixedBills(candidates))
 
   if (!candidates.length && !clarification) {
-    const payment = recurringStatementWithoutAmount(mensagem, today)
+    const bill = caps.isDriver ? readPaidBillReference(normalizeNumberWords(mensagem).text, today) : undefined
+    const payment = recurringStatementWithoutAmount(bill?.paymentText ?? mensagem, today)
     const fixed = payment && resolveRecurringStatement(input.state, payment, mensagem, caps, today)
     if (fixed) {
       addFixedBillResolution(fixed)

@@ -11,7 +11,7 @@ import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './con
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
 import { alternateBalances, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
-import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel } from './dates'
+import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel, readPaidBillReference } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
 import { addDays, fmtBRL, MESES_PT_BR, nowTime, parseMoney, todayISO, toISO } from '../utils/format'
@@ -1550,11 +1550,13 @@ const INVOICE_CONTEXT = /\b(?:faturas?|cart[aã]o|cr[eé]dito|parcelas?|juros|ta
 const PAID_INSTALLMENT_COUNT = /^(?:(?:eu|hoje|hj|ontem|anteontem|j[áa])\s+){0,4}(?:paguei|quitei)\s+(?:\d+|a\s+primeira|a\s+segunda|a\s+terceira)\s+(?:de|das)\s+\d+\s+parcelas?\b/i
 const PAID_FIRST_INSTALLMENT = /^(?:j[áa]\s+)?paguei\s+(?:a\s+primeira(?:\s+parcela)?|(?:as\s+)?\d+(?:\s+parcelas?)?)[.!]*$/i
 
-function unaccountedMoney(clause: AnalyzedClause, today: string): number[] {
+function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolean): number[] {
   if (clause.ambiguity || clause.temporal || clause.intention || clause.intent === 'question'
     || clause.intent === 'conversation' || clause.intent === 'correction'
     || /\bse\s+eu\b|\b(?:supondo|imagina)\b|%/.test(clause.text)) return []
-  const withoutClock = normalizeNumberWords(spokenClock(clause.text).remaining).text.replace(/\s+e\s*$/i, '')
+  const text = normalizeNumberWords(spokenClock(clause.text).remaining).text.replace(/\s+e\s*$/i, '')
+  const bill = driver ? readPaidBillReference(text, today) : undefined
+  const withoutClock = bill?.paymentText ?? text
   const distance = clause.actions.some(a => a.kind === 'work' && a.km) ? explicitDriverDistance(withoutClock) : withoutClock
   const spoken = workDuration(distance).remaining
   const normalized = clause.actions.some(isRefundInflow)
@@ -1808,8 +1810,10 @@ export function analyzeMessage(
     const originalMoney = spokenMoney(expandWeekdayAlternatives(clock.remaining))
     const normalizedForParser = clock.remaining !== part.text ? normalizeNumberWords(clock.remaining).text : aligned ? normalizedParts[i].text : normalized
     const forParserRaw = spokenMoney(expandWeekdayAlternatives(normalizedForParser))
-    const invoiceOriginal = readInvoiceReference(originalMoney, today)
-    const invoiceParser = forParserRaw === originalMoney ? invoiceOriginal : readInvoiceReference(forParserRaw, today)
+    const paymentText = (text: string) => opts?.driver && canShareContext
+      ? readPaidBillReference(text, today)?.paymentText ?? text : text
+    const invoiceOriginal = readInvoiceReference(paymentText(originalMoney), today)
+    const invoiceParser = forParserRaw === originalMoney ? invoiceOriginal : readInvoiceReference(paymentText(forParserRaw), today)
     const forParser = invoiceParser.paymentText
     const id = clauseId()
 
@@ -2657,7 +2661,7 @@ export function analyzeMessage(
     // correção seguinte; perguntar "o que aconteceu com os R$ 120" é ruído.
     // O marcador é o MESMO da correção intramensagem, não uma lista à parte.
     if (clauses[i + 1] && (clauses[i + 1].intent === 'correction' || CORRECTION_START.test(clauses[i + 1].text))) continue
-    const missing = unaccountedMoney(c, today)
+    const missing = unaccountedMoney(c, today, opts?.driver)
     if (!missing.length) continue
     const values = missing.map(v => fmtBRL(v)).join(', ')
     c.ambiguity = { question: `Você mencionou ${values} nesta parte, mas não consegui ligar esse valor a uma ação. O que aconteceu com ele?`, options: [] }

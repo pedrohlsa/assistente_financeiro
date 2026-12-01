@@ -16076,6 +16076,45 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAB — a data de vencimento ou de chegada da conta não data seu pagamento.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, description, amount, date]] of ([
+      ['paguei a conta de luz que chegou ontem, 180,25', /conta de luz/i, 180.25, today],
+      ['paguei o seguro que vence dia 15, 230,58', /^seguro$/i, 230.58, today],
+      ['paguei o IPVA que venceu anteontem por 412,35', /^IPVA$/i, 412.35, today],
+      ['paguei a conta de luz que chegou em 20/11 ontem, 180,25', /conta de luz/i, 180.25, '2026-11-24'],
+      ['paguei o seguro que vence amanhã, 230,58', /^seguro$/i, 230.58, today],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const confirmed = r.response.mode === 'propose_actions'
+        ? applyBatchPure(state, r.response.actions, { now: { date: today, time: '15:00' } })
+        : undefined
+      const [transaction] = confirmed?.state.transactions || []
+      out.push(result('GAB-data-do-pagamento-' + i, { message, response: r.response, transaction },
+        'Após a confirmação, grava o valor e a data efetiva do pagamento',
+        r.response.mode === 'propose_actions' && r.response.actions.length === 1 && !!transaction
+        && transaction.type === 'expense' && transaction.amount === amount && transaction.date === date
+        && description.test(transaction.description ?? '')))
+    }
+
+    const scheduled = buildState({ profile: 'driver' })
+    scheduled.recurring = [{ id: 'gab-seguro', name: 'Seguro', kind: 'expense', amount: 230.58,
+      category: 'outros-out', frequency: 'monthly', dueDay: 15, startDate: '2026-10-15', active: true }]
+    const payment = await orchestrate({ state: scheduled, today, remoteEnabled: false,
+      message: 'ontem paguei o seguro que venceu dia 15 de novembro, 230,58' })
+    const [item] = payment.response.actions
+    const recorded = payment.response.mode === 'answer_and_actions'
+      ? applyBatchPure(scheduled, payment.response.actions, { now: { date: today, time: '15:00' } }).state.transactions[0]
+      : undefined
+    out.push(result('GAB-vencimento-da-conta-fixa', { response: payment.response, recorded },
+      'Vincula o pagamento de 24/11 à ocorrência de 15/11',
+      payment.response.actions.length === 1 && item.action.kind === 'recurring-confirm'
+      && recorded?.recurringId === 'gab-seguro' && recorded?.amount === 230.58
+      && recorded?.occurrenceDate === '2026-11-15' && recorded?.date === '2026-11-24'))
+  }
+
   return out
 }
 
