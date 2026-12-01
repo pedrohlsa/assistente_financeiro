@@ -8268,3 +8268,8 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 ### Cliente que fez um Pix (`KN`)
 
 - “A cliente Ana me fez um Pix de trinta vírgula cinquenta reais” antes caía na ajuda. Agora propõe o recebimento de R$ 30,50 com a origem. Também são cobertos centavos implícitos, valor inteiro, negação e futuro.
+
+### Conta de luz cadastrada e pagamentos reais (`KO`)
+
+- “Quanto paguei de conta de luz este mês” lê a conta cadastrada Luz e encontra seu pagamento confirmado. O valor cadastrado da próxima cobrança e outros gastos de Casa ficam fora.
+- Se a conta Água existe e seu pagamento está pendente, a resposta explica a pendência e mantém o extrato intacto.

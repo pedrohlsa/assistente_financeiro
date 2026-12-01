@@ -16171,6 +16171,29 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KO — dizer "conta de luz" identifica a conta fixa Luz.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'clt' })
+    state.recurring = [
+      { id: 'utility', name: 'Luz', amount: 95.1, frequency: 'monthly', dueDay: 10, category: 'casa', kind: 'expense', active: true, startDate: today },
+      { id: 'water', name: 'Água', amount: 79.2, frequency: 'monthly', dueDay: 9, category: 'casa', kind: 'expense', active: true, startDate: today },
+    ]
+    state.transactions = [
+      { id: 'electric-paid', type: 'expense', amount: 83.25, category: 'casa', description: 'Luz', date: today },
+      { id: 'rent-paid', type: 'expense', amount: 1100, category: 'casa', description: 'Aluguel', date: today },
+    ]
+    for (const [i, [message, expect, reject]] of [
+      ['quanto paguei de conta de luz este mês', /83,25/, /95,10|1\.100,00/],
+      ['quanto eu gastei com a conta da luz esse mês né', /83,25/, /95,10|1\.100,00/],
+      ['quanto paguei de conta de água este mês', /nenhum pagamento.*confirmado/i, /1\.100,00|83,25/],
+    ].entries()) {
+      const { response } = await orchestrate({ state, message: message as string, today, remoteEnabled: false })
+      out.push(result(`KO-conta-fixa-nome-${i}`, { message, response }, String(expect), response.mode === 'answer' && response.actions.length === 0 &&
+        (expect as RegExp).test(response.reply) && !(reject as RegExp).test(response.reply)))
+    }
+  }
+
   return out
 }
 

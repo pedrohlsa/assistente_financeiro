@@ -969,6 +969,11 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
   if (state.settings.profile === 'autonomo' && /\b(?:recebi|entrou|entraram|caiu|ganhei)\b/.test(normalized)) {
     normalized = normalized.replace(/\bde\s+cada\s+aluguel\b/, 'de aluguel por origem')
   }
+  if (state.settings.profile === 'clt' && /\b(?:paguei|gastei)\b/.test(normalized)) {
+    const fixedNames = new Set((state.recurring || []).filter(r => r.kind !== 'income').map(r => normalizeName(r.name)))
+    normalized = normalized.replace(/\b(?:a\s+)?conta\s+d[aeo]\s+(luz|agua|energia|internet)\b/g, (match, name: string) =>
+      fixedNames.has(name) ? name : match)
+  }
   if (isBusiness(state.settings)) {
     const business = planBusinessQuery(normalized, hoje)
     if (business) return business
