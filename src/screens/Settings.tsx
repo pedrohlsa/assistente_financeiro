@@ -14,6 +14,15 @@ import { backupStatus, backupStatusText } from '../services/backupReminder'
 
 const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 
+/** Exemplos do próprio perfil: "Aluguel Casa 1" no salão ou no motorista soava como app genérico. */
+function categoryExamples(settings: Parameters<typeof isDriver>[0]): string {
+  if (isDriver(settings)) return '"Lavagem do carro", "Corrida particular", "Aluguel do carro"'
+  if (isBusiness(settings)) return '"Esmaltes", "Aluguel da cadeira", "Curso de cílios"'
+  if (settings.profile === 'clt') return '"Vale-refeição", "Plano de saúde", "Hora extra"'
+  if (settings.profile === 'autonomo') return '"Aluguel Casa 1", "Cliente João", "IPTU do imóvel"'
+  return '"Mercado do mês", "Farmácia", "Presentes"'
+}
+
 export default function SettingsScreen() {
   const { state, dispatch } = useStore()
   const toast = useToast()
@@ -186,7 +195,7 @@ export default function SettingsScreen() {
       <div className="card stack">
         <h3>Categorias personalizadas</h3>
         <p className="tiny">
-          Crie fontes de renda e despesas do seu jeito — "Aluguel Casa 1", "Cliente João", "IPTU do imóvel".
+          Crie fontes de renda e despesas do seu jeito — {categoryExamples(state.settings)}.
           Arquivar uma categoria só a esconde dos seletores: os lançamentos antigos continuam intactos.
         </p>
         <div className="row">

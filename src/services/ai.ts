@@ -1650,7 +1650,8 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   if (driverMode && /como est[aá] minha meta|meta de hoje/.test(t)) {
     const ts = todayStats(s)
     const g = dailyGoal(s)
-    const pct = g.total > 0 ? Math.round((ts.profit / g.total) * 100) : 0
+    if (!(g.total > 0)) return { text: semMetaDiaria(s) }
+    const pct = Math.round((ts.profit / g.total) * 100)
     return { text: `Hoje: lucro de ${fmtBRL(ts.profit)} (real) contra meta de ${fmtBRL(g.total)} — ${pct}% concluída.${pct >= 100 ? ' 🎉 Meta batida!' : ` Faltam ${fmtBRL(g.total - ts.profit)}.`}` }
   }
   if (/semana foi boa|como foi (?:a |minha |essa |esta )?semana|^(?:me\s+)?(?:resume|resuma|resumo\s+d[ae])\s+(?:a\s+|minha\s+|essa\s+|esta\s+)?semana\b|como (?:ta|t[aá]|esta|est[aá]|anda) (?:a |minha |essa |esta )?semana|semana (?:foi|t[aá]|esta|est[aá]) (?:boa|ruim|fraca|forte)|t[oô] melhor|estou melhor/.test(t)) {

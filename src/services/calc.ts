@@ -3,7 +3,7 @@ import { AppState, Insight, Settings, IntervalUnit, ParsedAction, RecurrenceOccu
 import { addDays, dateForDayOfMonth, daysInMonth, dueLabel, fmtBRL, fmtNum, fromISO, isCalendarDate, MESES_PT_BR, monthKey, monthShortLabel, stampOf, todayISO, toISO } from '../utils/format'
 import { normalizeName, sentenceCase, weekdayName } from '../utils/text'
 import { installmentsThisMonth, monthlyCommitments, installmentsInMonth, chargesInMonth, cardInvoice, directInstallmentPaidAmount, installmentRemaining, invoiceOpenAmount, hasAmbiguousLegacyCardBalance, validPaymentDate } from './cards'
-import { businessMovementBucket, isBusiness, RIDE_INCOME_CATEGORIES } from './profile'
+import { businessMovementBucket, isBusiness, isDriver, RIDE_INCOME_CATEGORIES } from './profile'
 
 export interface PeriodStats {
   income: number
@@ -1293,7 +1293,9 @@ export function notifications(s: AppState): Insight[] {
   if (ts.income === 0 && ts.expense === 0 && new Date().getHours() >= 12)
     out.push({ id: 'no-activity', icon: '👋', title: 'Sem registros hoje', text: 'Você ainda não registrou nenhuma atividade hoje.', tone: 'neutral' })
 
-  if (goal.total > 0 && ts.profit > 0 && ts.profit < goal.total) {
+  // Meta diária é do motorista (regra 4): no negócio, a Home mostra a meta de
+  // lucro do MÊS, e um aviso de "meta de hoje" contradizia o próprio cartão.
+  if (isDriver(s.settings) && goal.total > 0 && ts.profit > 0 && ts.profit < goal.total) {
     const pct = Math.round((ts.profit / goal.total) * 100)
     out.push({ id: 'goal-progress', icon: '🎯', title: `Meta ${pct}% concluída`, text: `Faltam ${fmtBRL(goal.total - ts.profit)} para sua meta de hoje.`, tone: 'neutral' })
   }

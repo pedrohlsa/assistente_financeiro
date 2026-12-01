@@ -668,3 +668,8 @@ button:disabled {
 .segments button:disabled {
   opacity: 0.48;
 }
+.alert-icon {
+  display: inline-flex;
+  color: var(--accent);
+  flex: none;
+}

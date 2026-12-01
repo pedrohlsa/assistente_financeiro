@@ -15905,6 +15905,23 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       [false, true, true, true], JSON.stringify([balanceInformed(semSaldo), balanceInformed(comSaldo), balanceInformed(antigo), balanceInformed(zerado)]) === '[false,true,true,true]'))
   }
 
+  // NTF — o aviso "Meta N% concluída, faltam X para sua meta de hoje" é do
+  // motorista: no negócio a meta é de lucro do mês, e o aviso contradizia o
+  // cartão da própria Home.
+  {
+    const { notifications } = await import('../../src/services/calc')
+    const today = todayISO()
+    const comLucro = (profile: 'driver' | 'negocio' | 'autonomo') => {
+      const st = buildState({ profile, monthlyProfitTarget: 5000 })
+      st.settings.monthlyTargetConfirmed = true
+      st.settings.workDays = [1, 2, 3, 4, 5, 6]
+      st.transactions = [{ id: 'n1', type: 'income', amount: 60, category: profile === 'driver' ? 'corridas' : profile === 'negocio' ? 'atendimentos' : 'outros-in', date: today, time: '09:00' }] as AppState['transactions']
+      return notifications(st).some(n => n.id === 'goal-progress')
+    }
+    const r = [comLucro('driver'), comLucro('negocio'), comLucro('autonomo')]
+    out.push(result('NTF-meta-de-hoje-so-motorista', r, [true, false, false], JSON.stringify(r) === '[true,false,false]'))
+  }
+
   return out
 }
 

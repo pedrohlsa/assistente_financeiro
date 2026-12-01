@@ -1,7 +1,7 @@
 import { stateForGoalDisplay } from '../services/displayTarget'
 // Tela inicial / "Hoje" (seções 5, 6, 7, 15, 18, 40, 41)
 import React, { useMemo, useState } from 'react'
-import { Banknote, CalendarDays, ChartNoAxesColumn, CreditCard, Receipt, Sparkles, Target } from 'lucide-react'
+import { Banknote, CalendarDays, ChartNoAxesColumn, Clock, CreditCard, Landmark, PieChart, Receipt, Sparkles, Target, Wrench } from 'lucide-react'
 import { CountedMoney, StatTile } from '../components/design'
 import { Link, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
@@ -27,6 +27,17 @@ const ALL_CARDS: { id: string; label: string; value: (s: any, ts: any, kc: any) 
   { id: 'perhour', label: 'Lucro por hora', value: (_s, ts) => fmtBRL(ts.profitPerHour) },
   { id: 'hours', label: 'Horas trabalhadas', value: (_s, ts) => fmtNum(ts.hours) + 'h' },
 ]
+
+/** Ícone de linha no lugar do emoji que o cálculo ainda carrega em `icon`. */
+function alertIcon(id: string) {
+  if (id === 'goal-progress') return <Target size={20} />
+  if (id === 'no-activity') return <Clock size={20} />
+  if (id === 'balance-short') return <Landmark size={20} />
+  if (id.startsWith('maint-')) return <Wrench size={20} />
+  if (id.startsWith('budget-')) return <PieChart size={20} />
+  if (id.startsWith('bill-')) return <Receipt size={20} />
+  return <ChartNoAxesColumn size={20} />
+}
 
 export default function Home() {
   const { state: savedState, dispatch } = useStore()
@@ -443,7 +454,7 @@ export default function Home() {
           {state.settings.notifications && alerts.map(a => (
             <div key={a.id} className="card" style={{ padding: '13px 16px' }}>
               <div className="row">
-                <span style={{ fontSize: '1.2rem' }}>{a.icon}</span>
+                <span className="alert-icon" aria-hidden="true">{alertIcon(a.id)}</span>
                 <div className="grow">
                   <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>{a.title}</div>
                   <div className="tiny">{a.text}</div>
