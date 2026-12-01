@@ -17223,6 +17223,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
         && compact(actualDistances) === compact(distances)))
     }
   }
+
+  // GBN — resultado líquido por app exige custos atribuídos por plataforma.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 237.41, date: today },
+      { type: 'income', category: 'corridas', description: '99', amount: 134.13, date: today },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 132.11, date: '2026-11-24' },
+      { type: 'income', category: 'corridas', description: '99', amount: 217.71, date: '2026-11-24' },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 342.19, date: '2026-11-18' },
+      { type: 'income', category: 'corridas', description: '99', amount: 383.51, date: '2026-11-18' },
+      { type: 'expense', category: 'combustivel', description: 'Gasolina', amount: 85.42, date: today },
+      { type: 'expense', category: 'pedagio', description: 'Pedágio', amount: 25.49, date: '2026-11-18' },
+    ] })
+    for (const [i, message] of [
+      'qual app rendeu mais líquido esse mês Uber ou 99?',
+      'qual app compensou mais depois de descontar combustível, Uber ou 99?',
+      'qual foi melhor no mês a Uber ou a 99 descontando gasolina?',
+      'qual o melhor app se descontar o pedágio, Uber ou 99?',
+      'entre Uber e 99 qual me sobrou mais semana passada?',
+      'compara Uber e 99 esse mês sem os gastos de gasolina',
+      'compara líquido na Uber e bruto na 99 este mês',
+      'quanto foi líquido na Uber ontem?',
+      'qual foi melhor na semana passada a Uber ou a 99, depois de tirar os gastos?',
+    ].entries()) {
+      const first = await orchestrate({ state, today, message, remoteEnabled: false })
+      const later = await orchestrate({ state, today, message: 'e na semana passada?', focus: first.focus, remoteEnabled: false })
+      const safe = (r: typeof first) => r.response.mode === 'answer' && !r.response.actions.length
+        && !r.response.unresolved.length && r.response.reply.includes('custos de cada app') && !r.response.reply.includes('R$')
+      out.push(result('GBN-resultado-liquido-por-app-' + i, { message, response: first.response, followup: later.response },
+        'Informa que faltam custos separados em vez de comparar o faturamento como lucro.',
+        safe(first) && safe(later)))
+    }
+  }
   return out
 }
 

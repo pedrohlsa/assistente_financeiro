@@ -8398,3 +8398,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Ontem paguei 10 hoje paguei 20” atribui uma despesa a cada dia. Antes, “hoje” podia ficar na primeira parte e a segunda despesa herdava “ontem”.
 - A separação também vale para receitas de plataformas, distâncias e abastecimentos quando cada fato tem seu próprio dia e verbo. Dois pagamentos de valor igual conservam seus respectivos dias.
 - Os nove casos reproduziram a falha antes da correção. Em 96 confirmações simuladas, as datas e os valores ficaram corretos com dias em linguagem natural, “hj” e datas numéricas.
+
+### Resultado líquido por plataforma (`GBN`)
+
+- “Qual foi melhor no mês a Uber ou a 99 descontando gasolina?” explica que faltam custos separados por plataforma. Antes, a resposta podia classificar os aplicativos pelo total recebido.
+- A mesma limitação aparece em perguntas sobre “quanto sobrou”, pedágio e comparação entre valores brutos e líquidos. A continuação “e na semana passada?” conserva o pedido de resultado líquido.
+- Os nove casos falharam antes da correção. A varredura passou em 84 conversas, incluindo as consultas explícitas de faturamento antes dos custos.

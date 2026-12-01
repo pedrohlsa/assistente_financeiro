@@ -461,6 +461,8 @@ const NAMED_RIDE_APPS = /(?<![\p{L}\p{N}$])(?<!\d[.,])(?:uber|in\s*drive[r]?|i\s
 const RIDE_APP_LABELS = new Map([['uber', 'Uber'], ['99', '99'], ['indrive', 'inDrive'], ['indriver', 'inDrive'], ['ifood', 'iFood'], ['rappi', 'Rappi']])
 const APP_RANKING = /^(?:(?:qual|quais)\s+(?:(?:o|a)\s+)?(?:app|aplicativo|plataforma)s?\b[^?]*\b(?:paga(?:ram|m)?|pagou|rende|vale|melhor|compensa)|ganhei\s+mais\s+em\s+qual\s+(?:app|aplicativo|plataforma))\b/
 const APP_COMPARISON = /^(?:(?:me\s+)?compar(?:a|e|ar)|quanto\s+(?:eu\s+)?(?:ganhei|recebi|fiz|faturei|rendeu)|ganhei\s+mais|(?:qual|quem)\s+(?:ganha|rende|paga|pagou)\s+mais|vale\s+a\s+pena\s+rodar|compensa\s+rodar)\b/
+const APP_COST_ADJUSTMENT = /\b(?:(?:depois\s+de|se|ao)\s+(?:descontar|tirar|abater|deduzir)|descontando|tirando|abatendo|deduzindo|menos|sem)\s+(?:(?:o|a|os|as)\s+)?(?:gasolina|etanol|combustivel|pedagios?|estacionamento|gastos?|despesas?|custos?|taxas?)\b/
+const NET_FROM_STATED_VALUES = /^(?:e\s+)?quanto\s+(?:sobra|sobrou|sobraria|fica\s+liquido)\s+(?:de|com)\s+(?:(?:uber|99|in\s*drive[r]?)\s+)?(?:r\$\s*)?\d/
 // "Quanto a Uber pagou A MAIS que a 99": a diferença perguntada pelo excedente.
 const APP_GAP = /^(?:qual|quanto)\s+(?:(?:foi|e)\s+)?a\s+diferenca\b|^quanto\s+(?:(?:a|o)\s+)?(?:uber|99|in\s*drive[r]?)\s+(?:me\s+)?(?:pagou|paga|rendeu|rende|deu|fez)\s+a\s+(?:mais|menos)\s+(?:do\s+)?que\b|^quanto\s+(?:eu\s+)?(?:fiz|ganhei|faturei|tirei)\s+a\s+mais\s+n[ao]\s+(?:uber|99|in\s*drive[r]?)\b/
 const APP_ORDER = /^(?:(?:a|o)\s+)?(?:uber|99|in\s*drive[r]?|i\s*food|rappi)\s+(?:me\s+)?(?:paga|pagou|rende|rendeu)\s+(mais|menos)\s+(?:do\s+)?que\b/
@@ -577,8 +579,10 @@ export function readRideAppView(state: AppState, input: string, today: string): 
   const namedRate = metric && appScope && (namedDivisor || shorthand.test(t)
     || /^(?:e\s+)?(?:quanto|qual|quais|ganho|receita|faturamento|lucro|valor|media|rendimento)\b/.test(t)
     || /\b(?:pagou|paga|rendeu|rende|da|recebi|ganhei)\s+quanto\b|\bem\s+reais\s+(?:por|a\s+cada)\b/.test(t))
-  if (appScope && /\b(?:lucro|prejuizo|resultado\s+liquido)\b/.test(t)
-    && (/^(?:e\s+)?(?:quanto|qual|compara|compare|lucro|prejuizo)\b/.test(t) || t.endsWith('?'))) {
+  const netQuestion = /\b(?:lucro|prejuizo|liquid[oa]s?|sobrou|sobra)\b/.test(t) || APP_COST_ADJUSTMENT.test(t)
+  const asksForComparison = APP_COMPARISON.test(t) || ranking || t.includes('?')
+    || /^(?:e\s+)?(?:quanto|qual|quais|compara|compare|lucro|prejuizo)\b|^entre\s+.+\b(?:qual|quem)\b/.test(t)
+  if ((appScope || ranking) && netQuestion && asksForComparison && !NET_FROM_STATED_VALUES.test(t)) {
     return 'Para calcular o lucro por plataforma, preciso dos custos de cada app. O histórico guarda os custos em conjunto. Posso consultar o total recebido de cada plataforma.'
   }
   if (!gap && !namedRate && /\bcomparad[oa]\s+(?:com|a)\b/.test(t)) return undefined
