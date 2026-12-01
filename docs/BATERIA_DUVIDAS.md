@@ -11,7 +11,6 @@
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
 | “quanto fiz na Uber essa semana e na 99 semana passada?” seguido de “e hoje?” | Mudou só o período da 99. | A nova consulta deve deixar claro se está usando o novo período para as plataformas pedidas. |
-| “quanto fiz na Uber ontem e na 99 amanhã?” | Mostrou o histórico de ontem das duas plataformas. | Mostrar ontem para a Uber e identificar amanhã como período futuro para a 99. |
 
 ## Negócio próprio
 

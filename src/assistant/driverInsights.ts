@@ -495,26 +495,30 @@ function rideAppIncomeGroups(state: AppState, period: QueryPeriod, today: string
 
 const APP_PAYMENT_QUESTION = /^quanto\s+(?:(?:a|o)\s+)?(?:uber|99|in\s*drive[r]?|i\s*food|rappi)\s+(?:me\s+)?(?:pagou|repassou|rendeu|deu)\b/
 
+function fallbackRideAppDate(text: string, today: string): QueryPeriod | undefined {
+  const dates = findAllDates(text, today)
+  const [day] = dates
+  if (dates.length !== 1 || (day.kind !== 'date' && day.kind !== 'future')) return undefined
+  const label = /^(?:hoje|ontem|anteontem|amanhã|depois de amanhã)$/.test(day.label) ? day.label : 'em ' + brDate(day.date)
+  return { from: day.date, to: day.date, label, grain: 'day', future: day.kind === 'future' || day.date > today }
+}
+
 function rideAppIncomeInSeparatePeriods(state: AppState, text: string, today: string): string | undefined {
   const parts = text.split(/\s+(?:e|com|contra|versus|vs\.?)\s+/)
   if (parts.length !== 2) return undefined
   const [first, second] = parts.map(part => {
     const apps = namedRideApps(part)
     if (apps.length !== 1) return undefined
-    const period = parsePeriod(part, today)?.period
-    if (period) return period.future ? undefined : { app: apps[0], period }
-    const dates = findAllDates(part, today)
-    const [day] = dates
-    if (dates.length !== 1 || day.kind !== 'date' || day.date > today) return undefined
-    const label = /^(?:hoje|ontem|anteontem)$/.test(day.label) ? day.label : 'em ' + brDate(day.date)
-    return { app: apps[0], period: { from: day.date, to: day.date, label, grain: 'day' as const } }
+    const period = parsePeriod(part, today)?.period ?? fallbackRideAppDate(part, today)
+    return period ? { app: apps[0], period } : undefined
   })
   if (!first || !second || first.app === second.app) return undefined
-  if (first.period.from === second.period.from && first.period.to === second.period.to) return undefined
+  if (!first.period.future && !second.period.future && first.period.from === second.period.from && first.period.to === second.period.to) return undefined
   const rows = [first, second].map(({ app, period }) => {
+    const label = '• ' + app + ' ' + period.label + ': '
+    if (period.future) return label + 'período futuro, sem receita realizada'
     const amount = rideAppIncomeGroups(state, period, today).find(row => row.key === app)
-    const total = amount ? fmtBRL(amount.value) : 'sem receita registrada'
-    return '• ' + app + ' ' + period.label + ': ' + total
+    return label + (amount ? fmtBRL(amount.value) : 'sem receita registrada')
   })
   const scope = [first, second].every(({ period }) => period.grain === 'day') ? 'dias' : 'períodos'
   return 'Receitas registradas nos ' + scope + ' pedidos.\n\n' + rows.join('\n')
@@ -588,6 +592,8 @@ export function compareRideApps(state: AppState, input: string, today: string): 
     if (ranking) return `O app guarda os dados de ${measure} por dia. Para comparar quanto cada app paga por ${metric === 'hora' ? 'hora' : 'km'}, preciso desses dados separados por plataforma.`
     return `Não separo ${measure} por plataforma. O histórico guarda essas medidas para o dia inteiro. Posso consultar o total recebido de cada plataforma.`
   }
+  const requestedPeriod = saidPeriod ?? fallbackRideAppDate(t, today)
+  if (requestedPeriod?.future) return 'O período pedido (' + requestedPeriod.label + ') ainda é futuro. O histórico mostra as receitas após o recebimento.'
   const advice = /\b(?:vale\s+a\s+pena|compensa|melhor)\b/.test(t)
   const period = saidPeriod || (ranking || advice ? {
     from: addDays(today, -(JANELA_DIAS - 1)), to: today, label: `nos últimos ${JANELA_DIAS} dias`, grain: 'day' as const,

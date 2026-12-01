@@ -8338,3 +8338,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Fiz 40 na Uber e o passageiro falou que vai mandar 5 de gorjeta amanhã” conserva a receita de R$ 40 e explica que a gorjeta está pendente. Antes, amanhã podia ficar ligado à corrida paga.
 - Promessas de gorjeta e avisos de bônus ficam sem proposta de receita até o recebimento ser informado.
 - Nas 48 confirmações simuladas, foi salva apenas a receita já recebida, com a data e o aplicativo informados.
+
+### Período futuro na receita por plataforma (`GBD`)
+
+- “Quanto fiz na Uber ontem e na 99 amanhã?” mostra o histórico da Uber de ontem e indica amanhã como período futuro da 99. Antes, os valores de ontem podiam sair como resposta para as duas.
+- A regra vale para dias, semanas e meses futuros. Quando a mesma data futura é pedida para os dois aplicativos, a consulta avisa sobre o período e fica sem lançamentos.
+- Em 144 consultas simuladas, a plataforma e o dia realizados ficaram corretos. Nenhuma mostrou valores carregados no período futuro.

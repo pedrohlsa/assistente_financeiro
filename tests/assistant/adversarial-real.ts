@@ -16911,6 +16911,31 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GBD — uma data futura não recebe valores do histórico de outra data.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 211.1, date: '2026-11-24' },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 252.5, date: today },
+      { type: 'income', category: 'corridas', description: '99', amount: 130.45, date: '2026-11-24' },
+      { type: 'income', category: 'corridas', description: '99', amount: 9999, date: '2026-11-26' },
+    ] })
+    for (const [i, [message, history, future, forbidden]] of ([
+      ['quanto fiz na Uber ontem e na 99 amanhã?', 'Uber ontem: R$ 211,10', '99 amanhã: período futuro', '130,45'],
+      ['quanto ganhei na Uber hoje e no inDrive semana que vem?', 'Uber hoje: R$ 252,50', 'inDrive na semana que vem: período futuro', '9.999'],
+      ['compare na Uber este mês com na 99 mês que vem', 'Uber este mês: R$ 463,60', '99 no mês que vem: período futuro', '9.999'],
+      ['quanto fiz na Uber daqui a 2 dias e na 99 ontem?', '99 ontem: R$ 130,45', 'Uber em 27/11/2026: período futuro', '211,10'],
+      ['quanto fiz na Uber e na 99 amanhã?', '', '(amanhã) ainda é futuro', '130,45'],
+      ['quanto fiz na Uber amanhã e na 99 amanhã?', 'Uber amanhã: período futuro', '99 amanhã: período futuro', '130,45'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const reply = r.response.reply.replace(/\u00a0/g, ' ')
+      out.push(result('GBD-periodo-futuro-por-plataforma-' + i, { message, response: r.response }, [history, future],
+        r.response.mode === 'answer' && !r.response.actions.length && reply.includes(history) && reply.includes(future)
+        && !reply.includes(forbidden) && !reply.includes('9.999')))
+    }
+  }
+
   return out
 }
 
