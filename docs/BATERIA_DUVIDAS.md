@@ -14,7 +14,7 @@
 | “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
-| “quanto rodei no feriado?” / “quanto ganhei ontem no feriado?” | Procurou “feriado” no texto da jornada ou dos lançamentos. | A consulta de feriado já pede a data para ganhos e gastos. Falta estender a leitura à jornada e ao dia quando ele aparece antes de “feriado”. |
+| “Quanto ganhei na Uber ontem?” → “e no feriado?” | Procurou “feriado” na descrição da receita da Uber e leu “20/11” como dinheiro no turno seguinte. | A consulta completa já pede a data. Falta preservar o plano da consulta anterior quando só o período é citado. |
 | “Recebi só 40,50 da Uber dos 150 que iam cair” | Propôs R$ 40,50 e pediu explicação para R$ 150. | Falta reconhecer a previsão quando ela vem depois do depósito e mostrar a diferença. |
 
 

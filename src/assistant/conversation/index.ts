@@ -96,18 +96,25 @@ export function answerConversation(
       },
       focus: opts.focus || { updatedAt: Date.now() },
     }
-    const holiday = isDriver(state.settings) && (realized || /\bfiz\b/.test(queryText)) && !looksLikeScenario(message)
+    const holiday = isDriver(state.settings) && (realized || /\b(?:fiz|rodei|trabalhei|lucrei)\b/.test(queryText)) && !looksLikeScenario(message)
       ? UNSPECIFIED_HOLIDAY.exec(message) : null
     if (holiday) {
       const start = holiday.index
       const end = start + holiday[0].length
       const [day] = dates
-      const explicit = dates.length === 1 && (day.kind === 'date' || day.kind === 'future')
-        && day.start >= end && /^\s*(?:(?:d[eo]|em|no)\s+)?$/i.test(message.slice(end, day.start))
+      const singleDay = dates.length === 1 && (day.kind === 'date' || day.kind === 'future') ? day : undefined
+      const beforeHoliday = singleDay && singleDay.end <= start && /^\s*,?\s*$/.test(message.slice(singleDay.end, start))
+      const afterHoliday = singleDay && singleDay.start >= end
+        && /^\s*(?:(?:d[eo]|em|no)\s+)?$/i.test(message.slice(end, singleDay.start))
+      const explicit = beforeHoliday || afterHoliday
       if (explicit || !dates.length) {
-        const queryTemplate = `${message.slice(0, start).trimEnd()} em %DATE%${message.slice(explicit ? day.end : end)}`.trim()
-        if (explicit && day.kind === 'date') {
-          const answer = answerConversation(state, queryTemplate.replace('%DATE%', day.date), opts)
+        const from = beforeHoliday ? singleDay.start : start
+        const to = afterHoliday ? singleDay.end : end
+        const prefix = message.slice(0, from).trimEnd()
+        const subject = beforeHoliday ? prefix.replace(/\b(?:em|no|na)$/i, '').trimEnd() : prefix
+        const queryTemplate = `${subject} em %DATE%${message.slice(to)}`.trim()
+        if (explicit && singleDay?.kind === 'date') {
+          const answer = answerConversation(state, queryTemplate.replace('%DATE%', singleDay.date), opts)
           return answer?.kind === 'query' ? { ...answer, beyondLegacy: true } : answer
         }
         const question = 'Qual foi a data do feriado? Pode dizer o dia e o mês.'

@@ -16140,6 +16140,43 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAD — consultas de jornada e lucro também identificam o dia do feriado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 271.45, date: '2026-11-20' },
+      { type: 'expense', category: 'combustivel', amount: 91.27, date: '2026-11-20' },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 174.81, date: '2026-11-24' },
+    ], workSessions: [
+      { date: '2026-11-20', km: 175, hours: 7 },
+      { date: '2026-11-21', km: 311, hours: 9 },
+    ] })
+    for (const [i, [message, expected]] of ([
+      ['quanto rodei no último feriado?', /175 km/i],
+      ['quantas horas trabalhei no feriado?', /7h/i],
+      ['quanto lucrei no feriado?', /R\$\s*180,18/],
+    ] as const).entries()) {
+      const question = await orchestrate({ state, message, today, remoteEnabled: false })
+      const reply = await orchestrate({ state, message: '20/11', today, remoteEnabled: false,
+        focus: question.focus, pendingClarification: question.response.mode === 'clarify' ? question.response.clarification : undefined })
+      out.push(result('GAD-clarificar-dia-de-feriado-' + i, { question: question.response, reply: reply.response }, String(expected),
+        question.response.mode === 'clarify' && /data.*feriado/i.test(question.response.reply)
+        && !question.response.actions.length && reply.response.mode === 'answer' && !reply.response.actions.length
+        && expected.test(reply.response.reply)))
+    }
+
+    for (const [i, [message, expected]] of ([
+      ['quanto ganhei ontem no feriado?', /R\$\s*174,81/],
+      ['quanto ganhei ontem, no feriado?', /R\$\s*174,81/],
+      ['quanto ganhei em 20/11 no feriado?', /R\$\s*271,45/],
+      ['quanto fiz na Uber ontem no feriado?', /Uber.*R\$\s*174,81/i],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('GAD-data-antes-de-feriado-' + i, r.response, String(expected),
+        r.response.mode === 'answer' && !r.response.actions.length && expected.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 

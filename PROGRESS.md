@@ -8187,3 +8187,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Fiz 4 corridas a 28,50 cada na Uber e gastei 12 de pedágio” conserva R$ 114,00 na Uber e o pedágio de R$ 12,00. Antes, a receita perdia a plataforma ou o preço unitário entrava como receita.
 - Os casos com mais de uma plataforma preservam cada total e a quantidade de viagens. Quando há quilometragem ou abastecimento na mesma fala, eles continuam na proposta com a data do trecho correspondente.
+
+### Quilometragem, jornada e lucro em feriados (`GAD`)
+
+- “Quanto rodei no último feriado?”, “quantas horas trabalhei no feriado?” e “quanto lucrei no feriado?” pedem a data e consultam a medida solicitada com os registros daquele dia. Antes, tratavam o feriado como texto de busca.
+- Quando a data vem antes de “no feriado”, como em “quanto ganhei ontem, no feriado?”, a consulta usa o dia dito. Os filtros, como a receita da Uber, são preservados.
