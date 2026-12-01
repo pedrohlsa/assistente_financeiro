@@ -16262,6 +16262,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // PAB — duas contas com datas próprias continuam sendo duas saídas.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const cases = [
+      ['paguei 80 na internet ontem e 80 no telefone hoje', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['paguei oitenta na internet ontem e oitenta no telefone hoje né', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['paguei 80 na internet ontem e hoje 80 no telefone', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['ontem paguei oitenta da internet e hoje oitenta do telefone', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['paguei oitenta e cinquenta da internet ontem e setenta e trinta da luz hoje', [[80.5, 'internet', yesterday], [70.3, 'luz', today]]],
+      ['paguei 80 na internet ontem, 80 no telefone hoje', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['paguei 80 na internet ontem mais 80 no telefone hoje', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['quitei 85,50 do condomínio anteontem e 60,03 na energia ontem e 50 no telefone hoje',
+        [[85.5, 'condominio', beforeYesterday], [60.03, 'energia', yesterday], [50, 'telefone', today]]],
+      ['paguei 80 na internet ontem e vou pagar 80 no telefone hoje', [[80, 'internet', yesterday]]],
+      ['paguei 80 na internet ontem e 80 no telefone hoje mas não paguei o telefone', [[80, 'internet', yesterday]]],
+      ['paguei 80 na internet ontem e 80 no telefone amanhã', [[80, 'internet', yesterday]], true],
+    ] as const
+    for (const [i, [message, expected, needsDate]] of cases.entries()) {
+      const state = buildState({ profile: 'clt' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(({ action }) => action.kind === 'expense'
+        ? [action.amount, normalizeName(action.description), action.date || today] : action.kind)
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result(`PAB-contas-datadas-${i}`, { message, actual, response }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (needsDate ? response.mode === 'clarify' && response.clarification.field === 'date'
+          && response.clarification.pendingActions?.every(action => action.kind === 'expense' && action.description === 'Telefone')
+          : response.mode === 'propose_actions')
+        && saved.state.transactions.length === expected.length && saved.results.every(r => r.ok)))
+    }
+  }
+
   return out
 }
 

@@ -8290,3 +8290,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Comprei tres colas de vinte reais cada não paguei ainda” propunha R$ 60 de despesa. Agora informa que o pagamento está pendente, inclusive com “ainda não saiu do caixa” e “só pago semana que vem”.
 - “Comprei 2 pincéis a 8,50 cada vou pagar na sexta” chegava a propor R$ 17 na sexta anterior. Agora a previsão fica fora do extrato.
 - Em “comprei dois séruns a 30 cada e não paguei ainda e recebi 180 de cílios hoje”, a compra fica pendente e só os R$ 180 recebidos seguem para confirmação. Compras unitárias sem indicação de pendência mantêm o total.
+
+### Pagamentos de contas em datas distintas na mesma frase (PAB)
+
+- “Paguei 80 na internet ontem e 80 no telefone hoje” perdia o telefone. Por extenso, “paguei oitenta na internet ontem e oitenta no telefone hoje né” propunha ambos para ontem. Agora os dois R$ 80 aparecem com seus próprios dias.
+- “Paguei oitenta e cinquenta da internet ontem e setenta e trinta da luz hoje” mantém R$ 80,50 e R$ 70,30, na ordem. Há casos com o dia antes do valor, com vírgula, com “mais” e com três contas.
+- “Paguei 80 na internet ontem e 80 no telefone amanhã” mantém a internet e pergunta a data do segundo pagamento. A negação ou a intenção explícita deixam o telefone de fora.

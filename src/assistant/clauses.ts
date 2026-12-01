@@ -1750,6 +1750,31 @@ function businessScheduleCommand(text: string): boolean {
     || /\b(?:hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)\s+as\s+/.test(normalized)
 }
 
+const BILL_DAY = String.raw`(?:hoje|hj|ontem|anteontem|amanh[ãa])`
+const BILL_AMOUNT_AND_NAME = String.raw`${CASH_PAIR_VALUE}\s+(?:d[aeo]|n[ao])\s+(?:(?:conta|boleto)\s+d[aeo]\s+)?(?:internet|telefone|celular|energia|luz|[áa]gua|aluguel|condom[íi]nio)(?![\wÀ-ÿ])`
+const DATED_BILL_ITEM = String.raw`(?:${BILL_DAY}\s+${BILL_AMOUNT_AND_NAME}|${BILL_AMOUNT_AND_NAME}\s+${BILL_DAY}(?![\wÀ-ÿ]))`
+const FIRST_DATED_BILL = new RegExp(String.raw`^((?:(?:eu|j[áa]|tipo|[ée]h?)\s+)*)(?:(${BILL_DAY})\s+(?:paguei|quitei)\s+(${BILL_AMOUNT_AND_NAME})|(?:paguei|quitei)\s+(${DATED_BILL_ITEM}))`, 'i')
+const ANOTHER_DATED_BILL = new RegExp(String.raw`^(?:,\s*(?:e\s+)?|\s+(?:e|mais)\s+)(${DATED_BILL_ITEM})(?=\s*(?:[,;.!?]|$)|\s+(?:e|mais|n[ée]|mas|por[ée]m)(?![\wÀ-ÿ]))`, 'i')
+
+/** Cada conta com data própria tem seu pagamento, ainda que a fala omita o verbo. */
+function repeatDatedBillPayment(text: string): string {
+  if (!/\b(?:paguei|quitei)\b/i.test(text) || looksLikeQuestion(text)) return text
+  const spoken = normalizeNumberWords(text).text
+  const first = spoken.match(FIRST_DATED_BILL)
+  if (!first) return text
+  const [, lead, day, bill, datedBill] = first
+  let rest = spoken.slice(first[0].length)
+  let addition = ''
+  for (let next = rest.match(ANOTHER_DATED_BILL); next; next = rest.match(ANOTHER_DATED_BILL)) {
+    rest = rest.slice(next[0].length)
+    const qualifier = rest.replace(/^\s*[,;]?\s*(?:(?:e|n[ée]|mas|por[ée]m)\s+)*/i, '')
+    if (looksNegated(qualifier)) return text
+    addition += `; paguei ${next[1]}`
+  }
+  if (!addition) return text
+  return `${lead}paguei ${day ? `${day} ${bill}` : datedBill}${addition}${rest}`
+}
+
 const FIXED_PAYMENT_STILL_DUE = /^(?:(?:eu|e|tipo|ainda|entao)\s+)*(?:preciso|tenho\s+(?:de|que)|falta)\s+(?:pagar|quitar)\b.*\b(?:internet|luz|energia|agua|aluguel|condominio|boleto)\b/
 
 const BILL_ARRIVAL_WITH_AMOUNT = /^(?:a\s+)?(?:conta|boleto|fatura)\s+[^.!?;]{1,65}?\s+que\s+(?:chegou|veio)\b/
@@ -1772,6 +1797,7 @@ export function analyzeMessage(
 ): MessageAnalysis {
   const today = opts?.today || todayISO()
   if (opts?.business) input = countedBusinessItem(spokenBusinessPrice(input))
+  if (!opts?.driver) input = repeatDatedBillPayment(input.trim())
   // "Meu 13º caiu 1600": o 13 é o NOME do salário extra, não R$ 13,00.
   const reported = opts?.driver ? appAntesDoValor(expandDriverReport(input.trim(), today)) : input.trim()
   const prepared = somaEscrita(reported)
