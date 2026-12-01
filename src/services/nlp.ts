@@ -39,7 +39,9 @@ const BUSINESS_AMOUNT = new RegExp(String.raw`(?<![\p{L}\d.,-])(?:R\$\s*)?${NUM}
 const BUSINESS_PAYER = /^\s*(?:(?:hoje|ontem|anteontem|ja)\s+)*(?:(?:a|o)\s+)?(?:(?:cliente)\s+)?([\p{L}\p{M}][\p{L}\p{M}'’ -]*?)\s+(?:me\s+)?pagou\s+(.+)$/iu
 
 export function parseBusinessEntry(input: string, readPayer: (name: string) => string | undefined): ParsedAction | undefined {
-  const text = input.trim().replace(/^(?:e|eu)\s+/i, '')
+  const text = input.trim()
+    .replace(/^(?:(?:e|eu|é|eh|tipo)\s+)+(?=(?:vendi|comprei|paguei|gastei|fiz|atendi)\b)/i, '')
+    .replace(/\s+n[ée][,.!]*$/i, '')
   const normalized = normalizeName(text)
   if (text.includes('?') || BUSINESS_UNCERTAIN.test(normalized)) return undefined
   const payer = text.match(BUSINESS_PAYER)

@@ -15979,6 +15979,25 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KD — as muletas do ditado não trocam a categoria do salão.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'negocio' })
+    const cases = [
+      ['é tipo vendi um kit por doze e oitenta né', 'income', 'venda-produtos', 12.8],
+      ['tipo vendi uma escovinha por nove vírgula noventa reais né', 'income', 'venda-produtos', 9.9],
+      ['é comprei cola pro salão por trinta e dois reais ontem né', 'expense', 'material-produtos', 32],
+      ['tipo fiz uma extensão de cílios por trezentos e vinte e cinco reais', 'income', 'atendimentos', 325],
+    ] as const
+    for (const [i, [message, kind, category, amount]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const action = response.actions[0]?.action
+      out.push(result(`KD-muleta-salao-${i}`, { message, response }, { kind, category, amount },
+        response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === kind &&
+        action.category === category && action.amount === amount && state.transactions.length === 0))
+    }
+  }
+
   return out
 }
 

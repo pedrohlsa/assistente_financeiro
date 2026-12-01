@@ -8225,3 +8225,8 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 
 - “Fiz manutenção de cílios por cento e vinte e vendi escovinha por doze vírgula oitenta” propunha R$ 20 no serviço. Agora propõe R$ 120 no serviço e mantém R$ 12,80 na venda.
 - “Comprei cola pro salão por cento e trinta reais ontem” e “vendi um sérum por cento e cinquenta reais” preservam a centena. O teste de R$ 325 por extenso continua igual.
+
+### Muletas no ditado do salão (`KD`)
+
+- “É tipo vendi um kit por doze e oitenta né” ia para Vendas pessoais. Com ou sem muleta, a mesma venda agora vai para Venda de produtos com R$ 12,80.
+- As variações de venda de escovinha, compra de cola e extensão de cílios conferem o valor em centavos e as categorias do salão.
