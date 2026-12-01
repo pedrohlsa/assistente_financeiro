@@ -31,7 +31,7 @@ import { answerDailyWorkCheck, compareRideApps, driverInsight, matchesStatedValu
 import { buildRemoteConversation } from './conversation/remoteContext'
 import type { RemoteConversationContext, RemoteTurnRelation } from './conversation/remoteContext'
 import { buildTurnPlan, hasBlock } from './semantic/turn'
-import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readPricedRideGroups, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
+import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readPricedRideGroups, readPricedRideQuestion, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
 import { readRoadReport } from './semantic/roadReport'
 import { formatValue } from './query/answer'
 import type { FactUnit } from './query/types'
@@ -3760,6 +3760,15 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     }, today, readView)
   }
   if (caps.isDriver) {
+    const estimate = !input.pendingClarification && readPricedRideQuestion(input.message, today)
+    if (estimate) {
+      const quantity = estimate.trips === 1 ? '1 corrida' : `${fmtNum(estimate.trips, 0)} corridas`
+      const total = `Na simulação, ${quantity} ${estimate.trips === 1 ? 'somaria' : 'somariam'} ${fmtBRL(estimate.gross)} antes dos gastos.`
+      const target = estimate.needsTarget ? ' Para calcular quantas precisa fazer, diga quanto quer faturar.' : ''
+      return { draft: input.draft || null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local',
+          actions: [], unresolved: [], reply: total + target } }
+    }
     const settlement = prepareRideSettlement(input, caps, today)
     if (settlement) return settlement
     if (!input.draft && !input.pendingClarification) {

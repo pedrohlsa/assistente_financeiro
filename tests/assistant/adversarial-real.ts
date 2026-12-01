@@ -16058,6 +16058,24 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAA — uma pergunta de planejamento com preço por corrida é somente leitura.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, expected]] of ([
+      ['preciso fazer 4 corridas de 28,50 cada na Uber?', /4 corridas.*R\$\s*114,00.*antes dos gastos/i],
+      ['tenho que fazer 3 corridas de 35,50 cada na 99?', /3 corridas.*R\$\s*106,50.*antes dos gastos/i],
+      ['devo fazer 4 corridas de 28,50 cada?', /4 corridas.*R\$\s*114,00.*antes dos gastos/i],
+      ['se eu fizer 4 corridas de 28,50 cada na Uber quanto dá?', /4 corridas.*R\$\s*114,00.*antes dos gastos/i],
+      ['quanto ganho se eu fizer 3 viagens de 27,90 cada no inDrive?', /3 corridas.*R\$\s*83,70.*antes dos gastos/i],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('GAA-planejar-corridas-' + i, { message, response: r.response },
+        'Calcula o faturamento do cenário sem propor receita ou viagens',
+        r.response.mode === 'answer' && !r.response.actions.length && expected.test(r.response.reply)))
+    }
+  }
+
   return out
 }
 

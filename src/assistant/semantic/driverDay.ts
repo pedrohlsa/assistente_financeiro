@@ -106,7 +106,7 @@ const RIDE_BATCH_GROUP = new RegExp([
   String.raw`(?:\s+${PLATFORM_PREPOSITION}(?<lastApp>${DRIVER_APP}))?(?:\s+(?<trailingTotal>no total|ao todo))?$`,
 ].join(''))
 
-export function readPricedRideGroups(message: string, today: string): ParsedAction[] | undefined {
+export function readPricedRideGroups(message: string, today: string, requireApp = true): ParsedAction[] | undefined {
   if (!/\bfiz\b/i.test(message) || !/\b(?:corridas?|viagens?)\b/i.test(message) || /[?]/.test(message)) return undefined
   const text = normalizeName(normalizeNumberWords(message).text)
   const dates = findAllDates(text, today)
@@ -127,8 +127,8 @@ export function readPricedRideGroups(message: string, today: string): ParsedActi
     const fields = group.trim().match(RIDE_BATCH_GROUP)?.groups
     if (!fields || (index === 0 && !fields.rides)) return undefined
     const app = fields.firstApp || fields.lastApp
-    if (!app) return undefined
-    const platform = ridePayoutPlatformName(app)
+    if (!app && requireApp) return undefined
+    const platform = app ? ridePayoutPlatformName(app) : undefined
     if (fields.firstApp && fields.lastApp && ridePayoutPlatformName(fields.lastApp) !== platform) return undefined
     const count = Number(fields.count)
     const explicitTotal = fields.trailingTotal || (fields.basis && fields.basis !== 'cada')
@@ -141,6 +141,26 @@ export function readPricedRideGroups(message: string, today: string): ParsedActi
     trips += count
   }
   return trips <= 999 ? [...actions, { kind: 'work', trips, ...(date ? { date } : {}) }] : undefined
+}
+
+const NEED_TO_DRIVE = /^(?:eu\s+)?(?:preciso|tenho\s+que|devo)\s+fazer\s+(.+)$/
+const RIDE_ESTIMATE_QUESTION = String.raw`(?:quanto\s+(?:da|(?:eu\s+)?(?:ganho|faturo|faco|vou\s+ganhar))|da\s+quanto)`
+const RIDES_THEN_ESTIMATE = new RegExp(String.raw`^se\s+(?:eu\s+)?fizer\s+(.+?)(?:,\s*|\s+)${RIDE_ESTIMATE_QUESTION}$`)
+const ESTIMATE_THEN_RIDES = new RegExp(String.raw`^${RIDE_ESTIMATE_QUESTION}\s+se\s+(?:eu\s+)?fizer\s+(.+)$`)
+
+export function readPricedRideQuestion(message: string, today: string) {
+  if (!/\b(?:preciso|tenho|devo|fizer)\b/i.test(message)) return undefined
+  const said = normalizeName(message).replace(/[?.!]+$/, '').replace(/^e\s+/, '').trim()
+  const need = said.match(NEED_TO_DRIVE)
+  const group = need?.[1] || said.match(RIDES_THEN_ESTIMATE)?.[1] || said.match(ESTIMATE_THEN_RIDES)?.[1]
+  if (!group) return undefined
+
+  const actions = readPricedRideGroups(`fiz ${group}`, today, false)
+  if (!actions) return undefined
+  const trips = actions.find(action => action.kind === 'work')?.trips
+  if (!trips) return undefined
+  const gross = actions.reduce((cents, action) => action.kind === 'income' ? cents + Math.round(action.amount * 100) : cents, 0) / 100
+  return { trips, gross, needsTarget: !!need }
 }
 
 const SHIFT_WITH_APP_HOURS = new RegExp([

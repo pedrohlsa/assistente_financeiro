@@ -8172,3 +8172,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Fiz 4 corridas de 28,50 cada na Uber e 2 da 99 de 19,75 cada” propõe R$ 114,00 na Uber, R$ 39,50 na 99 e seis viagens. Antes, podia propor um preço unitário como receita extra, deixar o total sem plataforma e omitir parte das viagens.
 - O leitor reconhece Uber, 99 e inDrive, centavos falados e datas. Dois grupos de mesmo valor ficam separados. Se o motorista diz “R$ 28,50 no total”, mantém esse total como foi dito.
+
+### Planejamento de corridas com valor por viagem (`GAA`)
+
+- “Preciso fazer 4 corridas de 28,50 cada na Uber?” passou a mostrar R$ 114,00 de faturamento estimado e pedir o objetivo de faturamento quando ele não foi informado. Antes, propunha contar viagens e perguntava o que significava o valor.
+- “Se eu fizer 4 corridas de 28,50 cada na Uber, quanto dá?” usa o preço e a quantidade da frase. A verificação não cria proposta de receita ou de trabalho e mantém propostas anteriores na tela.
