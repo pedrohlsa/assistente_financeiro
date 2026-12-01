@@ -1,3 +1,4 @@
+import { normalizeSpokenCalendarDays } from './dates'
 // Segmentação da mensagem em CLÁUSULAS, com posição preservada.
 //
 // A falha estrutural da arquitetura antiga era tratar a mensagem como uma coisa
@@ -1740,6 +1741,15 @@ function businessScheduleCommand(text: string): boolean {
 
 const FIXED_PAYMENT_STILL_DUE = /^(?:(?:eu|e|tipo|ainda|entao)\s+)*(?:preciso|tenho\s+(?:de|que)|falta)\s+(?:pagar|quitar)\b.*\b(?:internet|luz|energia|agua|aluguel|condominio|boleto)\b/
 
+const BILL_ARRIVAL_WITH_AMOUNT = /^(?:a\s+)?(?:conta|boleto|fatura)\s+[^.!?;]{1,65}?\s+que\s+(?:chegou|veio)\b/
+
+const BILL_PAYMENT_WITH_ARRIVAL = /(^|[.!;]\s*|\s+e\s+)((?:(?:eu|ontem|hoje|anteontem|ja|já)\s+)*(?:paguei|quitei)\s+[^.!?;]{0,100}?)\s+que\s+(?:chegou|venceu|vence|vencia)\s+(?:(?:hoje|ontem|anteontem|amanh[ãa])(?![\wÀ-ÿ])|(?:no\s+)?dia\s+\d{1,2}(?![\wÀ-ÿ/]|\s+de\s+[\p{L}]))/giu
+
+function separateBillArrivalFromPayment(text: string): string {
+  return normalizeSpokenCalendarDays(text).replace(BILL_PAYMENT_WITH_ARRIVAL, (clause, boundary: string, payment: string) =>
+    /\b(?:conta|luz|energia|agua|aluguel|internet|boleto|condominio)\b/.test(normalizeName(payment)) ? boundary + payment : clause)
+}
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; business?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
@@ -1833,6 +1843,8 @@ export function analyzeMessage(
         ? 'O valor voltou pelo cartão. Confira se aparece como crédito na fatura do banco.'
       : opts?.business && !negated && businessScheduleCommand(part.text)
         ? 'Para agendar, remarcar ou cancelar um atendimento, abra a Agenda. Nenhuma movimentação foi preparada para esse horário.'
+      : !opts?.driver && !isQuestion && !negated && !/\b(?:paguei|quitei|descontou|debitaram)\b/i.test(part.text) && BILL_ARRIVAL_WITH_AMOUNT.test(normalizeName(part.text))
+        ? 'A chegada da conta é uma previsão. Confirme o pagamento quando o dinheiro sair.'
       : fixedPaymentStillDue && !negated
         ? 'Esse pagamento ainda está pendente. Acompanhe a previsão no Planejamento e confirme a saída quando pagar.'
       : businessCount ? 'Entendi a quantidade. Quanto você recebeu? Diga o valor total para eu preparar o lançamento.'
@@ -1849,7 +1861,11 @@ export function analyzeMessage(
       : undefined))
     const unrealized = !isQuestion && (abandoned || abandonedReply || onlyPlanned || declinedRide || refundDenied || RIDE_CONDITIONAL.test(part.text) || ALMOST_HAPPENED.test(part.text))
     const canShareContext = !isQuestion && !isConversation && !negated && !unrealized && !localExplanation
-    let clock: ReturnType<typeof spokenClock> = isQuestion ? { remaining: part.text } : spokenClock(part.text)
+    // A expressão subordinada continua no texto da cláusula para o vínculo
+    // com a conta fixa, mas não é candidata à data do desembolso.
+    const paymentText = !opts?.driver && !isQuestion && /\bque\s+(?:chegou|venceu|vence|vencia)\b/i.test(part.text)
+      ? separateBillArrivalFromPayment(part.text) : part.text
+    let clock: ReturnType<typeof spokenClock> = isQuestion ? { remaining: paymentText } : spokenClock(paymentText)
     const originalMoney = spokenMoney(expandWeekdayAlternatives(clock.remaining))
     const normalizedForParser = clock.remaining !== part.text ? normalizeNumberWords(clock.remaining).text : aligned ? normalizedParts[i].text : normalized
     const forParserRaw = spokenMoney(expandWeekdayAlternatives(normalizedForParser))

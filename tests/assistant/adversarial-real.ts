@@ -16127,6 +16127,29 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KM — data em "que chegou/vence" pertence à conta, não ao pagamento.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'clt' })
+    const cases = [
+      ['paguei a conta de luz que chegou ontem 180', 180, today],
+      ['paguei ontem a internet que chegou anteontem por noventa vírgula vinte reais', 90.2, addDays(today, -1)],
+      ['quitei o aluguel que vence dia quinze no valor de mil e duzentos reais', 1200, today],
+      ['a conta de luz que chegou ontem foi 180', 0, ''],
+    ] as const
+    for (const [i, [message, amount, date]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const candidate = response.actions[0]
+      const action = candidate?.action
+      const saved = action?.kind === 'expense' &&
+        applyBatchPure(state, [{ id: candidate.id, action }], { stamp: today + 'T12:00:00' }).state.transactions[0]
+      out.push(result(`KM-data-da-conta-${i}`, { message, response, saved }, { amount, date },
+        state.transactions.length === 0 && (amount === 0 ? response.actions.length === 0
+          : response.mode === 'propose_actions' && response.actions.length === 1 &&
+            !!saved && saved.amount === amount && saved.date === date)))
+    }
+  }
+
   return out
 }
 

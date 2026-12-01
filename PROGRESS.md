@@ -8259,3 +8259,8 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 
 - “Preciso pagar oitenta da internet amanhã” e as formas com luz, aluguel, centavos e “tenho que pagar” orientam a acompanhar a previsão no Planejamento.
 - “Paguei oitenta e vinte na internet ontem né” continua propondo o pagamento já feito. Em mensagem mista, só o gasto já realizado entra na proposta.
+
+### Data da conta e data do pagamento (`KM`)
+
+- “Paguei a conta de luz que chegou ontem 180” não retroage o pagamento para a chegada da conta. Mantém o valor e usa hoje quando não há outra data para o pagamento.
+- A asserção confere a data salva após confirmação. A mesma proteção vale para vencimento em “quitei o aluguel que vence dia quinze” e preserva “paguei ontem” quando o pagamento tem uma data própria.
