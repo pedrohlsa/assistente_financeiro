@@ -16067,6 +16067,28 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KI — "de cada aluguel" pede as entradas de aluguel por origem.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'autonomo' })
+    const last = addDays(today.slice(0, 8) + '01', -1)
+    state.transactions = [
+      { id: 'rent-1', type: 'income', category: 'aluguel', amount: 1325.55, origin: 'Casa 1', date: last },
+      { id: 'rent-2', type: 'income', category: 'aluguel', amount: 875, origin: 'Casa 2', date: last },
+      { id: 'client', type: 'income', category: 'freelance', amount: 2200, origin: 'Cliente Joana', date: last },
+      { id: 'own-rent', type: 'expense', category: 'casa', amount: 777, description: 'Meu aluguel', date: last },
+    ]
+    for (const [i, message] of [
+      'quanto entrou de cada aluguel no mês passado',
+      'quanto recebi de cada aluguel mês passado né',
+    ].entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result(`KI-aluguel-por-origem-${i}`, { message, response }, 'Casa 1: 1.325,55 e Casa 2: 875,00, sem outras receitas ou despesas',
+        response.mode === 'answer' && response.actions.length === 0 && /Casa 1[^\n]*1\.325,55/.test(response.reply) &&
+        /Casa 2[^\n]*875,00/.test(response.reply) && !/Joana|777,00|2\.200,00/.test(response.reply)))
+    }
+  }
+
   return out
 }
 

@@ -8245,3 +8245,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 
 - “Tenho alguém marcado pra amanhã” e “quantos atendimentos tão agendados pra hoje” consultam os horários agendados do dia. A pergunta de sim ou não começa com a resposta.
 - “Que atendimento tenho na agenda amanhã” lista cliente, serviço e horário em ordem. Cancelados e concluídos ficam fora da lista de agendados. A consulta não altera a agenda, o extrato ou a proposta anterior.
+
+### Aluguéis por origem (`KI`)
+
+- “Quanto entrou de cada aluguel no mês passado” e “quanto recebi de cada aluguel mês passado né” procuravam um texto literal no extrato. Agora listam as receitas de aluguel por origem, sem misturar serviços, salário ou o aluguel pago pelo próprio usuário.

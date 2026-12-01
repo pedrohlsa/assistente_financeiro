@@ -965,7 +965,10 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
   if (!looksLikeDataQuestion(input)) return null
 
   const driver = isDriver(state.settings)
-  const normalized = normalizeQuery(input)
+  let normalized = normalizeQuery(input)
+  if (state.settings.profile === 'autonomo' && /\b(?:recebi|entrou|entraram|caiu|ganhei)\b/.test(normalized)) {
+    normalized = normalized.replace(/\bde\s+cada\s+aluguel\b/, 'de aluguel por origem')
+  }
   if (isBusiness(state.settings)) {
     const business = planBusinessQuery(normalized, hoje)
     if (business) return business
