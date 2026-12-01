@@ -8220,3 +8220,8 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Fiz 3 atendimentos e vendi 2 kits hoje” propunha duas receitas, de R$ 3 e R$ 2. O assistente agora pede o valor total recebido.
 - A mesma orientação vale para “vendi tres kits ontem né”, “tipo atendi duas clientes hoje” e “ontem fiz três atendimentos”. Uma despesa real na mesma fala é preservada.
 - “Atendi 3 clientes, 450” e “vendi 2 kits a 25 reais cada” continuam propondo R$ 450 e R$ 50, respectivamente.
+
+### Preço ditado com “cento” (`KC`)
+
+- “Fiz manutenção de cílios por cento e vinte e vendi escovinha por doze vírgula oitenta” propunha R$ 20 no serviço. Agora propõe R$ 120 no serviço e mantém R$ 12,80 na venda.
+- “Comprei cola pro salão por cento e trinta reais ontem” e “vendi um sérum por cento e cinquenta reais” preservam a centena. O teste de R$ 325 por extenso continua igual.

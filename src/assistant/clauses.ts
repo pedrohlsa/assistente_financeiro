@@ -1698,11 +1698,32 @@ function precoPorUnidade(text: string): string {
 // Sem preço, a quantidade descreve a atividade do salão e não o caixa.
 const BUSINESS_COUNT_ONLY = /^(?:(?:eu|e|tipo|hoje|hj|ontem|anteontem)\s+)*(?:(?:fiz|atendi)\s+(?:\d+|um|uma|dois|duas)\s+(?:atendimentos?|clientes?)|vendi\s+(?:\d+|um|uma|dois|duas)\s+(?:kits?|produtos?|escovinhas?|seruns?|serum))(?:(?:\s+)(?:hoje|hj|ontem|anteontem|ne|e))*[.,!]*$/
 
+/** No preço do serviço, "por cento e vinte" significa R$ 120.
+ * "Com desconto de dez por cento" continua sendo uma porcentagem. */
+function spokenBusinessPrice(text: string): string {
+  let end = text.length
+  let rest = ''
+  for (const match of [...text.matchAll(/\bpor\s+(?=cento\s+e\s+\p{L})/giu)].reverse()) {
+    const offset = match.index
+    const before = text.slice(0, offset).trimEnd()
+    if (/\d$/.test(before) || findNumberWords(before).some(n => n.end === before.length)) continue
+    if (!/\b(?:fiz|atendi|vendi|paguei|gastei|comprei)\b/i.test(before)) continue
+    const start = offset + match[0].length
+    const number = findNumberWords(text.slice(start, end))[0]
+    if (number?.start !== 0 || number.value < 101 || number.value >= 200) continue
+    const normalized = normalizeNumberWords(number.text).text
+    rest = normalized + text.slice(start + number.end, end) + rest
+    end = start
+  }
+  return text.slice(0, end) + rest
+}
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; business?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
 ): MessageAnalysis {
   const today = opts?.today || todayISO()
+  if (opts?.business) input = spokenBusinessPrice(input)
   // "Meu 13º caiu 1600": o 13 é o NOME do salário extra, não R$ 13,00.
   const original = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(input.trim(), today)) : input.trim())
     .replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1'))))))))))))

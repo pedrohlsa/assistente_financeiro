@@ -15961,6 +15961,24 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KC — "por cento e vinte" depois de um serviço ou item é preço.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'negocio' })
+    const cases: [string, number[]][] = [
+      ['fiz manutenção de cílios por cento e vinte e vendi escovinha por doze vírgula oitenta', [120, 12.8]],
+      ['comprei cola pro salão por cento e trinta reais ontem', [130]],
+      ['vendi um sérum por cento e cinquenta reais', [150]],
+      ['fiz uma extensão de cílios por trezentos e vinte e cinco reais ontem', [325]],
+    ]
+    for (const [i, [message, expected]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(a => a.action.kind === 'income' || a.action.kind === 'expense' ? a.action.amount : a.action.kind)
+      out.push(result(`KC-cento-como-preco-${i}`, { message, actual, reply: response.reply }, expected,
+        JSON.stringify(actual) === JSON.stringify(expected) && state.transactions.length === 0))
+    }
+  }
+
   return out
 }
 
