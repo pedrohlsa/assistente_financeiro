@@ -17285,6 +17285,27 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       before.response.reply.includes('11 km no total') && after.response.mode === 'answer' && !after.response.actions.length
       && after.response.reply.includes('12 km no total') && after.response.reply.includes('21 min informados')))
   }
+
+  // GBP — perguntas curtas sobre a oferta passam pela análise, sem lançar trabalho.
+  {
+    const today = '2026-11-25'
+    const state = motoristaRico(today)
+    for (const [i, [message, distance, gross, minutes]] of ([
+      ['na 99 tocou uma corrida de 24,60, 6 minutos pra buscar e 16 minutos com passageiro, distância total de 10 km, aceita?', '10 km no total', '2,46', 22],
+      ['corrida de 18,50 por 11 km totais em 21 min no total, aceita?', '11 km no total', '1,68', 21],
+      ['corrida de 19,50 por 8 km no total, é boa?', '8 km no total', '2,44', 0],
+      ['oferta de 19,50 por 8 km no total, é boa?', '8 km no total', '2,44', 0],
+      ['R$ 25 por 10 km, pegaria?', '10 km informados', '2,50', 0],
+      ['corrida na 99 por 20, 3 km até o embarque e 11 km de viagem, 4 minutos pro embarque e 20 min de viagem, é boa?', '14 km no total', '1,43', 24],
+      ['corrida de 18,50 por 11 km no total, recuso?', '11 km no total', '1,68', 0],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('GBP-pergunta-curta-sobre-a-oferta-' + i, { message, response }, 'Analisa a oferta sem tratar distância ou preço como registro.',
+        response.mode === 'answer' && !response.actions.length && !response.unresolved.length
+        && response.reply.includes('Análise da corrida') && response.reply.includes(distance)
+        && response.reply.includes(gross + '/km bruto') && (!minutes || response.reply.includes(minutes + ' min informados'))))
+    }
+  }
   return out
 }
 

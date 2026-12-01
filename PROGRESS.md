@@ -8410,3 +8410,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Corrida de 18,50, 3 km até o cliente e 8 km de viagem” usa 11 km. Se a frase informa 5 minutos para buscar e 16 de viagem, a projeção por hora usa 21 minutos.
 - “Com o cliente” e “levando a cliente” identificam o trecho com passageiro. Uma correção posterior de quilometragem da busca altera só esse trecho.
 - Os seis casos falharam antes da correção. Em 72 conversas simuladas, distância, duração e valor bruto por km bateram com a conta dos valores informados, inclusive após a correção.
+
+### Pergunta curta sobre uma oferta (`GBP`)
+
+- “Corrida de 18,50 por 11 km totais em 21 min no total, aceita?” entrega a análise. Antes, podia propor o registro de 11 km e uma viagem que ainda era só uma oferta.
+- “É boa?”, “pegaria?” e “recuso?” também vão para a avaliação com os dados informados. A decisão continua com o motorista.
+- Os sete casos falharam antes da correção. As 72 simulações conferiram distância, tempo e valor por km, com zero propostas de registro.

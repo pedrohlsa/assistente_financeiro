@@ -16,7 +16,6 @@
 | “troquei o óleo aos 87.500 e paguei 185,50” | Propôs manutenção de R$ 87.500,00 e despesa de R$ 185,50. | A unidade ficou implícita. Ver como associar o pagamento à troca e esclarecer a quilometragem sem reclassificar valores ambíguos. |
 | “paguei 12,90 de pedágio e a Uber ressarciu 12,90” | Prepara o pedágio e pergunta o que aconteceu com o valor do reembolso. | GBK tratou pagamento direto do passageiro. Ainda falta reconhecer o ressarcimento realizado e ligar os dois fatos sem somá-lo à receita de corridas. |
 | “fiz 10 corridas e ganhei 220 na Uber, a 11ª foi cancelada” | Preserva as dez viagens e a receita, mas pergunta o que aconteceu com R$ 11. | GBL separou as contagens explícitas. Ainda falta reconhecer o ordinal como referência à corrida cancelada. |
-| “na 99 tocou uma corrida de 24,60, 6 minutos pra buscar e 16 minutos com passageiro, distância total de 10 km, aceita?” | Pergunta se ela já foi concluída e paga. | Reconhecer a pergunta de avaliação e conservar a corrida como oferta. |
 | “quanto ganho por km sem o caminho até o cliente?” | Calcula com todos os km, mas dá à resposta um rótulo que sugere exclusão do trajeto até o cliente. | Os registros guardam km por dia. Explicar a diferença entre a consulta do histórico e a simulação de uma oferta com as distâncias informadas. |
 | “quanto gastei de estacionamento no sábado e domingo?”, sem lançamentos | Diz que faltam dados em cada dia e termina com total de R$ 0,00. | O resumo deve deixar claro quando nenhum dos dias tem registros e quais dias entram num total parcial. |
 
