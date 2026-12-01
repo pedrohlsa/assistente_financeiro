@@ -16864,6 +16864,27 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // WLD — fatos de mundo que o app responde sem inventar: a data de hoje, e o
+  // preço do combustível (que ele não sabe; diz o último registrado do mesmo
+  // tipo). Contato de empresa não vira "Total recebido na Uber (dado real)".
+  {
+    const today = todayISO()
+    const st = motoristaRico(today)
+    const ask = async (m: string) => (await orchestrate({ state: st, message: m, today, remoteEnabled: false })).response.reply.replace(/ /g, ' ')
+    const data = await ask('qual o dia de hoje?')
+    const esperado = fromISO(today).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    out.push(result('WLD-data', data, `Hoje é ${esperado}.`, data === `Hoje é ${esperado}.`))
+    const ultimo = st.fuelRecords.filter(f => f.pricePerLiter > 0 && (f.fuelType || 'Gasolina') === 'Gasolina').sort((a, b) => b.date.localeCompare(a.date))[0]
+    const gasolina = await ask('quanto tá a gasolina hoje?')
+    out.push(result('WLD-preco-gasolina', gasolina, 'não sabe o preço do posto; cita o último litro de gasolina registrado',
+      /^Não sei o preço nos postos/.test(gasolina) && (!ultimo || gasolina.includes(fmtBRL(ultimo.pricePerLiter).replace(/ /g, ' ')))))
+    const etanol = await ask('qual o preço do etanol?')
+    out.push(result('WLD-preco-etanol', etanol, 'sem abastecimento de etanol, diz isso em vez de citar a gasolina',
+      /^Não sei o preço nos postos/.test(etanol) && (st.fuelRecords.some(f => f.fuelType === 'Etanol') || /ainda não registrou abastecimento de etanol/.test(etanol))))
+    const telefone = await ask('qual o telefone da uber?')
+    out.push(result('WLD-contato-nao-e-consulta', telefone, 'sem "Total recebido"', !/dado real|Total recebido/.test(telefone)))
+  }
+
   return out
 }
 

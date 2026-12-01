@@ -966,7 +966,7 @@ const janelaAberta = (hoje: string): QueryPeriod =>
 const VOCABULARIO_DE_DINHEIRO = /\b(?:gast\w*|despes\w*|receb\w*|receit\w*|entr(?:ou|ada|adas|aram)|sai(?:u|da|das|ram)|lucr\w*|sobr\w*|ganh\w*|fatur\w*|pag\w*|compr\w*|vend\w*|dinheiro|reais|grana|saldo|contas?|cart(?:ao|oes)|parcel\w*|meta\w*|guard\w*|reserva|economi\w*|divid\w*|categori\w*|corrida\w*|viage\w*|km|combust\w*|gasolina|etanol|abastec\w*|aluguel\w*|salario|cliente\w*|atendiment\w*|lancament\w*|movimenta\w*|registr\w*)\b|r\$|\d/
 // Pergunta de mundo que usa palavra de dinheiro por acaso: lugar, clima, idade,
 // preço de coisa que não é do usuário. Sem plano reconhecido, não é consulta.
-const PERGUNTA_DE_MUNDO = /^(?:e\s+)?onde\s+(?:fica|tem|e|eh|acho|encontro|compro)\b|\bprevisao\s+do\s+tempo\b|\b(?:vai\s+chover|clima|temperatura)\b|\bquantos\s+anos\s+tem\b|\bquanto\s+(?:custa|custaria|sai|vale|ta|esta)\s+(?:um|uma|o|a)\s+(?!(?:minha|meu)\b)/
+const PERGUNTA_DE_MUNDO = /^(?:e\s+)?onde\s+(?:fica|tem|e|eh|acho|encontro|compro)\b|\b(?:telefone|endereco|site|e-?mail|contato|suporte|whatsapp)\b|\b(?:que|qual)\s+(?:o\s+)?dia\s+(?:e\s+)?(?:de\s+)?hoje\b|\b(?:preco|valor|cotacao)\s+d[oa]\s+(?:gasolina|etanol|diesel|gnv|alcool|dolar|euro)\b|\bprevisao\s+do\s+tempo\b|\b(?:vai\s+chover|clima|temperatura)\b|\bquantos\s+anos\s+tem\b|\bquanto\s+(?:custa|custaria|sai|vale|ta|esta)\s+(?:um|uma|o|a)\s+(?!(?:minha|meu)\b)/
 
 /** O texto cita um cartão, meta, categoria ou origem que o usuário tem? Também é assunto de dinheiro. */
 function citaNomeDoUsuario(state: AppState, t: string): boolean {
