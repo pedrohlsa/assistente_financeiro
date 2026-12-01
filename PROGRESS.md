@@ -8182,3 +8182,8 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Paguei a conta de luz que chegou ontem” e “paguei o seguro que vence dia 15” separam a data da conta da data do pagamento. Antes, podiam propor o lançamento no dia em que a conta chegou ou venceu.
 - A despesa avulsa usa o dia do pagamento dito ou assume hoje quando ele não vem na frase. Em uma conta fixa com vencimento informado, o assistente liga a ocorrência correspondente ao dia em que o pagamento aconteceu.
+
+### Corridas com preço unitário junto de despesas, km e abastecimento (`GAC`)
+
+- “Fiz 4 corridas a 28,50 cada na Uber e gastei 12 de pedágio” conserva R$ 114,00 na Uber e o pedágio de R$ 12,00. Antes, a receita perdia a plataforma ou o preço unitário entrava como receita.
+- Os casos com mais de uma plataforma preservam cada total e a quantidade de viagens. Quando há quilometragem ou abastecimento na mesma fala, eles continuam na proposta com a data do trecho correspondente.

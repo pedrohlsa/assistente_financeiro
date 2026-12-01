@@ -16115,6 +16115,31 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && recorded?.occurrenceDate === '2026-11-15' && recorded?.date === '2026-11-24'))
   }
 
+  // GAC — valores por corrida coexistem com despesas e medidas do turno.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'driver' })
+    const cases = [
+      { message: 'fiz 4 corridas a 28,50 cada na Uber e gastei 12 de pedágio',
+        expected: ['Uber|114|', 'work|4||', 'expense|12|'] },
+      { message: 'ontem fiz 4 corridas de 28,50 cada na Uber e 2 da 99 de 19,75 cada, abasteci 87,29',
+        expected: ['Uber|114|' + yesterday, '99|39.5|' + yesterday, 'work|6||' + yesterday, 'fuel|87.29|' + yesterday] },
+      { message: 'fiz 4 corridas a 28,50 ontem na Uber, hoje gastei 29,50 no posto',
+        expected: ['Uber|114|' + yesterday, 'work|4||' + yesterday, 'expense|29.5|' + today] },
+      { message: 'rodei 180 km e fiz 4 corridas a 28,50 cada na Uber',
+        expected: ['Uber|114|', 'work|4|180|'] },
+    ]
+    for (const [i, { message, expected }] of cases.entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = r.response.actions.map(({ action: a }) => a.kind === 'income' ? [a.description, a.amount, a.date].join('|')
+        : a.kind === 'work' ? [a.kind, a.trips, a.km, a.date].join('|')
+          : a.kind === 'expense' || a.kind === 'fuel' ? [a.kind, a.amount, a.date].join('|') : a.kind)
+      out.push(result('GAC-turno-com-preco-por-corrida-' + i, { message, actual, response: r.response }, expected,
+        r.response.mode === 'propose_actions' && JSON.stringify(actual.sort()) === JSON.stringify(expected.sort())))
+    }
+  }
+
   return out
 }
 

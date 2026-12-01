@@ -5,7 +5,7 @@
 // trecho é analisado separadamente e carrega o próprio veredito — é isso que
 // permite dizer "entendi esta parte, não entendi aquela" em vez de chutar.
 
-import { expandDriverReport } from './semantic/driverDay'
+import { expandDriverReport, readPricedRideGroups } from './semantic/driverDay'
 import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
@@ -1704,13 +1704,37 @@ function explicitDriverDistance(text: string): string {
   return looksLikeQuestion(text) ? text : text.replace(DRIVER_DISTANCE_WITHOUT_UNIT, '$1 km')
 }
 
+function expandPricedRidesInReport(input: string, today: string): string {
+  if (!/\bfiz\b/i.test(input) || !/\b(?:corridas?|viagens?)\b/i.test(input)) return input
+  const parts = segment(input, today)
+  if (parts.length < 2) return input
+
+  let changed = false
+  const rewritten = parts.map(({ text }) => {
+    const ending = text.match(/(?:\s+(?:e|mas)|[,;.!]+)\s*$/i)
+    const readings = readPricedRideGroups(ending ? text.slice(0, ending.index).trimEnd() : text, today)
+    if (!readings) return text
+
+    const incomes = readings.filter(action => action.kind === 'income')
+    const work = readings.find(action => action.kind === 'work')
+    if (!work) return text
+    changed = true
+    const payouts = incomes.map(action =>
+      `ganhei ${fmtBRL(action.amount)} ${action.description === 'inDrive' ? 'no' : 'na'} ${action.description}`)
+    const report = [...payouts, `fiz ${work.trips} corridas`].join(' e ')
+    return `${work.date ? work.date + ' ' : ''}${report}${ending?.[0] ?? ''}`
+  })
+  return changed ? rewritten.join(' ') : input
+}
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; business?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
 ): MessageAnalysis {
   const today = opts?.today || todayISO()
   // "Meu 13º caiu 1600": o 13 é o NOME do salário extra, não R$ 13,00.
-  const normalizedReport = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(input.trim(), today)) : input.trim())
+  const report = opts?.driver ? expandPricedRidesInReport(input.trim(), today) : input.trim()
+  const normalizedReport = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(report, today)) : report)
     .replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1'))))))))))))
   const original = opts?.driver ? explicitDriverDistance(normalizedReport) : normalizedReport
   // Números por extenso viram algarismos ANTES dos regex, para reaproveitar
