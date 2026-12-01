@@ -16309,6 +16309,33 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && /qual.*entrou/i.test(inconsistent.response.reply)))
   }
 
+  // GAI — horas e km na mesma ação contam como medidas distintas da jornada.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, km, minutes, date]] of ([
+      ['deu 240 hj, 7h20 e 185 km', 240, 185, 440, today],
+      ['deu 185 ontem 7h20 e 185 km', 185, 185, 440, '2026-11-24'],
+      ['fechei 240,50 hoje, 8h45 e 178,7 km', 240.5, 178.7, 525, today],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      out.push(result('GAI-jornada-com-duas-medidas-' + i, { message, response: r.response },
+        'Preserva ganho, horas com minutos, km e data sem tratar medidas como dinheiro',
+        r.response.mode === 'propose_actions' && actions.length === 2
+        && actions.some(a => a.kind === 'income' && a.amount === amount && a.date === date)
+        && actions.some(a => a.kind === 'work' && a.km === km && Math.round((a.hours || 0) * 60) === minutes && a.date === date)))
+    }
+
+    const invalid = await orchestrate({ state, today, remoteEnabled: false, message: 'deu 240 hj, 7h85 e 185 km' })
+    const held = invalid.response.actions.map(item => item.action)
+    out.push(result('GAI-minutos-invalidos', invalid.response, 'Pede a duração e conserva ganho e km',
+      invalid.response.mode === 'clarify' && /duração/i.test(invalid.response.clarification.question)
+      && held.length === 2 && held.some(a => a.kind === 'income' && a.amount === 240 && a.date === today)
+      && held.some(a => a.kind === 'work' && a.km === 185 && !a.hours && a.date === today)))
+
+  }
+
   return out
 }
 

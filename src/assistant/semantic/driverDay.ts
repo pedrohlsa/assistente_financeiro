@@ -491,7 +491,8 @@ export function parseDriverDay(message: string, opts: { driver: boolean }): Driv
   // A forma telegráfica precisa estar ali de verdade: três coisas entendidas e
   // pelo menos metade da frase consumida. Abaixo disso é uma frase comum com um
   // número dentro, e quem lê é o parser normal.
-  const partes = actions.length
+  const medidas = Object.keys(work).length
+  const partes = actions.length + Math.max(0, medidas - 1) + Number(invalidWork)
   if (partes < 3) return null
   if (reconhecidos < tokens.length * 0.5) return null
 

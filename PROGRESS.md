@@ -8214,3 +8214,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Fechei 320 bruto 260 líquido hoje” e ditados com “ontem”, “anteontem” ou “hj” propõem apenas o líquido na data informada. Antes, podiam propor o bruto e perguntar o que significava o líquido.
 - Quando a data do líquido é diferente da data do bruto, a proposta usa a do líquido. Um pedágio declarado à parte continua como despesa. Líquido acima do bruto exige confirmação do valor efetivamente recebido.
+
+### Fechamento curto com horas, minutos e distância (`GAI`)
+
+- “Deu 240 hj, 7h20 e 185 km” conserva R$ 240, 7h20 e 185 km na data dita. Antes, a quilometragem podia sumir e 7 e 20 apareciam como dinheiro sem explicação.
+- A regra conserva a receita e a distância quando a duração precisa ser corrigida. Um número igual para reais e km continua representando dois dados distintos.
+- Uma sondagem avulsa passou em 120 ditados com horários de 7h00 a 7h59, ganho com centavos, distância decimal e duas formas de indicar o dia.
