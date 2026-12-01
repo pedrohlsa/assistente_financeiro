@@ -8237,3 +8237,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Fechei essa semana”, “encerrei o mês inteiro” e “nesta semana até agora” passaram a identificar totais do período quando o motorista informa corridas, horas ou distância. Antes, a variação de frase podia fazer a proposta concentrar as medidas no dia.
 - A resposta pede os dados de cada dia, como no lote GAE.
 - Uma sondagem avulsa passou em 36 formas de fechar a semana ou o mês. Antes da correção, 18 dessas formas pediam os dados por dia.
+
+### Pagador ausente no relato de pedágio ou estacionamento (`GAM`)
+
+- “Pagou ontem nove e setenta e cinco de estacionamento” pergunta se foi o motorista quem pagou. Antes, oferecia transformar o valor em receita ou despesa sem conservar a categoria e a data.
+- Se o motorista diz que pagou, a despesa fica pronta para confirmar com o tipo e a data ditos. Se outra pessoa pagou, a resposta encerra a dúvida sem ações.
+- Uma sondagem avulsa passou em 54 variações de valor e posição da data. A confirmação gravou a despesa correta e a resposta negativa ficou sem proposta em todas.

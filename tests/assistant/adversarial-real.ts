@@ -16418,6 +16418,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GAM — "pagou" sem sujeito pede quem arcou com a despesa.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, category, amount, date, answer]] of ([
+      ['pagou ontem nove e setenta e cinco de estacionamento', 'estacionamento', 9.75, '2026-11-24', 'eu paguei'],
+      ['pagou 9,75 no estacionamento ontem', 'estacionamento', 9.75, '2026-11-24', 'sim'],
+      ['pagou 14,25 de pedágio hoje', 'pedagio', 14.25, today, 'eu paguei'],
+      ['pagou 13,50 estacionamento', 'estacionamento', 13.5, undefined, 'sim'],
+    ] as const).entries()) {
+      const question = await orchestrate({ state, today, message, remoteEnabled: false })
+      const clarification = question.response.mode === 'clarify' ? question.response.clarification : undefined
+      const confirmed = await orchestrate({ state, today, message: answer, remoteEnabled: false, pendingClarification: clarification })
+      const denied = await orchestrate({ state, today, message: 'outra pessoa pagou', remoteEnabled: false, pendingClarification: clarification })
+      const [item] = confirmed.response.actions
+      out.push(result('GAM-quem-pagou-' + i, { question: question.response, confirmed: confirmed.response, denied: denied.response },
+        'Pergunta quem pagou e conserva a despesa, a categoria e o dia somente se o motorista pagou',
+        question.response.mode === 'clarify' && !question.response.actions.length && /foi você quem pagou/i.test(question.response.reply)
+        && confirmed.response.mode === 'propose_actions' && confirmed.response.actions.length === 1 && item.action.kind === 'expense'
+        && item.action.category === category && item.action.amount === amount && item.action.date === date
+        && denied.response.mode === 'answer' && !denied.response.actions.length && /fora das suas despesas/i.test(denied.response.reply)))
+    }
+  }
+
   return out
 }
 

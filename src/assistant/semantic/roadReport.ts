@@ -26,6 +26,7 @@ const APP_AFTER = String.raw`(?:(?:n[ao]|d[ao]|pel[ao]|via)\s+(?<app>${APP}))`
 const RIDE_SUBJECT = new RegExp(String.raw`^(?:a\s+|nessa\s+)?corrida(?:\s+${APP_AFTER})?\s+(?:que\s+)?(?:rendeu|pagou|deu)\s+${MONEY}$`)
 const RIDE_PAID = new RegExp(String.raw`^(?:(?:eu\s+)?(?<verb>${RECEIVED})\s+)?${MONEY}\s+(?:de|na|em)\s+corridas?(?:\s+${APP_AFTER})?$`)
 const RIDE_PLATFORM_PAY = new RegExp(String.raw`^(?:eu\s+)?${RECEIVED}\s+${MONEY}\s+${APP_AFTER}$`)
+const ROAD_CHARGE_WITHOUT_PAYER = new RegExp(String.raw`^pagou\s+${MONEY}\s+(?:(?:de|no|em|com)\s+)?${ROAD_KIND}$`)
 const ROAD_KEYWORD = /\b(?:ped[aá]gio|estacionamento|sem\s+parar)\b/i
 
 type Income = Extract<ParsedAction, { kind: 'income' }>
@@ -77,6 +78,19 @@ function charge(text: string, passenger: boolean) {
   const description = category === 'pedagio' ? 'Pedágio' : 'Estacionamento'
   const payer: RoadReport['payer'] = passenger ? 'passenger' : future ? 'future' : unknown ? 'unknown' : 'driver'
   return { amount, second, category, description, payer, explicit: !!paid }
+}
+
+export function readRoadChargeWithoutPayer(message: string, today: string): Cost | undefined {
+  if (!ROAD_KEYWORD.test(message) || !/\bpagou\b/i.test(message) || message.includes('?')) return undefined
+  const text = normalizeName(normalizeNumberWords(message).text).replace(/[.!]+$/, '').trim()
+  const part = dateAndBody(text, today)
+  if (!part || part.date?.kind === 'future') return undefined
+  const details = part.text.match(ROAD_CHARGE_WITHOUT_PAYER)?.groups
+  const amount = parseMoney(details?.amount)
+  if (!details || !(amount > 0)) return undefined
+  const parking = details.road === 'estacionamento'
+  return { kind: 'expense', amount, category: parking ? 'estacionamento' : 'pedagio',
+    description: parking ? 'Estacionamento' : 'Pedágio', date: part.date?.date }
 }
 
 const OUTBOUND_TOLL = new RegExp(String.raw`^${PAID}\s+${MONEY}\s+(?:no|de|em|com)\s+pedagio\s+d[ae]\s+ida$`)
