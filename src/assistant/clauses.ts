@@ -1635,6 +1635,8 @@ function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolea
     if (/\b(?:comprei|paguei|gastei|torrei)\s*$/i.test(before) && /^\s+[a-zà-ú]{3,}/i.test(after)
       && /\b(?:por|custou|saiu\s+por|deu|foi|de)\s*(?:r\$\s*)?\d/i.test(normalized.slice(at + m[0].length))) continue
     const amount = parseMoney(m[0])
+    if (driver && /^\s*l(?![\wÀ-ÿ/])/i.test(after)
+      && clause.actions.some(action => action.kind === 'fuel' && action.liters === amount)) continue
     const representedAt = represented.findIndex(v => Math.abs(v - amount) < 0.005)
     if (representedAt >= 0) represented.splice(representedAt, 1)
     else missing.push(amount)

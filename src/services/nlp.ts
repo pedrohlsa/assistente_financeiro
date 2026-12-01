@@ -1734,8 +1734,13 @@ function parseClause(input: string, driver?: boolean): ParsedAction[] {
   const fuelRe6 = new RegExp(String.raw`(?:^|[,;]\s*|\s+e\s+|(?<=\b(?:uber|99|indrive)\s))(?:de\s+)?${COMBUSTIVEL}\s+(?:r\$)?\s*${NUM}(?!\d|[.,]\d|\s*(?:l|litros?|km|%)\b|\s*(?:o|por|cada|\/)\s*(?:litro|l)\b)`, 'i')
   const f = text.match(fuelRe) || text.match(fuelRe2) || (fuelRe3 && text.match(fuelRe3)) || text.match(fuelRe5) || text.match(fuelRe6)
     || (tanque ? Object.assign([tanque[0], tanque[1] ?? tanque[2]], { index: tanque.index }) as unknown as RegExpMatchArray : null)
-  const litersM = text.match(new RegExp(String.raw`${NUM}\s*litros?`, 'i'))
-  if (f || (litersM && /(coloquei|botei|abasteci|posto)/.test(text))) {
+  const refuelVerb = /(coloquei|botei|abasteci|posto)/.test(text)
+  const hasFuel = driver && new RegExp(COMBUSTIVEL, 'i').test(text)
+  const shortVolume = driver && (/\babasteci\b/i.test(text)
+    || (hasFuel && (refuelVerb || /\b(?:completei|enchi)\b/i.test(text))))
+    ? text.match(new RegExp(String.raw`${NUM}\s*l(?![\wÀ-ÿ/])`, 'i')) : undefined
+  const litersM = text.match(new RegExp(String.raw`${NUM}\s*litros?`, 'i')) || shortVolume
+  if (f || (litersM && (refuelVerb || shortVolume))) {
     // "Abasteci 24 litros POR 180": com os litros ditos, o preço vinha depois e
     // era descartado — o abastecimento entrava sem valor nenhum.
     // O número logo depois de "abasteci" pode ser a QUANTIDADE, não o preço:

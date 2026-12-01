@@ -8356,3 +8356,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Botei 20 litros de etanol a 4,09 e paguei 81,80 no Pix” prepara uma única despesa de combustível. Antes, o pagamento podia virar uma segunda saída.
 - Se o total pago diverge da conta, o assistente mostra os dois valores e pede confirmação. Ao confirmar o total pago, o registro conserva o volume e calcula o preço efetivo por litro.
 - Nas 54 confirmações simuladas, o pagamento ficou ligado ao abastecimento quando descrevia a mesma compra. Pedágio de valor igual continuou como uma despesa separada.
+
+### “L” como abreviação de litros (`GBG`)
+
+- “Abasteci 20 L a 5,89” prepara 20 litros e R$ 117,80. Antes, o volume podia entrar como R$ 20 e o preço por litro ficar sem destino.
+- A leitura também aceita “22l de etanol”, volumes decimais e o total dito depois de “por”. Data, tipo de combustível e quilometragem ficam ligados às ações correspondentes.
+- Em 108 confirmações simuladas, a quantidade, o total, o preço unitário, a data e o tipo de combustível foram conferidos no registro salvo.

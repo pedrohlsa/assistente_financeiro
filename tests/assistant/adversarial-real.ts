@@ -16998,6 +16998,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GBG — L abrevia litros no relato de abastecimento.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, liters, unit, day, type, km]] of ([
+      ['abasteci 20 L a 5,89', 117.8, 20, 5.89, today, undefined, undefined],
+      ['abasteci 22l de etanol a 4,30', 94.6, 22, 4.3, today, 'Etanol', undefined],
+      ['ontem botei 30 L de gasolina a 6,14 e rodei 150 km', 184.2, 30, 6.14, '2026-11-24', undefined, 150],
+      ['abasteci 20 l por 120 reais', 120, 20, 6, today, undefined, undefined],
+      ['completei com 20 L a 5,89 no diesel', 117.8, 20, 5.89, today, 'Diesel', undefined],
+      ['abasteci 19,5l de etanol a 4,25', 82.88, 19.5, 4.25, today, 'Etanol', undefined],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const { state: saved } = applyBatchPure(state, r.response.actions, { now: { date: today, time: '12:00' } })
+      const [fuel] = saved.fuelRecords
+      out.push(result('GBG-volume-abreviado-' + i, { message, response: r.response, fuel }, 'Grava o volume em litros e a despesa certa',
+        r.response.mode === 'propose_actions' && !r.response.unresolved.length
+        && saved.fuelRecords.length === 1 && saved.transactions.length === 1 && saved.transactions[0].amount === amount
+        && fuel?.amount === amount && fuel.liters === liters && fuel.pricePerLiter === unit && fuel.date === day && fuel.fuelType === type
+        && saved.workSessions.length === Number(km !== undefined)
+        && (km === undefined || saved.workSessions[0]?.km === km)))
+    }
+  }
+
   return out
 }
 
