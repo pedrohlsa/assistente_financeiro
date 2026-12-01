@@ -16150,6 +16150,27 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // KN — pagamento efetivo dito como "me fez um Pix".
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'autonomo' })
+    const cases = [
+      ['a cliente ana me fez um pix de trinta vírgula cinquenta reais', 30.5, 'Cliente Ana'],
+      ['o joão me fez um pix de doze e oitenta ontem', 12.8, 'João'],
+      ['a bia me fez o pix de trezentos e vinte e cinco reais', 325, 'Bia'],
+      ['a ana não me fez um pix de noventa reais', 0, ''],
+      ['a ana vai me fazer um pix de noventa reais amanhã', 0, ''],
+    ] as const
+    for (const [i, [message, amount, origin]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const action = response.actions[0]?.action
+      out.push(result(`KN-pix-feito-${i}`, { message, response }, { amount, origin },
+        state.transactions.length === 0 && (amount === 0 ? response.actions.length === 0 && (i !== 3 || /pendente/.test(response.reply))
+          : response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === 'income' &&
+            action.amount === amount && action.origin === origin)))
+    }
+  }
+
   return out
 }
 

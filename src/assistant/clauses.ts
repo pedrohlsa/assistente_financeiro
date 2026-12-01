@@ -1133,6 +1133,11 @@ function payerBeforeAmount(text: string): string {
   return name ? `${name} me pagou ${receipt[2]} ${receipt[3]}` : text
 }
 
+function spokenPixPaid(text: string): string {
+  return text.replace(/\b(?:(n[ãa]o|nem|nunca|n)\s+)?me\s+fez\s+(?=(?:um|o)\s+pix\b)/i,
+    (spoken, denied) => denied ? spoken : 'me mandou ')
+}
+
 function readReceivedPayment(text: string): { action: IncomeAction; uncertain: boolean; creditSource: boolean; pix: boolean } | undefined {
   const payer = actualPayer(text)
   const viaPix = RECEIVED_BY_PIX.map(re => payer.body.match(re)).find(Boolean)
@@ -1826,7 +1831,8 @@ export function analyzeMessage(
         || (/\b(?:pix|transferi|mandei|enviei)\b/i.test(part.text) && OWN_ACCOUNTS.test(part.text)))
     const receiptMention = RECIPIENT_OF_PAYMENT.test(part.text) || /\brecebi\b[^.;!?]*\bpix\b/i.test(part.text)
     const standalonePending = /^(?:o\s+)?(?:pix|dinheiro|pagamento)\s+/i.test(part.text) && PAYMENT_NOT_RECEIVED.test(part.text)
-    const paymentPending = standalonePending || PAYMENT_DENIED.test(part.text) || SOURCE_NOT_PAID.test(part.text) || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
+    const deniedSpokenPix = !opts?.driver && /\b(?:n[ãa]o|nem|nunca)\s+me\s+fez\s+(?:um|o)\s+pix\b/i.test(part.text)
+    const paymentPending = deniedSpokenPix || standalonePending || PAYMENT_DENIED.test(part.text) || SOURCE_NOT_PAID.test(part.text) || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
       || (/\b(?:mas|por[ée]m|s[oó]\s+que)\s*$/i.test(part.text) && PAYMENT_NOT_RECEIVED.test(following))))
     const businessPayment = opts?.business && !isQuestion && !negated
       ? parseBusinessEntry(part.text, spokenPayerName) : undefined
@@ -1958,7 +1964,7 @@ export function analyzeMessage(
     const sentAmount = pixSent ? parseFirstAmount(pixSent[1]) : NaN
     const closedPix = sentAmount > 0 || (previousPix && PIX_CONTEXT_DENIED.test(fala))
     if (closedPix) previousClause.ambiguity = undefined
-    const receivedPayment = !requestedPix && !isQuestion && !negated && !localExplanation ? readReceivedPayment(opts?.driver ? fala : payerBeforeAmount(fala)) : undefined
+    const receivedPayment = !requestedPix && !isQuestion && !negated && !localExplanation ? readReceivedPayment(opts?.driver ? fala : payerBeforeAmount(spokenPixPaid(fala))) : undefined
     const refundMention = REFUND_VERB.test(fala) || CREDIT_RETURN.test(fala)
     const caixaDoReembolso = REEMBOLSO_NA_CONTA.test(fala.replace(/[.!]+$/, '').trim())
     const creditoNaFatura = refundMention && !caixaDoReembolso && /\b(?:cart[ãa]o|fatura|cr[ée]dito)\b/i.test(fala)

@@ -8264,3 +8264,7 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 
 - “Paguei a conta de luz que chegou ontem 180” não retroage o pagamento para a chegada da conta. Mantém o valor e usa hoje quando não há outra data para o pagamento.
 - A asserção confere a data salva após confirmação. A mesma proteção vale para vencimento em “quitei o aluguel que vence dia quinze” e preserva “paguei ontem” quando o pagamento tem uma data própria.
+
+### Cliente que fez um Pix (`KN`)
+
+- “A cliente Ana me fez um Pix de trinta vírgula cinquenta reais” antes caía na ajuda. Agora propõe o recebimento de R$ 30,50 com a origem. Também são cobertos centavos implícitos, valor inteiro, negação e futuro.
