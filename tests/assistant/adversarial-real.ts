@@ -16936,6 +16936,34 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // GBE — o novo período curto se aplica às duas plataformas da consulta anterior.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 201.11, date: today },
+      { type: 'income', category: 'corridas', description: '99', amount: 144.22, date: today },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 175.73, date: '2026-11-24' },
+      { type: 'income', category: 'corridas', description: '99', amount: 91.2, date: '2026-11-24' },
+      { type: 'income', category: 'corridas', description: '99', amount: 149.99, date: '2026-11-15' },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 320.15, date: '2026-10-20' },
+      { type: 'income', category: 'corridas', description: '99', amount: 197.49, date: '2026-10-20' },
+    ] })
+    for (const [i, [question, followUp, period, expected, forbidden]] of ([
+      ['quanto fiz na Uber essa semana e na 99 semana passada?', 'e hoje?', 'hoje', ['201,11', '144,22'], '376,84'],
+      ['quanto fiz na Uber ontem e na 99 hoje?', 'e no mês passado?', 'mês passado', ['320,15', '197,49'], '144,22'],
+      ['compare na Uber este mês com na 99 mês passado', 'e ontem?', 'ontem', ['175,73', '91,20'], '320,15'],
+      ['quanto fiz na Uber essa semana e na 99 semana passada?', 'e amanhã?', 'amanhã', ['ainda é futuro'], '376,84'],
+    ] as const).entries()) {
+      const before = await orchestrate({ state, today, message: question, remoteEnabled: false })
+      const after = await orchestrate({ state, today, message: followUp, focus: before.focus, remoteEnabled: false })
+      const reply = after.response.reply
+      out.push(result('GBE-novo-periodo-para-os-apps-' + i, { question, before: before.response, after: after.response },
+        'Consulta as plataformas anteriores no novo período ou explica o período futuro',
+        before.response.mode === 'answer' && after.response.mode === 'answer' && !after.response.actions.length
+        && reply.includes(period) && expected.every(value => reply.includes(value)) && !reply.includes(forbidden)))
+    }
+  }
+
   return out
 }
 

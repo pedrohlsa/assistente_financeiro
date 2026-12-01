@@ -27,7 +27,7 @@ import { PEDE_APAGAR, analyzeMessage, appAntesDoValor, contestsProposal, datesMe
 import { categoryDilemma, outOfPatternWarning, withLearnedCategory, withLearnedSpelling } from './learning'
 import { explainRequest } from './explain'
 import { answerConversation, gastoEntreDois, isFocusFresh, looksLikeFollowUp } from './conversation'
-import { answerDailyWorkCheck, compareRideApps, driverInsight, matchesStatedValue, PEDE_FOLGA_NO_DIA, PEDE_MINIMO_POR_KM, rideAppFollowUp } from './driverInsights'
+import { answerDailyWorkCheck, compareRideApps, readRideAppView, driverInsight, matchesStatedValue, PEDE_FOLGA_NO_DIA, PEDE_MINIMO_POR_KM, rideAppFollowUp } from './driverInsights'
 import { buildRemoteConversation } from './conversation/remoteContext'
 import type { RemoteConversationContext, RemoteTurnRelation } from './conversation/remoteContext'
 import { buildTurnPlan, hasBlock } from './semantic/turn'
@@ -3790,15 +3790,21 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     const view = isFocusFresh(input.focus) && input.focus?.last === 'period-view' ? input.focus.lastPeriodView : undefined
     const said = view ? normalizeQuestion(input.message).replace(/[.!?]+$/, '').trim().match(/^e\s+(.+)$/)?.[1] : undefined
     const period = said ? parsePeriod(said, today) : undefined
-    const followUp = view && said && (period?.span ?? period?.matched) === said ? view : undefined
+    const periodText = period?.span ?? period?.matched
+    const appDay = !period && view?.kind === 'ride-apps' && said ? findDate(said, today) : undefined
+    const isAppPeriod = view?.kind === 'ride-apps' && said
+      && (periodText === said.replace(/^(?:no|na|em)\s+/, '') || (appDay?.kind === 'future' && appDay.text === said))
+    const followUp = view && said && (periodText === said || isAppPeriod) ? view : undefined
     const appFollowUp = view?.kind === 'ride-apps' && said ? rideAppFollowUp(view.question, said) : undefined
     const question = followUp ? `${followUp.question} ${said}`
       : appFollowUp ? [appFollowUp, view?.periodText].filter(Boolean).join(' ') : input.message
     const kind = followUp?.kind ?? 'ride-apps'
     const readView = (state: AppState) => kind === 'movements' ? listaDeLancamentos(state, question, today) : compareRideApps(state, question, today)
-    const reply = readView(input.state)
+    const appView = kind === 'ride-apps' ? readRideAppView(input.state, question, today) : undefined
+    const reply = kind === 'movements' ? readView(input.state) : typeof appView === 'string' ? appView : appView?.reply
+    const focusQuestion = typeof appView === 'object' ? appView.questionForCommonPeriod : question
     if (reply) return withPendingAnswer(input, {
-      draft: null, focus: periodViewFocus(input.focus, kind, question, today),
+      draft: null, focus: periodViewFocus(input.focus, kind, focusQuestion, today),
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply },
     }, today, readView)
   }

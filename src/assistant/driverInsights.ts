@@ -503,7 +503,9 @@ function fallbackRideAppDate(text: string, today: string): QueryPeriod | undefin
   return { from: day.date, to: day.date, label, grain: 'day', future: day.kind === 'future' || day.date > today }
 }
 
-function rideAppIncomeInSeparatePeriods(state: AppState, text: string, today: string): string | undefined {
+type RideAppComparisonView = { reply: string; questionForCommonPeriod: string }
+
+function rideAppIncomeInSeparatePeriods(state: AppState, text: string, today: string): RideAppComparisonView | undefined {
   const parts = text.split(/\s+(?:e|com|contra|versus|vs\.?)\s+/)
   if (parts.length !== 2) return undefined
   const [first, second] = parts.map(part => {
@@ -521,10 +523,14 @@ function rideAppIncomeInSeparatePeriods(state: AppState, text: string, today: st
     return label + (amount ? fmtBRL(amount.value) : 'sem receita registrada')
   })
   const scope = [first, second].every(({ period }) => period.grain === 'day') ? 'dias' : 'períodos'
-  return 'Receitas registradas nos ' + scope + ' pedidos.\n\n' + rows.join('\n')
+  const appScopes = [first, second].map(({ app }) => (app === 'Uber' || app === '99' ? 'na ' : 'no ') + app)
+  return {
+    reply: 'Receitas registradas nos ' + scope + ' pedidos.\n\n' + rows.join('\n'),
+    questionForCommonPeriod: 'quanto ganhei ' + appScopes.join(' e '),
+  }
 }
 
-export function compareRideApps(state: AppState, input: string, today: string): string | undefined {
+export function readRideAppView(state: AppState, input: string, today: string): string | RideAppComparisonView | undefined {
   if (!isDriver(state.settings) || !/\b(?:uber|99|noventa|in\s*drive[r]?|i\s*food|rappi|apps?|aplicativos?|plataformas?)\b/i.test(input)) return undefined
   const t = normalizeName(normalizeNumberWords(input).text).trim().replace(/^(e\s+)?(?:qto|qnto|qt)\s+/, '$1quanto ')
   const allAppsTotal = /^quanto\s+(?:eu\s+)?(?:ganhei|recebi|caiu|entrou|faturei)\b[^?,;]*\bsomando\s+todos\s+os\s+(?:apps|aplicativos)\s*\??$/.test(t)
@@ -628,6 +634,11 @@ export function compareRideApps(state: AppState, input: string, today: string): 
     ? `• ${name}: ${fmtBRL(value.value)} em ${value.count} ${value.count === 1 ? 'registro' : 'registros'}`
     : `• ${name}: sem receita registrada no período`)
   return [lead, lines.join('\n'), ...(advice ? ['Esses são os valores recebidos. Para comparar o rendimento por hora, faltam as horas separadas por plataforma.'] : [])].join('\n\n')
+}
+
+export function compareRideApps(state: AppState, input: string, today: string): string | undefined {
+  const view = readRideAppView(state, input, today)
+  return typeof view === 'string' ? view : view?.reply
 }
 
 function porPlataforma(s: AppState, today: string): string {

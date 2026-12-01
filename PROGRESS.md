@@ -8344,3 +8344,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Quanto fiz na Uber ontem e na 99 amanhã?” mostra o histórico da Uber de ontem e indica amanhã como período futuro da 99. Antes, os valores de ontem podiam sair como resposta para as duas.
 - A regra vale para dias, semanas e meses futuros. Quando a mesma data futura é pedida para os dois aplicativos, a consulta avisa sobre o período e fica sem lançamentos.
 - Em 144 consultas simuladas, a plataforma e o dia realizados ficaram corretos. Nenhuma mostrou valores carregados no período futuro.
+
+### Novo período na continuação de uma comparação (`GBE`)
+
+- Após comparar “Uber essa semana e 99 semana passada”, “e hoje?” consulta as duas plataformas em hoje. Antes, a Uber podia continuar com a semana e só a 99 mudar de dia.
+- O mesmo acontece com “e ontem?” ou “e no mês passado?”. “E amanhã?” explica que o período ainda é futuro.
+- Foram 72 conversas avulsas com combinações de app, período inicial e novo período. Os valores de cada aplicativo foram conferidos contra o histórico.

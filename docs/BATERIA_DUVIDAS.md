@@ -10,7 +10,7 @@
 | “tenho 800 na conta e 150 em dinheiro” | Propôs só o saldo de R$ 800 e não disse nada dos R$ 150. | O app tem um saldo só. Falta decidir se soma os dois ou avisa que o dinheiro em espécie ficou de fora. (Claude, 29/11) |
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
-| “quanto fiz na Uber essa semana e na 99 semana passada?” seguido de “e hoje?” | Mudou só o período da 99. | A nova consulta deve deixar claro se está usando o novo período para as plataformas pedidas. |
+| “abasteci 25,5 litros a 5,87 e paguei 150,00” | Propôs o abastecimento calculado de R$ 149,69 e mais uma despesa de R$ 150,00. | Se o valor digitado for o pagamento do abastecimento, só esse gasto deve ser lançado. |
 
 ## Negócio próprio
 
