@@ -971,6 +971,13 @@ export function extractOrigins(originalClause: string): { value: string; at: num
   for (const m of originalClause.matchAll(new RegExp(String.raw`\bd[ao]s?\s+((?:${ORIGIN_NOUNS})\s+(?:d[aeo]s?\s+)?(?:(?:dona|seu|sr|sra|dr|dra)\.?\s+)?(?!(?:que|onde|aonde)(?![\wçãõáéíóúâê]))[\wçãõáéíóúâê\d]+)`, 'gi'))) {
     if (m.index !== undefined) add(m[1], m.index, m.index + m[0].length)
   }
+  // "Material NA casa 1", "tinta PRA casa 2": o imóvel com identificador é a
+  // fonte do gasto. Só com número ou nome próprio — "na casa da minha mãe" e
+  // "pra casa" sozinhos não são origem nenhuma.
+  for (const m of originalClause.matchAll(/\b(?:n[ao]s?|pr[ao]|para\s+[ao])\s+((?:[cC]asa|[aA]partamento|[aA]pto|[kK]itnet|[kK]itinete|[lL]oja|[sS]ala|[iI]m[óo]vel)\s+(?:\d{1,3}|[A-ZÀ-Ý][\wçãõáéíóúâê]+))(?![\wçãõáéíóúâê])/g)) {
+    // "Uma corrida PRA Casa 2" é o destino da viagem, não a fonte.
+    if (m.index !== undefined && !/\b(?:corridas?|viagens?|entregas?|fretes?|carretos?|levei|deixei|busquei)\b[^,.;]*$/i.test(originalClause.slice(0, m.index))) add(m[1], m.index, m.index + m[0].length)
+  }
   // A fonte como SUJEITO de quem pagou: "a Casa 1 pagou 1800".
   for (const m of originalClause.matchAll(new RegExp(String.raw`^\s*(?:[aA]|[oO])\s+((?:[cC]asa|[kK]itnet|[aA]partamento|[aA]pto|[lL]oja|[sS]ala)\s+[\wçãõáéíóúâê\d]+|[cC]liente\s+[A-ZÀ-Ý][\wçãõáéíóúâê]+)(?=\s+(?:j[áa]\s+)?(?:me\s+)?pag(?:ou|aram)\b)`, 'g'))) {
     if (m.index !== undefined) add(m[1], m.index, m.index + m[0].length)
@@ -1771,6 +1778,9 @@ export function analyzeMessage(
   // perguntar se "semana que vem" já tinha acontecido — e a entrada se perdia.
   const comResto = (opts?.driver ? input.trim() : separaRestoDepois(input.trim()))
     // "Recebi 120 no cartão, A MAQUININHA COBROU 5": a taxa é um gasto do salão.
+    // "A Casa 2 pagou SÓ 1000": o advérbio entre o verbo e o valor quebrava a
+    // leitura, e a frase caía na ajuda.
+    .replace(opts?.driver ? /(?!)/ : /\b((?:me\s+)?(?:pagou|pagaram|depositou|depositaram|transferiu|mandou))\s+(?:s[oó]|apenas|somente)\s+(?=(?:r\$\s*)?\d)/gi, '$1 ')
     .replace(opts?.business ? /\s*[,;]\s*(?:e\s+)?(?:a\s+)?maquininha\s+(?:me\s+)?(?:cobrou|comeu|descontou|tirou|levou|ficou\s+com)\s+(?:r\$\s*)?(\d+(?:[.,]\d+)?)(?:\s+reais)?/i : /(?!)/, '. taxa da maquininha $1')
   const report = opts?.driver ? expandPricedRidesInReport(input.trim(), today) : comResto
   const normalizedReport = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(report, today)) : report)

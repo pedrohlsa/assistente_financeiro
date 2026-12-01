@@ -27,7 +27,7 @@
 import type { AppState } from '../../models/types'
 import { CATEGORY_KEYWORDS, usableCategories, guessCategory } from '../../data/categories'
 import { addDays, fmtBRL, fromISO, parseMoney, todayISO, toISO } from '../../utils/format'
-import { normalizeName, sentenceCase } from '../../utils/text'
+import { normalizeName, sentenceCase, singularDoServico } from '../../utils/text'
 import { isBusiness, isDriver } from '../../services/profile'
 import { spokenPayerName } from '../clauses'
 import { buildPersonalModel, adaptiveEnabled } from '../personalModel'
@@ -285,6 +285,26 @@ export function looksLikeDataQuestion(input: string): boolean {
   return PEDE_DADO.some(re => re.test(t))
 }
 
+const NAO_E_SERVICO = /^(?:reais|real|vezes|parcelas|lancamentos|registros|movimentacoes|dias|horas|viagens|corridas|entregas|semanas|meses|anos|gastos|despesas|saidas|atendimentos|clientes|servicos|procedimentos|quilometros|litros|vendas|pessoas|contas|metas|compras|coisas|vez)$/
+
+/**
+ * "Quantas manicures eu fiz", "quantas vezes fiz sobrancelha": a contagem de
+ * UM serviço. Sem a preposição o leitor de alvo não via o serviço, e a
+ * resposta contava todos os atendimentos do mês.
+ */
+function contagemDeServicoFeito(t: string): string {
+  const quantos = t.match(/\bquant(?:os|as)\s+([a-z]{4,}(?:\s+de\s+[a-z]{4,})?)\s+(?:eu\s+)?(fiz|atendi|fizemos|realizei)\b/)
+  if (quantos && !NAO_E_SERVICO.test(quantos[1].split(' ')[0])) {
+    return t.replace(quantos[0], `quantas vezes ${quantos[2]} de ${singularDoServico(quantos[1])}`)
+  }
+  const vezes = t.match(/\bquantas\s+vezes\s+(?:eu\s+)?(fiz|atendi|realizei)\s+([a-z]{4,}(?:\s+de\s+[a-z]{4,})?)\b/)
+  if (vezes && !NAO_E_SERVICO.test(vezes[2].split(' ')[0]) && !ESTRUTURAIS.has(vezes[2].split(' ')[0])
+    && !VOCABULARIO_DA_PERGUNTA.test(vezes[2].split(' ')[0]) && !/^(?:mais|menos|isso|esse|essa|este|esta|hoje|ontem)$/.test(vezes[2].split(' ')[0])) {
+    return t.replace(vezes[0], `quantas vezes ${vezes[1]} de ${singularDoServico(vezes[2])}`)
+  }
+  return t
+}
+
 // ---------------------------------------------------------------------------
 // Consumo de trechos
 // ---------------------------------------------------------------------------
@@ -333,9 +353,18 @@ const GASTO = /\bgast(?:ei|o|ou|ando|os?|ar)\b|\bpag(?:uei|o|ou|amento)\b|\btorr
  */
 // "Vou receber", "vai entrar", "quanto ganha": o futuro e o infinitivo também
 // são entrada. Sem eles, "quanto vou receber esse mês" dava o total GASTO.
-const ENTRADA = /\bganh(?:ei|o|ou|ar|a|amos)\b|\breceb(?:i|o|er|e|eu|emos|endo)\b|\bentr(?:ou|ada|adas|aram|ar|a|am)\b|\bfatur(?:ei|o|amento|ou)\b|\breceitas?\b|\brenda\b|\bvend(?:i|as?)\b|\brend(?:e|eu|er|o|imento)\b|\b(?:pra|para)\s+(?:rodar|trabalhar)\b|\bfa(?:co|z(?:endo|er))\b|\bfiz\b|\btir(?:ei|o|ou)\b|\b(?:to|tou|tô|estou|ta|tá|esta|está|tava|estava|tamo|estamos)\s+(?:tirando|ganhando|faturando|lucrando|fazendo)\b|\bganhando\b|\bfaturando\b|\bd[aá]\s+mais\b|\bme\s+d[aá](?![\wÀ-ÿ])/
+const ENTRADA = /\bganh(?:ei|o|ou|ar|a|amos)\b|\breceb(?:i|o|er|e|eu|emos|endo)\b|\bentr(?:ou|ada|adas|aram|ar|a|am)\b|\bfatur(?:ei|o|amento|ou)\b|\breceitas?\b|\brenda\b|\bvend(?:i|as?)\b|\brend(?:e|eu|er|o|imento)\b|\b(?:pra|para)\s+(?:rodar|trabalhar)\b|\bfa(?:co|z(?:endo|er))\b|\bfiz\b|\btir(?:ei|o|ou)\b|\b(?:to|tou|tô|estou|ta|tá|esta|está|tava|estava|tamo|estamos)\s+(?:tirando|ganhando|faturando|lucrando|fazendo)\b|\bganhando\b|\bfaturando\b|\bd[aá]\s+mais\b|\bme\s+d(?:[aá]|eu)(?![\wÀ-ÿ])/
 const GUARDADO = /\bguard(?:ei|o|ado|ar)\b|\bseparei\b|\breservei\b|\bpoup(?:ei|ou|ado|ar)\b|\beconomiz(?:ei|ou|amos|ado|ar)\b|\bjunt(?:ei|ou|amos|ado|ar)\b/
 const CONTAGEM_DE_REGISTROS = /\bquant(?:os|as)\s+(?:lancamentos|registros|movimentacoes)\b/
+const CONTAGEM_DE_ATENDIMENTOS = /\bquant(?:os|as)\s+(?:atendimentos?|procedimentos?|servicos?|clientes\s+(?:eu\s+)?atendi)\b/
+const TICKET_MEDIO = /\bticket\s+medio\b|\bvalor\s+medio\s+(?:por|de\s+cada|do)\s+(?:atendimento|cliente|servico)\b|\bmedia\s+por\s+(?:atendimento|cliente|servico)\b/
+const ROTULO_ATENDIMENTOS = 'Atendimentos'
+const ROTULO_TICKET = 'Ticket médio por atendimento'
+const ROTULO_POR_SERVICO = 'Recebido por serviço'
+/** "Qual serviço dá mais dinheiro", "quanto rendeu cada serviço": ranking pelo que foi feito. */
+const GRUPO_DE_SERVICO = /\b(?:qual|que)\s+(?:tipo\s+de\s+)?(?:servico|procedimento|atendimento)\b|\b(?:por|cada|de\s+cada)\s+(?:servico|procedimento)\b/
+/** "Descontando os gastos" pede o LÍQUIDO; lido como exclusão, virava o filtro de texto "gastos". */
+const DESCONTANDO_GASTOS = /\b(?:descontando|tirando|abatendo|menos|sem\s+contar|ja\s+descontad[oa]s?)\s+(?:[oa]s\s+)?(?:gastos|despesas|custos)(?:\s+(?:dela|dele|delas|deles|de\s+cada\s+uma?))?\b(?!\s+(?:de|do|da|dos|das|com|em|no|na)\b)/
 const RESULTADO = /\blucr(?:ei|o|ou)\b|\bcompens(?:a|ou|am)\b|\blimp[oa]s?\b|\bsobr(?:ou|a|as|ando)\b|\bliquido\b|\bresultado\b|\bmelhor\s+mes\b|\bpior\s+mes\b|\bmelhor\s+semana\b|\bpior\s+semana\b|\bmelhor\s+dia\b|\bpior\s+dia\b/
 
 /**
@@ -376,7 +405,7 @@ function lerMetrica(t: string, driver = false): { valor: MetricaLida; matched: s
     ? tipoBaseDe(direcaoDosRegistros) : ['income', 'expense', 'saving']
 
   const tabela: [RegExp, MetricaLida][] = [
-    [/\b(?:com\s+)?(?:mais|maior)\s+frequencia\b|\bmais\s+frequente\b|\bque\s+(?:eu\s+)?mais\s+(?:faco|repito)\b/,
+    [/\b(?:com\s+)?(?:mais|maior)\s+frequencia\b|\bmais\s+frequente\b|\bque\s+(?:eu\s+)?mais\s+(?:faco|repito)\b|\b(?:qual|que)\s+(?:servico|procedimento|atendimento)\s+(?:eu\s+)?(?:mais\s+(?:faco|fiz|sai|saiu)|(?:faco|fiz|sai|saiu)\s+mais)\b/,
       { metric: 'count', txType: tipo, group: 'description', order: 'count-desc', limit: 5, label: 'Mais frequente' }],
     // "Quantas vezes eu fui no bar E QUANTO DEU": duas medidas. A soma
     // responde as duas — a resposta traz a contagem na linha da base —, e a
@@ -384,6 +413,10 @@ function lerMetrica(t: string, driver = false): { valor: MetricaLida; matched: s
     [/\bquantas?\s+vezes\b(?=.*\be\s+quanto\s+(?:deu|foi|gastei|saiu|custou|paguei)\b)/,
       { metric: 'sum', txType: tipo, label: rotuloBase }],
     [CONTAGEM_DE_REGISTROS, { metric: 'count', txType: tiposDosRegistros, label: 'Quantidade' }],
+    // Salão: "quantos atendimentos fiz" é CONTAGEM de serviço, não o total em
+    // reais — que era o que voltava, com o rótulo "Total recebido".
+    [CONTAGEM_DE_ATENDIMENTOS, { metric: 'count', txType: ['income'], label: ROTULO_ATENDIMENTOS }],
+    [TICKET_MEDIO, { metric: 'avg', txType: ['income'], label: ROTULO_TICKET }],
     [/\bquant(?:os|as)\s+(?:gastos|despesas|saidas)\b/, { metric: 'count', txType: ['expense'], label: 'Quantidade' }],
     [/\bquantas?\s+vezes\b/, { metric: 'count', txType: tipo, label: 'Quantidade' }],
     [/\bquantas?\s+parcelas\b/, { metric: 'count', txType: tipo, label: 'Parcelas' }],
@@ -535,6 +568,9 @@ function lerGrupo(t: string, driver: boolean): { valor: QueryGroup; matched: str
     [/\bqual\s+cartao\b|\bpor\s+cartao\b|\bcartao\s+(?:esta|mais)\b|\bqual\s+(?:dos\s+)?(?:meus\s+)?cartoes\b/, 'card'],
     [/\bde\s+(?:cada\s+pessoa|quem(?:\s+eu)?\s+(?:mais\s+)?receb(?:i|o))\b|\bquem\s+me\s+pag(?:ou|a)\s+mais\b/, 'origin'],
     [/\bqual\s+(?:casa|imovel|cliente|origem|fonte)\b|\bpor\s+(?:origem|imovel|cliente)\b/, 'origin'],
+    // "Quanto rendeu CADA casa": devolvia o total de todas, sem separar.
+    [/\b(?:(?:d[eo]|em|n[ao]|por|pra|para)\s+)?cada\s+(?:casa|imovel|apartamento|apto|kitnet|kitinete|cliente|inquilin[oa]|sala|loja)\b|\bpor\s+(?:casa|apartamento|inquilin[oa])\b|\bqual\s+(?:d[ao]s\s+)?(?:minhas\s+|meus\s+)?(?:casas|imoveis|apartamentos|clientes|inquilin[oa]s)\b/, 'origin'],
+    [GRUPO_DE_SERVICO, 'description'],
     [/\bqual\s+meta\b|\bpor\s+meta\b|\bmeta\s+(?:esta\s+)?mais\s+per/, 'goal'],
     // "O que mais aumentou?" pede um RANKING por categoria. Sem esta regra o
     // agrupamento ficava em `none`, a ordenação por diferença não tinha o que
@@ -802,6 +838,10 @@ function exactPayers(state: AppState, text: string): { names: string[]; consumed
     if (!name || ESTRUTURAIS.has(name) || /^(?:ele|ela|eles|elas|uber|99|indrive|in drive|banco|cartao|conta|pix)$/.test(name)) return undefined
     const known = state.transactions.find(tx => tx.type === 'income' && normalizeName(tx.origin) === name)?.origin
     if (known) return known
+    // "Quanto recebi DE MANICURE": o serviço que ele grava na descrição, não
+    // uma pagadora chamada Manicure — que não existia, e a resposta era "nada".
+    const servico = new RegExp(`(?:^|\\s)${escapaRegex(singularDoServico(name))}`)
+    if (state.transactions.some(tx => tx?.type === 'income' && servico.test(normalizeName(tx.description)))) return undefined
     return spokenPayerName(name)
   })
   return names.every((name): name is string => !!name)
@@ -1051,6 +1091,8 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
     const outro = /^(?:passad[oa]|anterior)$/.test(cmpSeparado[2]) ? unidade : cmpSeparado[2]
     t0 = t0.replace(cmpSeparado[0], `${cmpSeparado[1]} comparado com ${outro}`)
   }
+  t0 = t0.replace(DESCONTANDO_GASTOS, 'liquido')
+  if (!driver) t0 = contagemDeServicoFeito(t0)
   const recognized: string[] = []
   const rest = new Restante(t0)
   const periodoVago = /\b(?:nos?\s+)?ultimos\s+meses\b/.test(t0)
@@ -1270,6 +1312,15 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
       period = janelaParaGrupo(group, hoje)
         || (habito ? { from: addDays(hoje, -89), to: hoje, label: 'nos últimos 90 dias', grain: 'day' as const } : currentMonthToDate(hoje))
       if (habito) periodoExplicito = true
+      // "Qual casa me dá mais", "qual serviço rende mais": hábito, não o mês
+      // corrente. No começo do mês o ranking coroava quem pagou primeiro.
+      const rankingDeFonte = (group === 'origin' || (group === 'description' && GRUPO_DE_SERVICO.test(t0)))
+        && /\b(?:mais|menos|melhor|pior|maior|menor)\b|\bme\s+da\b|\brende\b|\bpaga\b|\btraz\b|\bcompensa\b/.test(t0)
+      if (rankingDeFonte) {
+        const d = fromISO(hoje)
+        period = { from: toISO(new Date(d.getFullYear(), d.getMonth() - 2, 1)), to: hoje, label: 'nos últimos 3 meses', grain: 'month' }
+        periodoExplicito = true
+      }
       if (group === 'month' || group === 'week' || group === 'day' || group === 'weekday' || group === 'month-half' || group === 'monthday') {
         // Janela ampliada por causa do agrupamento: perguntar "qual mês foi o
         // pior" olhando só o mês atual devolveria um ranking de um item só.
@@ -1599,6 +1650,17 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
     if (source === 'plans') period = janelaAberta(hoje)
   }
   if (source === 'goals' && !/\bconclui|\bterminad|\btodas\b/.test(t0)) filter.status = ['open']
+
+  // Atendimento é receita da categoria Atendimentos: venda de produto não é
+  // serviço, e o ranking de serviço não pode coroar "Venda de esmalte".
+  const servicoFeito = metrica.valor.label === ROTULO_ATENDIMENTOS || metrica.valor.label === ROTULO_TICKET
+    || (group === 'description' && GRUPO_DE_SERVICO.test(t0))
+  if (servicoFeito && source === 'transactions' && !GASTO.test(t0)) {
+    filter.txType = ['income']
+    if (metric === 'sum') metrica.valor.label = group === 'description' ? ROTULO_POR_SERVICO : 'Total recebido'
+    if (!filter.text && !filter.categories?.length
+      && usableCategories(state.categories || []).some(c => c.id === 'atendimentos' && c.type === 'income')) filter.categories = ['atendimentos']
+  }
 
   // A compra citada pelo nome ("parcelas da geladeira") é o filtro do
   // parcelamento. Cartão com esse nome já foi lido acima e não é compra.
@@ -1936,7 +1998,13 @@ function rotulo(
     ...(filter.excludeCardNames || []),
   ]
   if (fora.length) extras.push(`sem ${fora.length > 1 ? `${fora.slice(0, -1).join(', ')} e ${fora[fora.length - 1]}` : fora[0]}`)
-  const cabeca = nome ? `${base} - ${nome}` : base
+  // O rótulo do salão já diz "atendimento": "Atendimentos - Atendimentos" repetia.
+  const doSalao = m.label === ROTULO_ATENDIMENTOS || m.label === ROTULO_TICKET || m.label === ROTULO_POR_SERVICO
+  const servicoContado = source === 'transactions' && m.label === 'Quantidade' && filter.txType?.length === 1 && filter.txType[0] === 'income'
+    && !!filter.text && (state.transactions || []).some(t => t?.category === 'atendimentos' && normalizeName(t.description).includes(normalizeName(singularDoServico(filter.text!))))
+  const cabeca = servicoContado ? `Atendimentos de ${nome!.toLowerCase()}`
+    : doSalao && (!nome || nome === cat) ? base
+      : nome ? `${base} - ${nome}` : base
   return extras.length ? `${cabeca} ${extras.join(' ')}` : cabeca
 }
 

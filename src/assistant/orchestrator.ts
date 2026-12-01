@@ -8,7 +8,7 @@
 // resolvido, e só o que sobrou justifica chamar a IA remota — que reconcilia,
 // nunca duplica.
 
-import type { AppState, AssistantJournalEntry, FinancialGoal, ParsedAction, Transaction } from '../models/types'
+import type { AppState, AssistantJournalEntry, FinancialGoal, ParsedAction, RecurringExpense, Transaction } from '../models/types'
 import { isRevertFailure, lastReversibleBatch, revertBatchPure } from './journal'
 import { editActionFor, findEditCandidates, parseEditRequest, parseSpokenCorrection } from './editSaved'
 import type { EditableTxField } from './editSaved'
@@ -3344,8 +3344,59 @@ function recurringLinkChoice(
   }
 }
 
+/** "Parte de Aluguel Casa 2": a parte já recebida desta ocorrência, ainda sem baixa. */
+function partesRecebidas(state: AppState, rec: RecurringExpense, dueDate: string, today: string): Transaction[] {
+  const origem = normalizeName(rec.origin)
+  const desde = addDays(dueDate, -20)
+  return (state.transactions || []).filter(t => t && t.type === 'income' && !t.recurringId
+    && /^parte\s+d[aeo]s?\s/i.test(t.description || '') && t.date >= desde && t.date <= today
+    && (origem ? normalizeName(t.origin) === origem : normalizeName(t.description).endsWith(normalizeName(rec.name))))
+}
+
+/**
+ * Entrada prevista recebida pela METADE. Confirmar a ocorrência com o valor
+ * dito dava baixa no mês inteiro: os R$ 2.000 que faltavam sumiam da previsão
+ * sem ninguém dizer que tinham sido perdoados. A parte vira entrada avulsa
+ * ("Parte de …") e a previsão continua aberta; a parte que completa o valor
+ * confirma a ocorrência.
+ */
+function aluguelParcial(
+  state: AppState, payment: RecurringStatement, action: ParsedAction,
+  p: { rec: RecurringExpense; dueDate: string }, caps: AssistantCapabilities, today: string, date?: string, mensagem = '',
+): RecurringResolution | undefined {
+  if (action.kind !== 'recurring-confirm' || payment.amount === undefined || !(payment.amount < p.rec.amount - 0.009)) return undefined
+  const partes = partesRecebidas(state, p.rec, p.dueDate, today)
+  const jaRecebido = Math.round(partes.reduce((n, t) => n + t.amount, 0) * 100) / 100
+  const falta = Math.round((p.rec.amount - jaRecebido - payment.amount) * 100) / 100
+  const nome = sentenceCase(p.rec.name)
+  if (jaRecebido > 0 && Math.abs(falta) <= 0.009) {
+    return { action, note: `Com ${fmtBRL(jaRecebido)} já recebidos (${partes.map(t => brDate(t.date)).join(', ')}), estes ${fmtBRL(payment.amount)} completam ${nome}, vencimento ${brDate(p.dueDate)}, de ${fmtBRL(p.rec.amount)}. A proposta confirma o restante e fecha esse vencimento.` }
+  }
+  if (falta <= 0.009) return undefined
+  const parte = validateAction({
+    kind: 'income', amount: payment.amount, category: p.rec.category, description: `Parte de ${p.rec.name}`,
+    ...(p.rec.origin ? { origin: p.rec.origin } : {}), ...(date ? { date } : {}),
+  }, caps, today)
+  if (isValidationFailure(parte)) return undefined
+  // "O resto ele paga semana que vem", "pagou só 1000", "metade do aluguel":
+  // a frase já respondeu a pergunta.
+  if (/\b(?:o\s+resto|restante|metade|parte|so|apenas|somente|faltou|faltam?|adiant\w*)\b/.test(normalizeName(mensagem))) {
+    return { action: parte.action, note: `A proposta lança essa entrada como parte de ${nome}: faltam ${fmtBRL(falta)} de ${fmtBRL(p.rec.amount)}. O vencimento continua em aberto até o resto entrar.` }
+  }
+  return {
+    clarification: {
+      field: 'recurring-partial',
+      question: `${nome} está cadastrado em ${fmtBRL(p.rec.amount)}${jaRecebido > 0 ? ` e você já recebeu ${fmtBRL(jaRecebido)} dele` : ''}. Esses ${fmtBRL(payment.amount)} foram só uma parte?`,
+      options: [
+        { value: 'parte', label: `Foi uma parte, faltam ${fmtBRL(falta)}`, actions: [parte.action] },
+        { value: 'tudo', label: `Foi tudo: fechar com ${fmtBRL(payment.amount)}`, actions: [action] },
+      ],
+    },
+  }
+}
+
 function resolveRecurringStatement(
-  state: AppState, payment: RecurringStatement, text: string, caps: AssistantCapabilities, today: string,
+  state: AppState, payment: RecurringStatement, text: string, caps: AssistantCapabilities, today: string, mensagem = text,
 ): RecurringResolution | null {
   // Uma parte paga pode entrar como despesa avulsa. Confirmar a ocorrência
   // daria baixa no vencimento inteiro, inclusive no saldo ainda a pagar.
@@ -3396,6 +3447,8 @@ function resolveRecurringStatement(
     },
   }
   const [{ action, pending: p }] = actions
+  const parcial = payment.kind === 'income' ? aluguelParcial(state, payment, action, p, caps, today, date, mensagem) : undefined
+  if (parcial) return parcial
   const link = action.kind === 'recurring-confirm' && recurringLinkChoice(state, action, today, { amount: payment.amount, date })
   if (link) return { clarification: link }
   const valueNote = payment.amount === undefined ? ` com o valor cadastrado (${fmtBRL(p.rec.amount)})`
@@ -4479,7 +4532,12 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
         },
       }
     }
-    const hit = invoiceChoice ? matchInvoiceChoice(pc.options, input.message) : pc.options.find(o => amountChoice
+    // "Esses R$ 1.000 foram só uma parte?" — a resposta digitada raramente
+    // repete o botão. "Não foi tudo" é parte; "não, foi tudo" e "não" são tudo.
+    const escolhaParcial = pc.field !== 'recurring-partial' ? undefined
+      : /^(?:1|sim|s|isso(?:\s+mesmo)?|(?:foi\s+)?(?:so\s+)?(?:uma\s+)?parte|(?:so\s+)?metade|nao\s+foi\s+tudo|faltou(?:\s.*)?|faltam?(?:\s.*)?|ainda\s+falta(?:\s.*)?|o\s+resto(?:\s.*)?|(?:ele|ela)\s+(?:ainda\s+)?(?:vai\s+pagar|paga)\s+o\s+resto(?:\s.*)?)$/.test(simpleAnswer) ? 'parte'
+        : /^(?:2|nao|n|nao,\s*(?:foi|era)\s+tudo|(?:foi|era)\s+(?:tudo|todo|o\s+total|o\s+valor\s+todo)|tudo|fechou|pode\s+fechar|fecha(?:r)?)$/.test(simpleAnswer) ? 'tudo' : undefined
+    const hit = invoiceChoice ? matchInvoiceChoice(pc.options, input.message) : pc.field === 'recurring-partial' ? pc.options.find(o => o.value === escolhaParcial) : pc.options.find(o => amountChoice
       ? (normalizeName(o.label) === simpleAnswer || (amount !== undefined && amount === parseMoney(o.label)))
       : gasChoice ? normalizeName(o.label) === gasLabel && !looksPast(input.message) && !looksLikeQuestion(input.message)
       : financialEvent || fixedBillChoice || fixedBillLink || dateChoice || pendingCorrection || directionChoice
@@ -5500,7 +5558,7 @@ Confirmar?`,
     const resolved = proposals.flatMap(c => {
       if (c.action.kind !== 'expense' && c.action.kind !== 'income') return [c]
       const clause = analysis.clauses.find(part => part.id === c.clauseId)
-      const fixed = resolveRecurringStatement(input.state, c.action, clause?.text || '', caps, today)
+      const fixed = resolveRecurringStatement(input.state, c.action, clause?.text || '', caps, today, input.message)
       if (!fixed) return [c]
       if (c.clauseId) unresolved = unresolved.filter(u => u.clauseId !== c.clauseId)
       addFixedBillResolution(fixed)

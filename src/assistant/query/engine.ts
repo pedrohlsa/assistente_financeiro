@@ -12,8 +12,8 @@ import { businessMovementBucket } from '../../services/profile'
 
 import type { AppState, TxType } from '../../models/types'
 import { catById } from '../../data/categories'
-import { addDays, fromISO, isCalendarDate, monthKey, monthShortLabel, todayISO, toISO } from '../../utils/format'
-import { normalizeName, sentenceCase, weekdayName } from '../../utils/text'
+import { addDays, fmtBRL, fromISO, isCalendarDate, monthKey, monthShortLabel, todayISO, toISO } from '../../utils/format'
+import { normalizeName, sentenceCase, singularDoServico, weekdayName } from '../../utils/text'
 import {
   cardById, cardInvoice, cardOutstanding, invoiceOpenAmount, planProgress,
 } from '../../services/cards'
@@ -73,6 +73,7 @@ function rowsOf(state: AppState, plan: AssistantQueryPlan, today: string): Query
           label: t.description || catById(state.categories, t.category).name,
           category: t.category, origin: t.origin, txType: t.type,
           platform: plataformaDe(t.description),
+          ...quantidadeDeAtendimentos(t),
         })
         if (!plan.businessScope && out.length >= MAX_ROWS) break
       }
@@ -384,9 +385,12 @@ function chaveDe(row: QueryRow, plan: AssistantQueryPlan, state: AppState): { ke
         ? { key: '1', label: 'começo do mês (dias 1 a 15)' }
         : { key: '2', label: 'fim do mês (dia 16 em diante)' }
     }
-    case 'description':
+    case 'description': {
       if (!row.label) return null
-      return { key: normalizeName(row.label), label: sentenceCase(row.label) }
+      // "3 manicures" e "Manicure" são o mesmo serviço.
+      const base = row.qty ? singularDoServico(row.label.replace(/^\d{1,2}\s+/, '')) : row.label
+      return { key: normalizeName(base), label: sentenceCase(base) }
+    }
     case 'goal':
       if (!row.goalId) return null
       return { key: row.goalId, label: row.label }
@@ -457,6 +461,20 @@ function numerador(soma: number, rows: QueryRow[], plan: AssistantQueryPlan): nu
   return entrada - saida
 }
 
+/**
+ * "Fiz 3 manicures de 45 cada" vira UM lançamento de R$ 135 com a descrição
+ * "3 manicures". Contar lançamentos dizia 1 atendimento onde houve três.
+ */
+function quantidadeDeAtendimentos(t: { type: string; category?: string; description?: string }): { qty?: number } {
+  if (t.type !== 'income' || t.category !== 'atendimentos') return {}
+  const n = Number(t.description?.match(/^(\d{1,2})\s+\p{L}/u)?.[1])
+  return n >= 2 && n <= 30 ? { qty: n } : {}
+}
+
+/** Linhas alinhadas com os valores: a quantidade de atendimentos; senão, a de lançamentos. */
+const quantidade = (valores: number[], rows: QueryRow[]): number =>
+  rows.length === valores.length ? rows.reduce((n, row) => n + (row.qty || 1), 0) : valores.length
+
 function aplicaMetrica(
   valores: number[], rows: QueryRow[], plan: AssistantQueryPlan, state: AppState,
   periodo: { from: string; to: string }, today: string,
@@ -464,8 +482,8 @@ function aplicaMetrica(
   const soma = valores.reduce((a, b) => a + b, 0)
   switch (plan.metric) {
     case 'sum': return soma
-    case 'count': return valores.length
-    case 'avg': return valores.length ? soma / valores.length : 0
+    case 'count': return quantidade(valores, rows)
+    case 'avg': return valores.length ? soma / quantidade(valores, rows) : 0
     case 'median': return mediana(valores)
     case 'min': return valores.length ? Math.min(...valores) : 0
     case 'max': return valores.length ? Math.max(...valores) : 0
@@ -842,7 +860,8 @@ export function runQuery(state: AppState, plan: AssistantQueryPlan, today = toda
       case 'value-asc': return a.value - b.value
       case 'date-asc': return a.key.localeCompare(b.key)
       case 'date-desc': return b.key.localeCompare(a.key)
-      case 'count-desc': return b.count - a.count
+      // Contagem com atendimentos agrupados ("3 manicures") ordena pela quantidade, não pelas linhas.
+      case 'count-desc': return plan.metric === 'count' ? b.value - a.value || b.count - a.count : b.count - a.count
       case 'delta-desc': return (b.delta ?? 0) - (a.delta ?? 0)
       case 'delta-asc': return (a.delta ?? 0) - (b.delta ?? 0)
       default: return b.value - a.value
@@ -861,6 +880,13 @@ export function runQuery(state: AppState, plan: AssistantQueryPlan, today = toda
     const found = new Set(rows.map(row => normalizeName(row.origin)))
     const missing = plan.filter.origins.filter(name => !found.has(normalizeName(name)))
     if (missing.length) caveats.push(`Sem lançamentos de ${missing.join(', ')} no período consultado.`)
+  }
+  // Líquido por casa só desconta o gasto ligado à casa: a luz sem origem não
+  // tem dono, e calar sobre ela fazia o líquido parecer completo.
+  const despesasSemOrigem = plan.group === 'origin' && plan.metric === 'net' ? rows.filter(row => row.txType === 'expense' && !row.origin?.trim()) : []
+  if (despesasSemOrigem.length) {
+    const soma = despesasSemOrigem.reduce((n, row) => n + row.value, 0)
+    caveats.push(`${despesasSemOrigem.length === 1 ? 'Uma despesa sem origem' : `${despesasSemOrigem.length} despesas sem origem`} (${fmtBRL(soma)}) ${despesasSemOrigem.length === 1 ? 'ficou' : 'ficaram'} de fora: só entra o gasto registrado com o nome da casa, do cliente ou do imóvel.`)
   }
   if (plan.group === 'origin' && groups.length && plan.metric === 'sum' && rows.some(row => !row.origin?.trim())) {
     const count = rows.filter(row => !row.origin?.trim()).length

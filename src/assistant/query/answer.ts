@@ -351,7 +351,14 @@ export const MARGEM_EMPATE = 0.02
 function empateNoTopo(r: AssistantQueryResult): string | null {
   const [a, b] = r.groups
   if (!a || !b) return null
-  // Só vale para ranking por VALOR. Em delta e contagem a leitura é outra.
+  // Contagem empata só quando é IGUAL: 18 manicures e 18 extensões não têm
+  // "serviço que mais faço".
+  if (r.plan.order === 'count-desc' && r.plan.metric === 'count') {
+    const juntos = r.groups.filter(g => g.value === a.value)
+    const nomes = juntos.map(g => g.label)
+    return juntos.length > 1 ? `Mas é empate: ${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]} têm ${a.value} ${plural(a.value, 'vez', 'vezes')} cada.` : null
+  }
+  // Só vale para ranking por VALOR. Em delta e contagem de linhas a leitura é outra.
   if (r.plan.order !== 'value-desc' && r.plan.order !== 'value-asc') return null
   const escala = Math.max(Math.abs(a.value), Math.abs(b.value))
   if (!escala) return null
@@ -384,7 +391,8 @@ function respostaDeRanking(r: AssistantQueryResult, top: QueryGroupResult): stri
       : `Nada caiu${contra} — ${top.label} foi o que menos subiu (+${formatValue(top.delta, r.unit)}), chegando a ${valor}`
   }
   if (p.order === 'count-desc') {
-    return `${top.label}, ${top.count} ${plural(top.count, 'vez', 'vezes')} ${p.period.label}`
+    const vezes = p.metric === 'count' ? top.value : top.count
+    return `${top.label}, ${vezes} ${plural(vezes, 'vez', 'vezes')} ${p.period.label}`
   }
   const posicao = p.order === 'value-asc' ? 'menor' : 'maior'
   switch (p.group) {
@@ -394,7 +402,11 @@ function respostaDeRanking(r: AssistantQueryResult, top: QueryGroupResult): stri
     // O período vai junto: "Quarta-feira, com R$ 660" não dizia de quando.
     case 'weekday': return `${maiuscula(top.label)}, com ${valor} ${p.period.label}`.replace(/\s+/g, ' ').trim()
     case 'monthday': return `${maiuscula(top.label)}, com ${valor} ${p.period.label}`.replace(/\s+/g, ' ').trim()
-    case 'description': return `Foi ${top.label}, de ${valor}`
+    // Soma por serviço é ranking ("qual serviço dá mais"); "Foi X, de V" é o
+    // maior lançamento sozinho.
+    case 'description': return p.metric === 'sum' || p.metric === 'net'
+      ? `${maiuscula(top.label)}, com ${valor} ${p.period.label}`.replace(/\s+/g, ' ').trim()
+      : `Foi ${top.label}, de ${valor}`
     case 'card': return `${top.label}, com ${valor}`
     case 'goal': return `${top.label} — ${valor}`
     case 'plan': return `${top.label} — falta ${valor}`
@@ -444,6 +456,7 @@ function cabecalho(r: AssistantQueryResult): string {
     case 'goal': return 'Suas metas'
     case 'plan': return 'Seus parcelamentos'
     case 'platform': return `${nome} por plataforma ${p.period.label}`.replace(/\s+/g, ' ').trim()
+    case 'description': return `${nome} ${p.period.label}`.replace(/\s+/g, ' ').trim()
     default: return nome
   }
 }

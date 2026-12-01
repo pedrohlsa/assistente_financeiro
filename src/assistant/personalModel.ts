@@ -219,6 +219,23 @@ function keysOf(texto: string): { key: string; level: 1 | 2 | 3 }[] {
 // Construção
 // ---------------------------------------------------------------------------
 
+/** As grafias de um nome somadas entre dois índices (receita e gasto da mesma origem). */
+function juntaGrafias(a?: Map<string, Bucket>, b?: Map<string, Bucket>): Map<string, Bucket> | undefined {
+  if (!a || !b) return a || b
+  const out = new Map<string, Bucket>()
+  for (const fonte of [a, b]) {
+    for (const [grafia, x] of fonte) {
+      const y = out.get(grafia)
+      out.set(grafia, y ? {
+        ...y, weight: y.weight + x.weight, recent: y.recent + x.recent, count: y.count + x.count, recentCount: y.recentCount + x.recentCount,
+        lastSeenAt: x.lastSeenAt > y.lastSeenAt ? x.lastSeenAt : y.lastSeenAt,
+        firstSeenAt: x.firstSeenAt < y.firstSeenAt ? x.firstSeenAt : y.firstSeenAt,
+      } : { ...x })
+    }
+  }
+  return out
+}
+
 interface Bucket {
   weight: number
   /**
@@ -513,8 +530,11 @@ function computeModel(state: AppState, today: string): PersonalAssistantModel {
     spellingFor(texto, type, field) {
       const norm = normalizeName(texto)
       if (norm.length < 2) return undefined
-      const porFrase = spellIndex.get(`${type}:${field}`)
-      const variantes = porFrase?.get(norm)
+      // A origem é o MESMO imóvel ou cliente na receita e no gasto: o telhado
+      // da "casa 2" pega a grafia "Casa 2" dos aluguéis.
+      const outroTipo = field === 'origin' ? (type === 'income' ? 'expense' : type === 'expense' ? 'income' : undefined) : undefined
+      const variantes = juntaGrafias(spellIndex.get(`${type}:${field}`)?.get(norm),
+        outroTipo ? spellIndex.get(`${outroTipo}:${field}`)?.get(norm) : undefined)
       if (!variantes) return undefined
       const ranked = [...variantes.entries()].sort((a, b) => b[1].weight - a[1].weight)
       const [grafia, top] = ranked[0]

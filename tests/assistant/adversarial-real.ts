@@ -13995,11 +13995,15 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
     const porCasa = autonomo.transactions.filter(t => t.type === 'income' && t.date >= '2026-11-01' && t.origin)
     const casa1 = porCasa.filter(t => t.origin === 'Casa 1').reduce((n, t) => n + t.amount, 0)
+    // "Qual casa paga mais", sem período, é hábito: olha os últimos 3 meses
+    // (bloco LAC-). Com "esse mês" dito, continua o mês.
+    const casa1Em3Meses = autonomo.transactions.filter(t => t.type === 'income' && t.date >= '2026-09-01' && t.date <= today && t.origin === 'Casa 1').reduce((n, t) => n + t.amount, 0)
     for (const [i, message] of ['quanto cada casa me pagou esse mes?', 'quanto recebi de cada casa esse mes?', 'qual casa paga mais?'].entries()) {
       const r = await orchestrate({ state: autonomo, message, today, remoteEnabled: false })
+      const esperado = i === 2 ? casa1Em3Meses : casa1
       // Procurava o texto "Cada Casa"; "qual casa paga mais" respondia o gasto.
-      out.push(result('YO-por-casa-' + i, { message, reply: r.response.reply }, `Casa 1 com ${fmtBRL(casa1)}`,
-        casa1 > 0 && r.response.reply.includes('Casa 1') && r.response.reply.includes(fmtBRL(casa1)) && !/gasto/i.test(r.response.reply)))
+      out.push(result('YO-por-casa-' + i, { message, reply: r.response.reply }, `Casa 1 com ${fmtBRL(esperado)}`,
+        esperado > 0 && r.response.reply.includes('Casa 1') && r.response.reply.includes(fmtBRL(esperado)) && !/gasto/i.test(r.response.reply)))
     }
   }
 
@@ -17348,6 +17352,132 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const chuveiro = await conversa(pai(), ['paguei o conserto do chuveiro da casa 1, 120'])
     out.push(result('PAI-conserto-de-casa-nao-e-veiculo', chuveiro.actions, 'despesa de R$ 120 fora da categoria de manutenção do veículo',
       chuveiro.actions.length === 1 && chuveiro.actions[0].kind === 'expense' && (chuveiro.actions[0] as { category?: string }).category !== 'manutencao'))
+  }
+
+  // LAC — as lacunas que a rodada PAI/MAE deixou anotadas (01/12). Todas
+  // vermelhas antes da correção:
+  // · "qual casa me dá mais dinheiro?" olhava só o mês corrente: no começo do
+  //   mês coroava quem tinha pago primeiro.
+  // · "quanto rendeu cada casa" devolvia o total, e "descontando os gastos"
+  //   virava a exclusão do texto "gastos".
+  // · "quantos atendimentos fiz" respondia em reais; "quantas manicures"
+  //   contava todos os atendimentos; "3 manicures" contava como um.
+  // · "qual serviço dá mais dinheiro" virava o total GASTO; "ticket médio"
+  //   caía na ajuda; "quanto recebi de manicure" procurava uma pagadora
+  //   chamada Manicure.
+  // · "gastei 80 de material na casa 1" ficava sem origem, e "da casa 2" num
+  //   gasto não pegava a grafia "Casa 2" das receitas: o imóvel virava dois.
+  // · Aluguel recebido pela metade confirmava a ocorrência inteira.
+  {
+    const hoje = todayISO()
+    const noMes = (n: number, d: number) => { const [y, m] = hoje.split('-').map(Number); return new Date(y, m - 1 + n, d, 12).toISOString().slice(0, 10) }
+    const responde = async (st: AppState, msgs: string[]) => {
+      let prev: Awaited<ReturnType<typeof orchestrate>> | undefined
+      for (const m of msgs) {
+        prev = await orchestrate({ state: st, message: m, today: hoje, remoteEnabled: false, focus: prev?.focus, draft: prev?.draft || undefined,
+          pending: prev?.response.actions.length ? prev.response.actions : undefined,
+          pendingClarification: prev?.response.mode === 'clarify' ? prev.response.clarification : undefined })
+      }
+      const r = prev!.response
+      return { reply: r.reply, actions: r.actions.map(a => a.action), opcoes: r.mode === 'clarify' ? (r.clarification?.options || []) : [] }
+    }
+    const imoveis = (extra: AppState['transactions'] = []) => buildState({ profile: 'autonomo', transactions: [
+      ...[-2, -1].flatMap(n => [
+        { type: 'income' as const, amount: 1800, category: 'aluguel', origin: 'Casa 1', description: 'Aluguel', date: noMes(n, 5) },
+        { type: 'income' as const, amount: 3000, category: 'aluguel', origin: 'Casa 2', description: 'Aluguel', date: noMes(n, 10) },
+        { type: 'expense' as const, amount: 180, category: 'casa', description: 'Luz', date: noMes(n, 12) },
+      ]),
+      { type: 'expense', amount: 650, category: 'obra', description: 'Conserto do telhado', origin: 'Casa 2', date: noMes(-1, 20) },
+      { type: 'income', amount: 1800, category: 'aluguel', origin: 'Casa 1', description: 'Aluguel', date: noMes(0, 1) },
+      ...extra,
+    ] as AppState['transactions'] })
+
+    const ranking = await responde(imoveis(), ['qual casa me dá mais dinheiro?'])
+    out.push(result('LAC-qual-casa-olha-mais-que-o-mes', ranking.reply.slice(0, 160), 'Casa 2 primeiro, nos últimos 3 meses — não quem pagou primeiro neste mês',
+      /^Casa 2\b/.test(ranking.reply) && /3 meses/.test(ranking.reply) && /Casa 1/.test(ranking.reply)))
+    const cada = await responde(imoveis(), ['quanto rendeu cada casa nos últimos 3 meses?'])
+    out.push(result('LAC-cada-casa-separa', cada.reply.slice(0, 200), 'Casa 2 R$ 6.000 e Casa 1 R$ 5.400, separadas',
+      /Casa 2[^\n]*6\.000,00/.test(cada.reply) && /Casa 1[^\n]*5\.400,00/.test(cada.reply)))
+    const liquido = await responde(imoveis(), ['quanto rendeu cada casa descontando os gastos nos últimos 3 meses?'])
+    out.push(result('LAC-cada-casa-descontando-os-gastos', liquido.reply.slice(0, 300), 'Casa 2 líquida R$ 5.350 (telhado descontado) e aviso das despesas sem casa',
+      /Casa 2[^\n]*5\.350,00/.test(liquido.reply) && /Casa 1[^\n]*5\.400,00/.test(liquido.reply) && /sem (?:origem|casa|imóvel)/i.test(liquido.reply)))
+
+    const material = await responde(imoveis(), ['gastei 80 de material na casa 1'])
+    out.push(result('LAC-origem-com-na-casa', material.actions, 'despesa de R$ 80 com origem Casa 1',
+      material.actions.length === 1 && material.actions[0].kind === 'expense' && (material.actions[0] as { origin?: string }).origin === 'Casa 1'))
+    const grafia = await responde(imoveis(), ['paguei 300 do conserto da casa 2'])
+    out.push(result('LAC-origem-pega-a-grafia-das-receitas', grafia.actions, 'origem "Casa 2", na grafia já usada',
+      grafia.actions.length === 1 && (grafia.actions[0] as { origin?: string }).origin === 'Casa 2'))
+
+    const comPrevista = (extra: AppState['transactions'] = []) => {
+      const st = imoveis(extra)
+      st.recurring = [{ id: 'r2', name: 'Aluguel Casa 2', amount: 3000, frequency: 'monthly', dueDay: 1, category: 'aluguel', kind: 'income', origin: 'Casa 2',
+        startDate: noMes(0, 1), interval: 1, intervalUnit: 'month', occurrences: [] }] as AppState['recurring']
+      return st
+    }
+    const parcial = await responde(comPrevista(), ['recebi 1000 da casa 2'])
+    const opcaoParte = parcial.opcoes.find(o => o.actions?.length === 1 && o.actions[0].kind === 'income')
+    const opcaoTudo = parcial.opcoes.find(o => o.actions?.length === 1 && o.actions[0].kind === 'recurring-confirm')
+    out.push(result('LAC-aluguel-parcial-pergunta', { reply: parcial.reply, opcoes: parcial.opcoes.map(o => o.label), actions: parcial.actions },
+      'pergunta se foi só uma parte; nenhuma confirmação direta da ocorrência inteira',
+      !parcial.actions.length && !!opcaoParte && (opcaoParte.actions![0] as { amount?: number; origin?: string }).amount === 1000
+      && (opcaoParte.actions![0] as { origin?: string }).origin === 'Casa 2' && !!opcaoTudo && /3\.000,00/.test(parcial.reply)))
+    const parteGravada = opcaoParte?.actions?.[0] as Extract<ParsedAction, { kind: 'income' }> | undefined
+    const resto = await responde(comPrevista(parteGravada ? [{ type: 'income', amount: 1000, category: parteGravada.category, origin: parteGravada.origin,
+      description: parteGravada.description, date: noMes(0, 1) } as AppState['transactions'][number]] : []), ['recebi 2000 da casa 2'])
+    out.push(result('LAC-aluguel-resto-fecha-a-ocorrencia', { reply: resto.reply.slice(0, 200), actions: resto.actions },
+      'confirma a ocorrência com R$ 2.000 e cita os R$ 1.000 já recebidos',
+      resto.actions.length === 1 && resto.actions[0].kind === 'recurring-confirm' && (resto.actions[0] as { amount?: number }).amount === 2000
+      && /1\.000,00/.test(resto.reply)))
+    const cheio = await responde(comPrevista(), ['recebi 3000 da casa 2'])
+    out.push(result('LAC-aluguel-inteiro-continua-direto', cheio.actions, 'valor cheio confirma direto, como antes',
+      cheio.actions.length === 1 && cheio.actions[0].kind === 'recurring-confirm'))
+    // Achados na leitura das respostas, depois da primeira correção: a pessoa
+    // digita em vez de tocar no botão, ou já diz na frase que foi uma parte.
+    const digitadas = await Promise.all((['sim', 'não foi tudo', 'o resto ele paga semana que vem', 'não, foi tudo', 'foi tudo', '2'] as const)
+      .map(async resposta => ({ resposta, t: await responde(comPrevista(), ['recebi 1000 da casa 2', resposta]) })))
+    out.push(result('LAC-aluguel-parcial-resposta-digitada', digitadas.map(x => [x.resposta, x.t.actions.map(a => a.kind)]),
+      'as três primeiras viram a parte (entrada avulsa), as três últimas fecham o vencimento',
+      digitadas.every((x, i) => x.t.actions.length === 1 && x.t.actions[0].kind === (i < 3 ? 'income' : 'recurring-confirm'))))
+    const ditaNaFrase = await responde(comPrevista(), ['recebi 1000 da casa 2, o resto ele paga semana que vem'])
+    out.push(result('LAC-aluguel-parcial-dito-na-frase', { reply: ditaNaFrase.reply.slice(0, 240), actions: ditaNaFrase.actions },
+      'entrada de R$ 1.000 como parte, sem perguntar de novo, dizendo quanto falta',
+      ditaNaFrase.actions.length === 1 && ditaNaFrase.actions[0].kind === 'income' && (ditaNaFrase.actions[0] as { amount?: number }).amount === 1000
+      && !ditaNaFrase.opcoes.length && /2\.000,00/.test(ditaNaFrase.reply) && !/Registrei/.test(ditaNaFrase.reply)))
+    const pagouSo = await responde(imoveis(), ['a casa 2 pagou só 1000'])
+    out.push(result('LAC-pagou-so', { reply: pagouSo.reply.slice(0, 120), actions: pagouSo.actions }, 'entrada de R$ 1.000 da Casa 2, não a ajuda',
+      pagouSo.actions.length === 1 && pagouSo.actions[0].kind === 'income' && (pagouSo.actions[0] as { amount?: number; origin?: string }).amount === 1000
+      && (pagouSo.actions[0] as { origin?: string }).origin === 'Casa 2'))
+
+    const salao = () => buildState({ profile: 'negocio', transactions: [
+      { type: 'income', amount: 120, category: 'atendimentos', description: 'Extensão de cílios', date: noMes(-2, 5) },
+      { type: 'income', amount: 45, category: 'atendimentos', description: 'Manicure', date: noMes(-2, 9) },
+      { type: 'income', amount: 150, category: 'atendimentos', description: 'Extensão de cílios', date: noMes(-2, 20) },
+      { type: 'income', amount: 120, category: 'atendimentos', description: 'Extensão de cílios', date: noMes(-1, 5) },
+      { type: 'income', amount: 45, category: 'atendimentos', description: 'Manicure', date: noMes(-1, 8) },
+      { type: 'income', amount: 135, category: 'atendimentos', description: '3 manicures', date: noMes(-1, 12) },
+      { type: 'income', amount: 80, category: 'atendimentos', description: 'Manutenção de cílios', origin: 'Joana', date: noMes(-1, 15) },
+      { type: 'expense', amount: 230, category: 'material-produtos', description: 'Cola e fios', date: noMes(-1, 4) },
+      { type: 'income', amount: 45, category: 'atendimentos', description: 'Manicure', date: noMes(0, 1) },
+    ] as AppState['transactions'] })
+    const atendimentos = await responde(salao(), ['quantos atendimentos fiz mês passado?'])
+    out.push(result('LAC-quantos-atendimentos-conta', atendimentos.reply.slice(0, 160), '6 atendimentos (as 3 manicures contam 3), não reais',
+      /\b6\b/.test(atendimentos.reply) && /atendimentos/i.test(atendimentos.reply) && !/^Total recebido/.test(atendimentos.reply)))
+    const manicures = await responde(salao(), ['quantas manicures fiz mês passado?'])
+    out.push(result('LAC-quantas-manicures', manicures.reply.slice(0, 160), '4 manicures no mês passado',
+      /\b4\b/.test(manicures.reply.split('\n')[0]) && /manicure/i.test(manicures.reply.split('\n')[0])))
+    const deManicure = await responde(salao(), ['quanto recebi de manicure mês passado?'])
+    out.push(result('LAC-quanto-recebi-de-servico', deManicure.reply.slice(0, 160), 'R$ 180 de manicure no mês passado',
+      /180,00/.test(deManicure.reply)))
+    const servico = await responde(salao(), ['qual serviço dá mais dinheiro?'])
+    out.push(result('LAC-servico-que-mais-rende', servico.reply.slice(0, 240), 'Extensão de cílios primeiro, manicures somadas (R$ 270) nos últimos 3 meses',
+      /^Extensão de cílios\b/.test(servico.reply) && /Manicure[^\n]*270,00/.test(servico.reply) && /3 meses/.test(servico.reply)))
+    const maisFaz = await responde(salao(), ['qual serviço eu mais faço?'])
+    out.push(result('LAC-servico-que-mais-faz', maisFaz.reply.slice(0, 200), 'Manicure, 6 vezes (as 3 manicures contam 3), não o ranking em reais',
+      /^Manicure, 6 vezes/.test(maisFaz.reply)))
+    const ticket = await responde(salao(), ['qual meu ticket médio?'])
+    out.push(result('LAC-ticket-medio', ticket.reply.slice(0, 160), 'R$ 74,00 por atendimento (R$ 740 em 10 atendimentos)',
+      /74,00/.test(ticket.reply)))
   }
 
   return out

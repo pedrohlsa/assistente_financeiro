@@ -245,6 +245,8 @@ export interface QueryRow {
   estimated?: boolean
   /** Outros números da linha, acessíveis por `field`. */
   extra?: Record<string, number>
+  /** Atendimentos num lançamento só ("3 manicures"): conta 3 na contagem e no ticket médio. */
+  qty?: number
 }
 
 // ---------------------------------------------------------------------------

@@ -8382,9 +8382,29 @@ Os primeiros usuários reais são um dono de imóveis (perfil autônomo, aluguel
 - **Pergunta nova durante a pergunta de data** é respondida, com o aviso de que o lançamento anterior ficou sem registrar. Antes, toda mensagem recebia "Ainda não consegui entender uma data válida".
 - **Conserto de casa não é manutenção do veículo.** "Conserto do chuveiro da Casa 1" ia para Manutenção, que fora do motorista nem aparece nos formulários; vai para Casa.
 
-Visto e não mexido (próximas rodadas):
-- "Qual casa me dá mais dinheiro?" e "qual serviço dá mais dinheiro?" olham só o mês corrente; no começo do mês, coroa quem pagou primeiro.
-- "Quanto rendeu cada casa nos últimos 3 meses?" devolve o total, sem separar por casa; "descontando os gastos" não é entendido.
-- "Quantos atendimentos fiz esse mês?" devolve dinheiro, não a contagem.
-- Origem dita em minúscula ("casa 1") num gasto não é trocada pela grafia já usada ("Casa 1").
-- Recebimento PARCIAL de aluguel previsto confirma a ocorrência inteira com o valor dito.
+Visto e não mexido (próximas rodadas) — todos resolvidos na seção seguinte:
+- ~~"Qual casa me dá mais dinheiro?" e "qual serviço dá mais dinheiro?" olham só o mês corrente; no começo do mês, coroa quem pagou primeiro.~~
+- ~~"Quanto rendeu cada casa nos últimos 3 meses?" devolve o total, sem separar por casa; "descontando os gastos" não é entendido.~~
+- ~~"Quantos atendimentos fiz esse mês?" devolve dinheiro, não a contagem.~~
+- ~~Origem dita em minúscula ("casa 1") num gasto não é trocada pela grafia já usada ("Casa 1").~~
+- ~~Recebimento PARCIAL de aluguel previsto confirma a ocorrência inteira com o valor dito.~~
+
+### As lacunas dos aluguéis e do salão (01/12, Claude)
+
+Bloco `LAC-` (17 casos) no fim de `adversarial-real.ts`. Os 16 que descrevem defeito foram rodados contra o código de `5a9d080` num worktree temporário e falharam todos; o 17º (`LAC-aluguel-inteiro-continua-direto`) é guarda e passa nos dois. Quatro deles (`resposta-digitada`, `dito-na-frase`, `pagou-so`, `servico-que-mais-faz`) foram escritos logo depois de a leitura das respostas revelar o defeito.
+
+- **Ranking por casa e por serviço olha 3 meses.** Sem período dito, "qual casa me dá mais", "qual serviço rende mais" e "qual cliente paga melhor" usam os últimos 3 meses (do dia 1º de dois meses atrás até hoje), como o agrupamento por metade do mês. Com "esse mês" dito, continua o mês. O caso `YO-por-casa-2` mudou de propósito: "qual casa paga mais?" agora espera o valor dos 3 meses.
+- **"Cada casa" separa.** "Quanto rendeu cada casa", "por casa", "qual das minhas casas" agrupam por origem. "Descontando os gastos" (também "tirando", "abatendo", "sem contar os gastos") vira LÍQUIDO por casa; lido como exclusão, virava o filtro de texto "gastos". "Sem contar a despesa DE manutenção" continua sendo exclusão. O líquido por casa diz quantas despesas sem origem ficaram de fora e o valor delas: só entra o gasto registrado com o nome da casa.
+- **Contagem de atendimento.** "Quantos atendimentos/serviços/procedimentos fiz" e "quantos clientes atendi" contam receitas da categoria Atendimentos. "Quantas manicures fiz" e "quantas vezes fiz sobrancelha" contam aquele serviço (`contagemDeServicoFeito` reescreve para a forma com "de", que o leitor de alvo já conhece; motorista fora). Um lançamento "3 manicures" conta 3 (`QueryRow.qty`, só em receita de Atendimentos com número de 2 a 30 no começo da descrição), e entra como "Manicure" no ranking por serviço.
+- **Ticket médio** = soma ÷ atendimentos (com a quantidade), nos últimos 90 dias. Caía na ajuda.
+- **Serviço não é pagador.** "Quanto recebi de manicure" procurava a origem "Manicure" (`exactPayers`). Nome que aparece na descrição de uma receita dele vira busca por texto.
+- **"Qual serviço eu mais faço"** é frequência (com a quantidade), e o empate na contagem é dito (regra 56): "Mas é empate: Extensão de cílios e Manicure têm 18 vezes cada".
+- **Rótulos.** "Atendimentos no mês passado: 6", "Atendimentos de manicure no mês passado: 4", "Recebido por serviço no mês passado". Antes: "Atendimentos - Atendimentos", "Quantidade - Manicure".
+- **Origem do gasto.** "Material NA casa 1", "tinta PRA casa 2" viram origem (só com número ou nome próprio depois do substantivo; "corrida pra Casa 2" é destino e fica de fora). A grafia da origem soma receitas e gastos (`juntaGrafias` em `personalModel.ts`): o telhado da "casa 2" pega o "Casa 2" dos aluguéis, mesmo com um gasto só.
+- **Aluguel recebido em parte (regras 18 e 19).** Valor menor que o cadastrado não confirma mais o vencimento inteiro. O app pergunta "Esses R$ 1.000 foram só uma parte?": "uma parte" vira entrada avulsa "Parte de Aluguel Casa 2" e o vencimento continua em aberto; "foi tudo" fecha o vencimento com o valor dito, como antes. Resposta digitada também vale ("sim", "não foi tudo", "o resto ele paga…" → parte; "não", "não, foi tudo", "2" → tudo). Se a frase já diz que foi parte ("o resto…", "metade", "pagou só 1000"), não pergunta. A parte que completa o valor ("recebi 2000" depois dos 1000) confirma o vencimento com o restante e cita o que já tinha entrado.
+- **"A Casa 2 pagou SÓ 1000"** caía na ajuda: o advérbio entre o verbo e o valor sai antes da leitura (motorista fora).
+
+Visto e não mexido:
+- Enquanto só uma parte do aluguel entrou, "entradas previstas" e o saldo estimado ainda contam o valor cadastrado inteiro: a parte já recebida aparece como realizada e o vencimento como previsto. Abater a parte da previsão mexe no cálculo de recorrentes de `calc.ts` e ficou para outra rodada.
+- "Quanto rendeu cada casa?" sem período responde o mês corrente; só o RANKING ("mais", "melhor") e o presente habitual usam 3 meses.
+- O cabeçalho do agrupamento por origem diz "por origem", não "por casa".

@@ -125,3 +125,12 @@ export function csvCell(v: unknown): string {
   const conteudo = perigoso ? `'${limpo}` : bruto
   return `"${conteudo.replace(/"/g, '""')}"`
 }
+
+/** "Manicures" → "manicure", "extensões de cílios" → "extensão de cílios": só o núcleo. */
+export function singularDoServico(frase: string): string {
+  const [nucleo, ...resto] = frase.trim().split(/\s+/)
+  const singular = nucleo
+    .replace(/ões$/, 'ão').replace(/oes$/, 'ao').replace(/ns$/, 'm')
+    .replace(/([aeiouáéíóúâêô])s$/, '$1')
+  return [singular, ...resto].join(' ')
+}
