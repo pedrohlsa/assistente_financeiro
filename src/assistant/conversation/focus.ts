@@ -26,7 +26,7 @@ import { normalizeNumberWords } from '../numbers'
 import { parsePeriod, previousPeriod } from '../query/period'
 import { runQuery } from '../query/engine'
 import { validateQueryPlan, isQueryFailure } from '../query/validate'
-import { ehResiduo, normalizePropertyNumber, PAYER_PRONOUN_QUERY, planQuery } from '../query/parse'
+import { ehResiduo, isNumberedProperty, normalizePropertyNumber, PAYER_PRONOUN_QUERY, planQuery } from '../query/parse'
 import type { PlannedQuery } from '../query/parse'
 import type { AssistantQueryPlan, AssistantQueryResult, FactUnit, QueryFilter, QueryPeriod } from '../query/types'
 import type { AssistantScenarioPlan, AssistantScenarioResult } from '../scenario/types'
@@ -378,7 +378,7 @@ export function resolveFollowUp(
   // valor nenhum e a continuação caía como pergunta nova.
   const spoken = semAcento(message)
   const propertyFollowUp = state.settings.profile === 'autonomo' && focus.last === 'query'
-    && /^e\s+(?:(?:d[ao]|n[ao]|so)\s+)?(?:casa|apartamento|apto|kitnet|kitinete|imovel)\b/.test(spoken)
+    && /^e\s+(?:(?:[ao]|d[ao]|n[ao]|so)\s+)?(?:casa|apartamento|apto|kitnet|kitinete|imovel)\b/.test(spoken)
   const t = propertyFollowUp ? normalizePropertyNumber(state, spoken) : semAcento(normalizeNumberWords(message).text)
 
   if (focus.last === 'driver' && /^e\s+(?:qual\s+foi\s+)?o\s+segundo\b/.test(t)) {
@@ -722,9 +722,11 @@ function refinaConsulta(
   if (actor && (!incomeFocus || !named || /\b(?:eles|elas)\b/.test(t))) {
     return { kind: 'ambiguous', question: 'De quem você quer consultar os recebimentos? Diga o nome da pessoa.', options: [] }
   }
-  const other = t.match(/^e\s+(d[aoe]\s+.+?)\s*[.!?]*$/)
+  const referredProperty = state.settings.profile === 'autonomo' && named && isNumberedProperty(named)
+    ? t.match(/^e\s+([ao]\s+(?:casa|apartamento|apto|kitnet|kitinete|imovel)\s+.+?)\s*[.!?]*$/)?.[1] : undefined
+  const other = t.match(/^e\s+(d[aoe]\s+.+?)\s*[.!?]*$/)?.[1] || (referredProperty ? `d${referredProperty}` : undefined)
   if (incomeFocus && base.source === 'transactions' && named && (actor || other)) {
-    const query = actor ? `quanto ${named}${actor[2]}` : `quanto recebi ${other[1]}`
+    const query = actor ? `quanto ${named}${actor[2]}` : `quanto recebi ${other}`
     const next = planQuery(state, query, { today })
     const nextName = singleOrigin(next?.plan.filter)
     if (next && nextName && !next.incompleto && !next.clarification) {
@@ -1142,9 +1144,18 @@ function refinaConsulta(
   if (rentalReceipts) {
     const rentalSite = t.match(/^e\s+(?:(?:d[ao]|n[ao]|so)\s+)?((?:casa|apartamento|apto|kitnet|imovel)\s+[\p{L}\d][\p{L}\d\s.'-]*?)\s*[?.!]*$/u)?.[1]
     if (rentalSite) {
-      const filter = { ...base.filter, origin: rentalSite }
-      delete filter.origins
-      return planned({ ...base, group: 'none', filter, label: `Total recebido - Aluguel · ${sentenceCase(rentalSite)}` }, `origem ${rentalSite}`)
+      const filter = { ...base.filter }
+      const known = state.transactions.find(t => t.type === 'income' && t.category === 'aluguel'
+        && normalizeName(t.origin) === rentalSite)?.origin
+      const name = known || sentenceCase(rentalSite)
+      if (known || isNumberedProperty(rentalSite)) {
+        delete filter.origin
+        filter.origins = [name]
+      } else {
+        delete filter.origins
+        filter.origin = rentalSite
+      }
+      return planned({ ...base, group: 'none', filter, label: `Total recebido - Aluguel · ${name}` }, `origem ${name}`)
     }
   }
 

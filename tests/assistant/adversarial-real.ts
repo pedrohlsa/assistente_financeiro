@@ -16518,7 +16518,8 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const total = await turn('e no total', each)
     out.push(result('PAG-alugueis-expande-e-volta', { one, each, total }, 'Uma casa, depois todas por origem, depois o total de aluguel',
       one.response.mode === 'answer' && one.response.reply.includes(fmtBRL(1325))
-      && one.focus?.lastQueryPlan?.filter.origin === 'casa 2'
+      // A origem exata evita incluir Casa 20 no resultado da Casa 2.
+      && one.focus?.lastQueryPlan?.filter.origins?.map(normalizeName).join() === 'casa 2'
       && each.response.mode === 'answer' && each.response.reply.includes(fmtBRL(1800))
       && each.focus?.lastQueryPlan?.group === 'origin' && !each.focus.lastQueryPlan.filter.origin
       && total.response.mode === 'answer' && total.response.actions.length === 0 && total.response.reply.includes(fmtBRL(3125))
@@ -16671,6 +16672,61 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && one.focus?.lastQueryPlan?.period.to === lastMonth && one.response.actions.length === 0
       && group.response.mode === 'answer' && group.response.actions.length === 0
       && !/por origem por origem/i.test(group.response.reply) && group.response.reply.includes(fmtBRL(875))))
+  }
+
+  // PAK — separar imóveis com nomes ou números que começam igual.
+  {
+    const today = todayISO()
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    const state = autonomoRico(today)
+    state.transactions.push(
+      { id: 'pak-irmaos', type: 'income', amount: 875, category: 'aluguel', date: lastMonth, origin: 'Casa Dois Irmãos' },
+      { id: 'pak-santos', type: 'income', amount: 1950, category: 'aluguel', date: lastMonth, origin: 'Casa Dois Santos' },
+      { id: 'pak-20', type: 'income', amount: 411, category: 'aluguel', date: lastMonth, origin: 'Casa 20' },
+      { id: 'pak-30', type: 'income', amount: 325, category: 'aluguel', date: lastMonth, origin: 'Casa 30' },
+    )
+    const cases = [
+      ['quanto entrou da Casa Dois Irmãos no mês passado', 'Casa Dois Irmãos', 875],
+      ['quanto entrou da Casa Dois Santos no mês passado', 'Casa Dois Santos', 1950],
+      ['quanto entrou da casa dois irmaos mês passado', 'Casa Dois Irmãos', 875],
+      ['quanto entrou da casa 2 no mês passado', 'Casa 2', 1200],
+      ['quanto entrou da casa dois no mês passado', 'Casa 2', 1200],
+      ['quanto a casa dois me rendeu no mês passado', 'Casa 2', 1200],
+      ['quanto entrou da casa trinta no mês passado', 'Casa 30', 325],
+    ] as const
+    for (const [i, [message, origin, amount]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result(`PAK-imovel-exato-${i}`, { message, response, focus }, { origin, amount },
+        response.mode === 'answer' && response.actions.length === 0 && response.reply.includes(origin)
+        && response.reply.includes(fmtBRL(amount)) && focus?.lastQuery?.total === amount
+        && focus?.lastQueryPlan?.filter.origins?.map(normalizeName).join() === normalizeName(origin)))
+    }
+    const total = await orchestrate({ state, message: 'quanto recebi de aluguel no mês passado', today, remoteEnabled: false })
+    const follow = async (message: string, prior: typeof total) => orchestrate({ state, message, today, remoteEnabled: false,
+      pending: prior.response.actions, pendingClarification: prior.response.mode === 'clarify' ? prior.response.clarification : undefined,
+      draft: prior.draft ?? undefined, focus: prior.focus })
+    const one = await follow('e da casa 2', total)
+    const missing = await follow('e da casa 3', one)
+    const found = await follow('e da casa 30', missing)
+    out.push(result('PAK-imovel-exato-turnos', { one, missing, found }, 'Casa 2 tem R$ 1.200, Casa 3 sem dado, Casa 30 tem R$ 325',
+      one.response.mode === 'answer' && one.response.reply.includes(fmtBRL(1200)) && !one.response.reply.includes(fmtBRL(1611))
+      && missing.response.mode === 'answer' && /nenhum lan[çc]amento/i.test(missing.response.reply)
+      && !missing.response.reply.includes(fmtBRL(325)) && found.response.mode === 'answer' && found.response.reply.includes(fmtBRL(325))
+      && [one, missing, found].every(turn => turn.response.actions.length === 0)))
+    const firstHouse = await orchestrate({ state, message: 'quanto a casa 2 me rendeu no mês passado', today, remoteEnabled: false })
+    const otherHouse = await follow('e a casa vinte', firstHouse)
+    const ranking = await follow('qual das duas rende mais', otherHouse)
+    out.push(result('PAK-imovel-exato-troca-e-compara', { firstHouse, otherHouse, ranking },
+      'Casa 20 tem R$ 411 e a Casa 2 vence a comparação com R$ 1.200',
+      otherHouse.response.mode === 'answer' && otherHouse.response.reply.includes(fmtBRL(411))
+      && ranking.response.mode === 'answer' && ranking.response.actions.length === 0
+      && ranking.response.reply.startsWith('Casa 2,') && /Casa 20.*411,00/.test(ranking.response.reply)
+      && ranking.response.reply.includes(fmtBRL(1200))))
+    const combined = await orchestrate({ state, message: 'quanto entrou da Casa Dois Irmãos e da Casa Dois Santos no mês passado',
+      today, remoteEnabled: false })
+    out.push(result('PAK-imovel-exato-duas-origens', combined, 'R$ 875 e R$ 1.950, por casa',
+      combined.response.mode === 'answer' && /Casa Dois Irmãos.*875,00/.test(combined.response.reply)
+      && /Casa Dois Santos.*1\.950,00/.test(combined.response.reply) && combined.focus?.lastQueryPlan?.group === 'origin'))
   }
 
   return out

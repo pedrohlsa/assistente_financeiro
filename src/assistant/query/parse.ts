@@ -975,6 +975,10 @@ const RENT_RANK_CATEGORY = /^((?:e\s+)?de\s+quem\s+(?:eu\s+)?recebi\s+(?:mais|me
 const RENT_TOTAL_CATEGORY = /^((?:e\s+)?quanto\s+(?:que\s+)?(?:eu\s+)?(?:recebi|recebemos|ganhei|entrou|entraram)\s+de\s+)aluguel\b(?!\s+d[aeo]s?\s+)/
 
 const PROPERTY_KIND = String.raw`(?:casa|apartamento|apto|kitnet|kitinete|imovel)`
+const NUMBERED_PROPERTY = new RegExp(String.raw`^${PROPERTY_KIND}\s+\d{1,4}$`)
+
+export const isNumberedProperty = (origin: string): boolean => NUMBERED_PROPERTY.test(normalizeName(origin))
+
 const PROPERTY_NUMBER_END = String.raw`(?=\s*(?:[?.!,;]|$)|\s+(?:n[oe]ss[eo]|n[oe]st[eo]|est[ea]|ess[ea]|hoje|ontem|anteontem|no\s+mes|mes\s+passado|em|e\s+(?:d[aoe]|quanto|qual)|me\s+rendeu|rendeu|caiu|entrou)\b)`
 const SPOKEN_PROPERTY_NUMBER = new RegExp(String.raw`\b(${PROPERTY_KIND})\s+(?:numero\s+)?(\d{1,4}|${NUMBER_WORD_RE.source}(?:\s+e\s+${NUMBER_WORD_RE.source}){0,2})${PROPERTY_NUMBER_END}`, 'gi')
 const PROPERTY_RECEIPT_QUESTION = new RegExp(String.raw`^((?:e\s+)?quanto(?:\s+que)?)\s+(?:[oa]|d[ao])\s+(${PROPERTY_KIND}\s+\d{1,4})\s+(?:(?:me\s+)?rendeu|caiu|entrou)\b`)
@@ -1397,11 +1401,14 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
     recognized.push(`sem ${excluir.valor}`)
   }
 
-  const originNouns = state.settings.profile === 'autonomo' && tipoAlvo === 'income'
-    ? `${ORIGEM_NOUNS}|apto|imovel` : ORIGEM_NOUNS
+  const autonomousIncome = state.settings.profile === 'autonomo' && source === 'transactions' && tipoAlvo === 'income'
+  const originNouns = autonomousIncome ? `${ORIGEM_NOUNS}|apto|imovel` : ORIGEM_NOUNS
   const origem = extrairOrigem(rest.texto, originNouns)
-  const payerNames = source === 'transactions' && tipoAlvo === 'income' ? exactPayers(state, rest.texto) : undefined
-  const saidPayers = payerNames?.names.length === 1 && normalizeName(payerNames.names[0]) === origem?.valor ? undefined : payerNames
+  const payerText = autonomousIncome && periodoExplicito ? rest.texto.replace(/\s+(?:no|na|em)\s*$/, '') : rest.texto
+  const payerNames = source === 'transactions' && tipoAlvo === 'income' ? exactPayers(state, payerText) : undefined
+  const numberedProperty = autonomousIncome && !!origem && isNumberedProperty(origem.valor)
+  const saidPayers = !numberedProperty && payerNames?.names.length === 1 && normalizeName(payerNames.names[0]) === origem?.valor
+    ? undefined : payerNames
   const origens = [...rest.texto.matchAll(new RegExp(String.raw`\b(?:d?[ao]s?\s+)?((?:${originNouns})\s+[\w\d]+)`, 'gi'))]
     .map(m => ({ valor: m[1], matched: m[0] }))
     .filter((v, i, a) => a.findIndex(x => normalizeName(x.valor) === normalizeName(v.valor)) === i)
@@ -1423,7 +1430,8 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
     recognized.push(`origens ${origens.map(o => o.valor).join(', ')}`)
   } else if (origem) {
     rest.consome(origem.matched)
-    filter.origin = origem.valor
+    if (numberedProperty) filter.origins = [sentenceCase(origem.valor)]
+    else filter.origin = origem.valor
     recognized.push(`origem ${origem.valor}`)
   }
 

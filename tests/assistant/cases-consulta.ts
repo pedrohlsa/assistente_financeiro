@@ -193,7 +193,8 @@ export const QUERY_CASES: QueryCase[] = [
   {
     id: 'q-31', group: 'texto', state: autonomo,
     message: 'quanto eu recebi da Casa 1 nos últimos 6 meses?',
-    expectPlan: { filter: { origin: 'casa 1' } },
+    // A origem exata evita misturar a Casa 1 com a Casa 10.
+    expectPlan: { filter: { origins: ['Casa 1'] } },
     expectTotal: 10800, expectCount: 6, expectBeyondLegacy: true,
   },
   {

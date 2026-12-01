@@ -8347,3 +8347,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Quanto entrou da casa um no mês passado”, “quanto a casa dois me rendeu” e “quanto da casa dois caiu esse mês” agora recuperam os recebimentos da origem correspondente quando ela existe no histórico.
 - “Casa número dois” e “apto quarenta e três” aceitam os identificadores cadastrados como Casa 2 e Apto 43. “E da casa um” conserva a consulta e o período em foco.
 - “Casa Dois Irmãos” não é reescrita como Casa 2. A sonda apontou um defeito separado no filtro de nomes longos, que ainda pode encurtar o nome exibido para Casa dois.
+
+### Imóveis com nomes e números parecidos (PAK)
+
+- “Quanto entrou da Casa Dois Irmãos no mês passado” somava R$ 875 com os R$ 1.950 da Casa Dois Santos. Agora consulta o nome inteiro. Pedir as duas casas na mesma frase traz os dois valores separados.
+- “Quanto entrou da casa 2 no mês passado” somava também a Casa 20. A Casa 2 passa a devolver R$ 1.200. A retomada “e da casa 3” informa falta de dados mesmo quando a Casa 30 tem registro.
+- Depois de “quanto a casa 2 me rendeu”, “e a casa vinte” mantém o período e troca a origem. “Qual das duas rende mais” usa somente as duas origens consultadas.
