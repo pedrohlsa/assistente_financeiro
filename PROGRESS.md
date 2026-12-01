@@ -8273,3 +8273,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 - “Hoje cedo não fiz 240,70 na 99” já não propõe receita. O mesmo vale quando a frase começa pelo turno ou pela plataforma. Antes, a palavra antes do “não” permitia interpretar um fato negado como receita, abastecimento ou jornada.
 - Em “ontem de manhã não rodei 160 km, só rodei 110 km”, a proposta conserva os 110 km e o dia. Um ganho afirmado depois de “mas” também fica na proposta, enquanto o ganho negado fica de fora.
 - Em 96 sondagens avulsas, nenhuma parte negada gerou lançamento. Quando havia um ganho afirmado em seguida, a confirmação salvou só esse valor.
+
+### Total e preço por litro ditos no mesmo abastecimento (`GAS`)
+
+- “Abasteci 100,00 no etanol a 4,09” propõe R$ 100,00, R$ 4,09 por litro e 24,45 L calculados. Antes, o preço unitário ficava sem destino e abria uma pergunta sobre os R$ 4,09.
+- A leitura aceita variações como “na gasolina”, “em etanol” e “no diesel”. Quilômetros e pedágios ditos à parte permanecem na proposta com seus próprios valores.
+- Em 144 confirmações de teste, o total, o preço por litro, o volume calculado e o dia ficaram corretos no registro de abastecimento.

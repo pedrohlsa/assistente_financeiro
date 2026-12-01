@@ -16604,6 +16604,33 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && onlyDistance.action.km === 110 && onlyDistance.action.date === '2026-11-24'))
   }
 
+  // GAS — o preço unitário do combustível completa o mesmo abastecimento.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, price, date, type, km, toll]] of ([
+      ['abasteci ontem 100,00 no etanol a 4,09 e rodei 168 km', 100, 4.09, '2026-11-24', 'Etanol', 168, undefined],
+      ['abasteci 110,25 no combustível a 5,89 por litro', 110.25, 5.89, undefined, undefined, undefined, undefined],
+      ['abasteci 95,55 na gasolina a 6,11', 95.55, 6.11, undefined, undefined, undefined, undefined],
+      ['abasteci 90,75 em etanol a 4,09 por litro anteontem', 90.75, 4.09, '2026-11-23', 'Etanol', undefined, undefined],
+      ['abasteci 140 no diesel a 5,81 o litro e paguei 12,75 de pedágio', 140, 5.81, undefined, 'Diesel', undefined, 12.75],
+      ['abasteci 85,25 na gasolina aditivada a 6,22 ontem', 85.25, 6.22, '2026-11-24', undefined, undefined, undefined],
+      ['abasteci anteontem 98,70 na gasolna a 6,10', 98.7, 6.1, '2026-11-23', undefined, undefined, undefined],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      const liters = Math.round(amount / price * 100) / 100
+      out.push(result('GAS-preco-do-litro-' + i, { message, response: r.response },
+        'Conserva o total, o preço por litro, o volume calculado, o dia e os itens ditos à parte',
+        r.response.mode === 'propose_actions' && !r.response.unresolved.length
+        && actions.length === 1 + Number(km !== undefined) + Number(toll !== undefined)
+        && actions.some(a => a.kind === 'fuel' && a.amount === amount && a.pricePerLiter === price
+          && a.liters === liters && a.date === date && a.fuelType === type)
+        && (km === undefined || actions.some(a => a.kind === 'work' && a.km === km && a.date === date))
+        && (toll === undefined || actions.some(a => a.kind === 'expense' && a.category === 'pedagio' && a.amount === toll))))
+    }
+  }
+
   return out
 }
 

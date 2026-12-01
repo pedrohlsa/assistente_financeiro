@@ -625,7 +625,7 @@ function valorNoFim(input: string): string {
   return `${m[1]}${m[2]} ${m[5]} ${m[3].trim()}${m[6] || ''}`
 }
 
-export function parseNatural(input: string): ParsedAction[] {
+export function parseNatural(input: string, driver?: boolean): ParsedAction[] {
   if (soNumeroDeNome(input)) return []
   input = verboDeConsumo(cobrancaRecebida(fontePagou(mePagou(vendaPorUnidade(valorNoFim(voltaSemUnidade(contagemDeItens(tanqueCheio(dividaPaga(somaEscrita(input.replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1')))))).replace(FRACAO_DE, 'parte')))))))
   // Operações de cartão são analisadas na frase INTEIRA antes de qualquer
@@ -645,8 +645,8 @@ export function parseNatural(input: string): ParsedAction[] {
     return acc
   }, [])
   let actions = clauses.length > 1
-    ? clauses.flatMap(c => aparelhoComprado(c, parseClause(c)))
-    : aparelhoComprado(clauses[0] ?? input, parseClause(clauses[0] ?? input))
+    ? clauses.flatMap(c => aparelhoComprado(c, parseClause(c, driver)))
+    : aparelhoComprado(clauses[0] ?? input, parseClause(clauses[0] ?? input, driver))
 
   // funde múltiplos registros de trabalho (km + viagens + horas) em um só
   const works = actions.filter(a => a.kind === 'work') as Extract<ParsedAction, { kind: 'work' }>[]
@@ -1099,7 +1099,7 @@ export function parseNaturalFull(
     return { actions: [] }
   }
   if (REAJUSTE.test(input) && !/\b(?:paguei|gastei|recebi|ganhei)\b/i.test(input)) return { actions: [] }
-  let actions = descricaoComItens(input, parseNatural(input))
+  let actions = descricaoComItens(input, parseNatural(input, opts?.driver))
   let dayAsk: DayResult['ask']
   let doDia = false
 
@@ -1531,7 +1531,7 @@ function distanceWorked(text: string, distance: RegExpMatchArray | null): number
   return km + extra || undefined
 }
 
-function parseClause(input: string): ParsedAction[] {
+function parseClause(input: string, driver?: boolean): ParsedAction[] {
   const duration = workDuration(input)
   const text = duration.remaining.toLowerCase().trim()
   const actions: ParsedAction[] = []
@@ -1756,8 +1756,11 @@ function parseClause(input: string): ParsedAction[] {
         : porValor ? parseNum(porValor[1]) : undefined
     // "Abasteci 100 de etanol A 3,99": o total e o preço do litro. Os litros
     // saem da conta; antes o 3,99 virava um segundo abastecimento.
+    const detalheDoCombustivel = driver
+      ? String.raw`(?:(?:de|d[eo]|n[oa]|em)\s+${COMBUSTIVEL}(?:\s+(?:aditivada|comum))?\s+)?`
+      : String.raw`(?:(?:de|d[eo])\s+(?:gasolina|etanol|[áa]lcool|diesel|gnv)\s+)?`
     const precoDepoisDoTotal = f && !fSaoLitros && !liters
-      ? text.slice((f.index || 0) + f[0].length).match(new RegExp(String.raw`^\s*(?:reais\s+)?(?:(?:de|d[eo])\s+(?:gasolina|etanol|[áa]lcool|diesel|gnv)\s+)?a\s+(?:r\$\s*)?(\d{1,2}[.,]\d{1,3})(?:\s*(?:o|por|cada)\s+litro)?(?![\d.,])`, 'i'))
+      ? text.slice((f.index || 0) + f[0].length).match(new RegExp(String.raw`^\s*(?:reais\s+)?${detalheDoCombustivel}a\s+(?:r\$\s*)?(\d{1,2}[.,]\d{1,3})(?:\s*(?:o|por|cada)\s+litro)?(?![\d.,])`, 'i'))
       : null
     const precoUnit = precoDepoisDoTotal ? parseNum(precoDepoisDoTotal[1]) : NaN
     if (amount && precoUnit > 0 && precoUnit < 20) {
