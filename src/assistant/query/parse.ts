@@ -971,6 +971,8 @@ const RENT_RANK_VERB = String.raw`(?:rende|rendeu|rendem|renderam|deu|deram|trou
 const RENT_RANK_QUESTION = new RegExp(String.raw`^((?:e\s+)?)(?:qual|quais|que)\s+(?:(?:foi\s+)?(?:o|os|dos|dentre\s+os)\s+)?alugue(?:l|is)\s+(?:(?:que|eu|me)\s+)*(?:${RENT_RANK_VERB}\s+(?:a\s+)?(mais|menos)|(mais|menos)\s+(?:me\s+)?${RENT_RANK_VERB})\b`)
 const RENT_RANK_CATEGORY = /^((?:e\s+)?de\s+quem\s+(?:eu\s+)?recebi\s+(?:mais|menos)\s+de\s+)aluguel\b(?!\s+d[aeo]\s+)/
 
+const RENT_TOTAL_CATEGORY = /^((?:e\s+)?quanto\s+(?:que\s+)?(?:eu\s+)?(?:recebi|recebemos|ganhei|entrou|entraram)\s+de\s+)aluguel\b(?!\s+d[aeo]s?\s+)/
+
 export function planQuery(state: AppState, input: string, ctx: PlanContext = {}): PlannedQuery | null {
   const hoje = ctx.today || todayISO()
   if (!looksLikeDataQuestion(input)) return null
@@ -986,7 +988,8 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
       (_match, lead: string, after?: string, before?: string) => `${lead}de quem recebi ${after || before} de alugueis`)
       .replace(RENT_RANK_CATEGORY, '$1alugueis')
     if (/\b(?:recebi|entrou|entraram|caiu|ganhei)\b/.test(normalized)) {
-      normalized = normalized.replace(/\bde\s+cada\s+aluguel\b/, 'de aluguel por origem')
+      normalized = normalized.replace(/\bde\s+cada\s+aluguel\b/, 'de alugueis por origem')
+        .replace(RENT_TOTAL_CATEGORY, '$1alugueis')
     }
   }
   if (state.settings.profile === 'clt' && /\b(?:paguei|gastei)\b/.test(normalized)) {

@@ -8323,3 +8323,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Qual aluguel rendeu mais no mês passado” e “quais aluguéis renderam mais” devolviam um total ou despesas. Agora comparam os recebimentos de aluguel por origem. “Rendeu menos” inverte a ordem.
 - As regressões incluem um freela de R$ 4.200 e um aluguel pago de R$ 5.100 no mesmo mês. O resultado continua sendo Casa 1 (R$ 1.800) seguida de Casa 2 (R$ 1.200).
 - “E no mês passado” mantém o recorte de aluguéis e a ordenação. Valores iguais mostram as origens empatadas.
+
+### Detalhar os aluguéis no turno seguinte (PAG)
+
+- “Quanto recebi de aluguel no mês passado” agora inclui lançamentos classificados em Aluguéis que vieram sem descrição. Na regressão, o total passa de R$ 3.000 para R$ 3.125.
+- “E de cada casa”, “e por imóvel” e “agora por origem” abrem os valores das casas no período em foco. “E por imóvel mês passado” troca também o período.
+- Depois de consultar só a Casa 2, “e de cada casa” volta a incluir as demais origens. “E no total” soma os aluguéis do período. Um freela com a mesma origem continua fora.

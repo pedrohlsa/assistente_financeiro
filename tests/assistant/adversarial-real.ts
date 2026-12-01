@@ -16482,6 +16482,49 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && /empat/i.test(equal.response.reply) && /Casa 1/.test(equal.response.reply) && /Casa 2/.test(equal.response.reply)))
   }
 
+  // PAG — o pedido de detalhamento herda o assunto e o período da consulta.
+  {
+    const today = todayISO()
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    const state = autonomoRico(today)
+    state.transactions.push(
+      { id: 'pag-sem-descricao', type: 'income', amount: 125, category: 'aluguel', date: lastMonth, origin: 'Casa 2' },
+      { id: 'pag-freela', type: 'income', amount: 4200, category: 'freelance', date: lastMonth, origin: 'Casa 2' },
+    )
+    const turn = async (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const first = await turn('quanto recebi de aluguel no mês passado')
+    out.push(result('PAG-total-alugueis-sem-texto', first, 'R$ 3.125 em Aluguéis no mês passado',
+      first.response.mode === 'answer' && first.response.actions.length === 0
+      && first.response.reply.includes(fmtBRL(3125)) && first.focus?.lastQueryPlan?.filter.categories?.join() === 'aluguel'))
+    const current = await turn('quanto recebi de aluguel este mês')
+    const cases = [
+      ['e de cada casa', first], ['e por imovel', first], ['e separado por casa', first],
+      ['e cada casa', first], ['e cada um dos imóveis', first], ['agora por origem', first],
+      ['e por imóvel mês passado', current], ['e mês passado por imóvel', current],
+      ['e de cada casa no mês passado', current], ['e imóveis separados', first],
+    ] as const
+    for (const [i, [message, prior]] of cases.entries()) {
+      const got = await turn(message, prior)
+      out.push(result(`PAG-alugueis-por-origem-${i}`, { message, got }, 'Casa 1: R$ 1.800, Casa 2: R$ 1.325',
+        got.response.mode === 'answer' && got.response.actions.length === 0 && /Casa 1.*1\.800,00/.test(got.response.reply)
+        && /Casa 2.*1\.325,00/.test(got.response.reply) && !got.response.reply.includes(fmtBRL(4200))
+        && got.focus?.lastQueryPlan?.group === 'origin' && got.focus.lastQueryPlan.period.to === lastMonth))
+    }
+    const one = await turn('e da casa 2', first)
+    const each = await turn('e de cada casa', one)
+    const total = await turn('e no total', each)
+    out.push(result('PAG-alugueis-expande-e-volta', { one, each, total }, 'Uma casa, depois todas por origem, depois o total de aluguel',
+      one.response.mode === 'answer' && one.response.reply.includes(fmtBRL(1325))
+      && one.focus?.lastQueryPlan?.filter.origin === 'casa 2'
+      && each.response.mode === 'answer' && each.response.reply.includes(fmtBRL(1800))
+      && each.focus?.lastQueryPlan?.group === 'origin' && !each.focus.lastQueryPlan.filter.origin
+      && total.response.mode === 'answer' && total.response.actions.length === 0 && total.response.reply.includes(fmtBRL(3125))
+      && total.focus?.lastQueryPlan?.group === 'none' && total.focus.lastQueryPlan.filter.categories?.join() === 'aluguel'))
+  }
+
   return out
 }
 

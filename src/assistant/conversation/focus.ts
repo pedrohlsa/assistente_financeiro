@@ -613,6 +613,8 @@ function refinaCenario(focus: ConversationFocus, t: string, today: string): Assi
 // Refino da consulta
 // ---------------------------------------------------------------------------
 
+const RENTAL_ORIGINS = /^(?:(?:separad[oa]s?\s+)?por\s+(?:origem|casa|imovel|apartamento|apto|kitnet)|(?:de\s+)?cada\s+(?:casa|imovel|apartamento|apto|kitnet|um\s+dos\s+imoveis)|(?:imoveis\s+separados|casas\s+separadas))$/
+
 function refinaConsulta(
   state: AppState,
   focus: ConversationFocus,
@@ -628,6 +630,25 @@ function refinaConsulta(
   const recorte = p && t.replace(normalizeName(p.span || p.matched), ' ').replace(/[?,.!]/g, ' ')
     .trim().replace(/^e\s+/, '').replace(/\s+(?:n[ao]|em)\s*$/, '').replace(/\s+/g, ' ')
   const transacoes = base.source === 'transactions'
+  const rentalReceipts = state.settings.profile === 'autonomo' && transacoes
+    && base.filter.txType?.length === 1 && base.filter.txType[0] === 'income'
+    && base.filter.categories?.length === 1 && base.filter.categories[0] === 'aluguel'
+  if (rentalReceipts && base.metric === 'sum') {
+    const view = (recorte || t).replace(/^(?:e|agora|entao)\s+/, '').replace(/[?.!]+$/, '').trim()
+    if (RENTAL_ORIGINS.test(view)) {
+      if (p?.period.future) return { kind: 'explain', text: 'Esse período ainda não aconteceu. Os recebimentos futuros ficam no Planejamento.' }
+      const filter = { ...base.filter }
+      delete filter.origin
+      delete filter.origins
+      const period = p?.period || base.period
+      const comparePeriod = p && base.comparePeriod ? previousPeriod(period) : base.comparePeriod
+      return planned({ ...base, filter, period, comparePeriod, group: 'origin', order: undefined, limit: Math.max(8, base.limit),
+        label: 'Total recebido - Aluguéis por origem' }, 'aluguel por origem')
+    }
+    if (base.group === 'origin' && /^(?:no\s+)?total$/.test(view) && !p) {
+      return planned({ ...base, group: 'none', order: undefined, limit: 1, label: 'Total recebido - Aluguéis' }, 'total de aluguéis')
+    }
+  }
   if ((transacoes || base.source === 'work') && /^e\s+(?:amanha|depois\s+de\s+amanha)\s*[?.!]*$/.test(t)) {
     return { kind: 'explain', text: 'Ainda é cedo para consultar amanhã. O histórico mostra o que aconteceu até hoje.' }
   }
@@ -1115,9 +1136,7 @@ function refinaConsulta(
     return planned({ ...base, filter: filtro }, `sem ${alvo}`)
   }
 
-  if (state.settings.profile === 'autonomo' && base.source === 'transactions'
-    && base.filter.txType?.length === 1 && base.filter.txType[0] === 'income'
-    && base.filter.categories?.length === 1 && base.filter.categories[0] === 'aluguel') {
+  if (rentalReceipts) {
     const rentalSite = t.match(/^e\s+(?:(?:d[ao]|n[ao]|so)\s+)?((?:casa|apartamento|apto|kitnet|imovel)\s+[\p{L}\d][\p{L}\d\s.'-]*?)\s*[?.!]*$/u)?.[1]
     if (rentalSite) {
       const filter = { ...base.filter, origin: rentalSite }
