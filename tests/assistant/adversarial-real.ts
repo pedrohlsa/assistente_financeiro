@@ -16213,6 +16213,36 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && actions.some(a => a.kind === 'work' && a.trips === 11 && a.date === '2026-11-24')))
   }
 
+  // GAF — a previsão citada junto do depósito continua fora do caixa.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, platform, day]] of ([
+      ['recebi só 40,50 da Uber dos 150 que iam cair', 'Uber', undefined],
+      ['da 99 caiu 40,50 hoje dos 150 que iam cair', '99', today],
+      ['dos 150 que iam cair da Uber, recebi 40,50 ontem', 'Uber', '2026-11-24'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const [candidate] = r.response.actions
+      out.push(result('GAF-deposito-de-um-total-' + i, { message, response: r.response },
+        'Propõe R$ 40,50 com a plataforma e informa a diferença de R$ 109,50',
+        r.response.mode === 'propose_actions' && r.response.actions.length === 1
+        && candidate.action.kind === 'income' && candidate.action.amount === 40.5
+        && candidate.action.description === platform && candidate.action.date === day
+        && /R\$\s*109,50 a menos/i.test(r.response.reply)))
+    }
+    const inconsistent = await orchestrate({ state, today, remoteEnabled: false,
+      message: 'recebi 170 da 99 dos 150 que iam cair' })
+    const corrected = await orchestrate({ state, today, remoteEnabled: false, message: 'foi 40,50',
+      pendingClarification: inconsistent.response.mode === 'clarify' ? inconsistent.response.clarification : undefined })
+    const [actual] = corrected.response.actions
+    out.push(result('GAF-parte-maior-que-o-total', { first: inconsistent.response, corrected: corrected.response }, 'Pede o valor real antes de propor um depósito inconsistente',
+      inconsistent.response.mode === 'clarify' && !inconsistent.response.actions.length
+      && /valor.*entrou/i.test(inconsistent.response.clarification.question)
+      && corrected.response.mode === 'propose_actions' && corrected.response.actions.length === 1
+      && actual.action.kind === 'income' && actual.action.amount === 40.5 && actual.action.description === '99'))
+  }
+
   return out
 }
 

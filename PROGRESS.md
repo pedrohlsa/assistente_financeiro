@@ -8197,3 +8197,9 @@ Para continuar, o próximo prefixo livre é `YT`. Os casos abertos estão em `do
 
 - “Ontem fechei a semana com 1.830,75 e 57 corridas”, “essa semana fiz 850,50 e 20 corridas” e relatos de horas ou km do mês pedem os dados de cada dia. Antes, o assistente podia concentrar a receita ou as medidas de todo o período em um dia.
 - Repetir o total mantém a pergunta em aberto. Quando o motorista informa um dia com os valores dele, o assistente prepara apenas os dados desse dia.
+
+### Depósito informado como parte do repasse esperado (`GAF`)
+
+- “Recebi só 40,50 da Uber dos 150 que iam cair” e “dos 150 que iam cair da Uber, recebi 40,50 ontem” mostram a diferença de R$ 109,50 e propõem o depósito de R$ 40,50 na plataforma e na data ditas. Antes, o valor esperado ficava em aberto ou a origem sumia.
+- Quando o depósito é maior que o total do qual faria parte, a proposta aguarda o valor correto. A resposta curta com o valor conserva a plataforma.
+- Nas sondagens avulsas, passaram 144 combinações de repasse com confirmação e 192 combinações de valor por corrida. Os casos cruzaram Uber, 99 e inDrive, distintos valores com centavos e datas.

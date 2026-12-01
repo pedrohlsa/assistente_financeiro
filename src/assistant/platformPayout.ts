@@ -343,6 +343,21 @@ export function readExpectedRidePayout(message: string): { platform: string; amo
   return amount > 0 ? { platform: ridePayoutPlatformName(parts.platform), amount } : undefined
 }
 
+const EXPECTED_TOTAL = String.raw`dos?\s+${MONEY('total')}\s+que\s+(?:ia|iam)\s+(?:cair|entrar)(?:\s+(?:d[ao]|n[ao]|pel[ao])\s+${PLATFORM})?`
+const RECEIPT_OF_EXPECTED_TOTAL = [
+  new RegExp(String.raw`^(?<receipt>.+?)\s+${EXPECTED_TOTAL}[.!]*$`),
+  new RegExp(String.raw`^${EXPECTED_TOTAL}\s*[,;]\s*(?<receipt>.+)$`),
+]
+
+export function readReceiptOfExpectedTotal(message: string) {
+  if (message.includes('?') || !/\b(?:ia|iam)\s+(?:cair|entrar)\b/i.test(message)) return undefined
+  const text = normalizeName(normalizeNumberWords(message).text)
+  const parts = RECEIPT_OF_EXPECTED_TOTAL.map(re => text.match(re)).find(Boolean)?.groups
+  if (!parts) return undefined
+  const amount = parseMoney(parts.total)
+  return amount > 0 ? { amount, platform: parts.platform && ridePayoutPlatformName(parts.platform), receipt: parts.receipt } : undefined
+}
+
 const RIDE_DEBT_WAITING = new RegExp(
   String.raw`^(?:${PAYOUT_SCHEDULE}\s+)?(?:eu\s+)?(?:ainda\s+)?(?:(?:espero|(?:(?:to|estou|fico)\s+)?(?:esperando|aguardando))\s+(?:(?:cair|entrar|receber)\s+)?|(?:vai|vao)\s+(?:cair|entrar|receber)\s+)${MONEY('amount')}${DEBT_SOURCE}`,
 )

@@ -40,7 +40,7 @@ import { clampMessage, describeRepairs, normalizeDriverShorthand, repairStructur
 import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/clock'
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
-import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
+import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
@@ -2626,10 +2626,49 @@ function expectationNote(expectation: NonNullable<ReturnType<typeof readExpected
   return `Você esperava receber ${fmtBRL(expectation.amount)} da ${expectation.platform}.`
 }
 
+function describeExpectedRideDeposit(
+  input: OrchestratorInput, caps: AssistantCapabilities, today: string, question: boolean,
+  reading: ReturnType<typeof readPayoutReceiptAnswer>, expectation: { amount: number; platform: string },
+): OrchestratorOutput {
+  const platform = reading.platform || expectation.platform
+  const diff = Math.round(reading.value * 100) - Math.round(expectation.amount * 100)
+  const needsDate = reading.dates.length > 1 || reading.dates.some(date => date.kind !== 'date')
+  const comparison = platform !== expectation.platform || needsDate ? ''
+    : diff === 0 ? ' O depósito informado bate com esse valor.'
+      : ` O depósito informado foi ${fmtBRL(Math.abs(diff) / 100)} ${diff < 0 ? 'a menos' : 'a mais'}.`
+  const note = expectationNote(expectation) + comparison
+  if (!question) return proposeRideReceipt(input, caps, today, reading, platform, note)
+  const reply = needsDate ? payoutReceiptDateQuestion(reading.value)
+    : `Pelo seu relato, caíram ${fmtBRL(reading.value)} da ${platform}.\n\n${note}`
+  return { draft: null, keepPending: true, focus: input.focus,
+    response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply } }
+}
+
 async function prepareReceiptWithHeldCash(input: OrchestratorInput, caps: AssistantCapabilities, today: string): Promise<OrchestratorOutput | undefined> {
   if (!/\b(?:carteira|deve|devendo|pagou|pagar|repassou|depositou|cair|caiu|ca[ií]ram|caem|entrar|entrou|entraram|entram|pendente|amanh[ãa]|daqui|semana|atrasou|liberou|segurando)(?![\p{L}\p{M}\d])/iu.test(input.message)) return undefined
   const question = input.message.match(/(?:[,;]\s*|\s+(?:e\s+)?)(?:quanto\s+(?:caiu|entrou|recebi)(?:\s+(?:na\s+(?:minha\s+)?conta|de\s+fato|mesmo))?)\s*[?.!]*$/i)
   const statement = question ? input.message.slice(0, question.index) : input.message
+  const part = readReceiptOfExpectedTotal(statement)
+  if (part) {
+    const reading = readPayoutReceiptAnswer(part.receipt, today)
+    const platform = part.platform || reading.platform
+    if (reading.value > 0 && platform) {
+      if (part.platform && reading.platform && part.platform !== reading.platform) {
+        return keepPendingClarification(input, { question: 'Você citou duas plataformas. De qual delas veio esse repasse?', options: [] })
+      }
+      if (reading.value > part.amount) {
+        const day = reading.receiptDay
+        const exact = reading.dates.length <= 1 && (!day || day.kind === 'date')
+        return keepPendingClarification(input, {
+          field: exact ? 'exact-amount' : undefined,
+          pendingActions: exact ? [{ kind: 'income', amount: 0, category: 'corridas', description: platform,
+            ...(day?.kind === 'date' ? { date: day.date } : {}) }] : undefined,
+          question: `Você informou um depósito de ${fmtBRL(reading.value)} como parte de ${fmtBRL(part.amount)}. Qual foi o valor que entrou?`, options: [],
+        })
+      }
+      return describeExpectedRideDeposit(input, caps, today, !!question, reading, { amount: part.amount, platform })
+    }
+  }
   const separators = /(?:,\s+|;\s*|,(?=mas\b))(?:(?:e|mas)\s+)?|\s+(?:e|mas)\s+/gi
   for (const split of statement.matchAll(separators)) {
     let head = statement.slice(0, split.index)
@@ -2653,17 +2692,7 @@ async function prepareReceiptWithHeldCash(input: OrchestratorInput, caps: Assist
       if (reading.noPayment && (!reading.platform || reading.platform === expectation.platform)) {
         return answer(`${note} Pelo seu relato, o pagamento ainda não caiu.`)
       }
-      if (reading.value > 0) {
-        const platform = reading.platform || expectation.platform
-        const diff = Math.round(reading.value * 100) - Math.round(expectation.amount * 100)
-        const needsDate = reading.dates.length > 1 || reading.dates.some(date => date.kind !== 'date')
-        const comparison = platform !== expectation.platform || needsDate ? ''
-          : diff === 0 ? ' O depósito informado bate com esse valor.'
-            : ` O depósito informado foi ${fmtBRL(Math.abs(diff) / 100)} ${diff < 0 ? 'a menos' : 'a mais'}.`
-        if (question) return answer(needsDate ? payoutReceiptDateQuestion(reading.value)
-          : `Pelo seu relato, caíram ${fmtBRL(reading.value)} da ${platform}.\n\n${note}${comparison}`)
-        return proposeRideReceipt(input, caps, today, reading, platform, note + comparison)
-      }
+      if (reading.value > 0) return describeExpectedRideDeposit(input, caps, today, !!question, reading, expectation)
       if (question) return answer(`${note} Qual foi o valor efetivamente depositado?`)
       const rest = await orchestrate({ ...input, message: tail })
       return { ...rest, response: { ...rest.response, reply: `${note}\n\n${rest.response.reply}` } }

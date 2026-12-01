@@ -15,7 +15,6 @@
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
 | “Quanto ganhei na Uber ontem?” → “e no feriado?” | Procurou “feriado” na descrição da receita da Uber e leu “20/11” como dinheiro no turno seguinte. | A consulta completa já pede a data. Falta preservar o plano da consulta anterior quando só o período é citado. |
-| “Recebi só 40,50 da Uber dos 150 que iam cair” | Propôs R$ 40,50 e pediu explicação para R$ 150. | Falta reconhecer a previsão quando ela vem depois do depósito e mostrar a diferença. |
 | “Fechei 320 bruto 260 líquido hoje” | Propôs R$ 320 e perguntou o que significavam os R$ 260. | A marca de dia após “líquido” ainda pode impedir o reconhecimento do valor recebido. |
 | “Deu 240 hj, 7h20 e 185 km” | Propôs R$ 240, perdeu os km e tratou 7 e 20 como valores soltos em dinheiro. | O fechamento curto sem verbo de jornada precisa reconhecer horas com minutos junto à distância. |
 
