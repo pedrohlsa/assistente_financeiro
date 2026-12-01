@@ -16296,6 +16296,61 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // PAC — o depósito do próprio salário mantém o fato, o valor e o dia.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const cases = [
+      ['a empresa depositou meu salário ontem dois mil e setecentos reais', [[2700, 'salario', yesterday]]],
+      ['é tipo a firma pagou meu salário de três mil e cinquenta reais anteontem né', [[3050, 'salario', addDays(today, -2)]]],
+      ['o rh depositou meu salário hoje 2.814,90', [[2814.9, 'salario', today]]],
+      ['meu empregador depositou meu salário dois mil e trezentos ontem', [[2300, 'salario', yesterday]]],
+      ['a firma me pagou o salário ontem dois mil e vinte', [[2020, 'salario', yesterday]]],
+      ['a empresa me depositou 1625 de salário hoje', [[1625, 'salario', today]]],
+      ['depositaram meu salário ontem mil e seiscentos', [[1600, 'salario', yesterday]]],
+      ['meu salário foi pago pela empresa ontem 2700', [[2700, 'salario', yesterday]]],
+      ['ontem a empresa pagou meu salário 2700 e hoje paguei 80 de internet',
+        [[2700, 'salario', yesterday], ['expense', 80, today]]],
+      ['a empresa ainda não depositou meu salário de 2700', [], /ainda.*pendente/i],
+      ['a empresa n depositou meu salario de 2700', [], /ainda.*pendente/i],
+      ['o rh depositou meu salário 2700 mas ainda não caiu na conta', [], /ainda.*pendente/i],
+      ['a empresa depositou meu salário de 2700 mas só cai amanhã', [], /ainda.*pendente/i],
+      ['a empresa depositou meu salário ontem 2700 mas só entrou 2000', [], /cr[eé]dito que realmente entrou/i],
+      ['a firma me depositou o salário da minha irmã de 2700 ontem', [], /de outra pessoa/i],
+      ['a empresa vai depositar meu salário amanhã 2700', []],
+      ['a empresa depositou meu salário hoje 2700?', []],
+      ['a empresa disse que depositou meu salário ontem 2700', []],
+    ] as const
+    for (const [i, [message, expected, reply]] of cases.entries()) {
+      const state = buildState({ profile: 'clt' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(({ action }) => action.kind === 'income'
+        ? [action.amount, action.category, action.date || today]
+        : action.kind === 'expense' ? [action.kind, action.amount, action.date || today] : action.kind)
+      out.push(result(`PAC-salario-da-empresa-${i}`, { message, actual, response }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (expected.length ? response.mode === 'propose_actions' : response.mode === 'answer')
+        && (!reply || reply.test(response.reply))))
+    }
+
+    const state = buildState({ profile: 'clt' })
+    const first = await orchestrate({ state, message: cases[0][0], today, remoteEnabled: false })
+    const second = await orchestrate({ state, message: 'na verdade foi dois mil e quinhentos', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    const [corrected] = second.response.actions
+    const applied = applyBatchPure(state, second.response.actions, { now: { date: today, time: '12:00' } })
+    const query = await orchestrate({ state: applied.state, message: 'quanto entrou ontem', today,
+      draft: second.draft ?? undefined, focus: second.focus, remoteEnabled: false })
+    out.push(result('PAC-salario-da-empresa-corrige', { first, second, query }, 'Uma receita de salário de R$ 2.500 de ontem, após confirmar',
+      first.response.mode === 'propose_actions' && second.response.mode === 'propose_actions' && second.response.actions.length === 1
+      && corrected?.action.kind === 'income' && corrected.action.amount === 2500 && corrected.action.category === 'salario'
+      && corrected.action.date === yesterday && state.transactions.length === 0 && applied.state.transactions.length === 1
+      && applied.results.every(r => r.ok) && query.response.mode === 'answer' && query.response.actions.length === 0
+      && query.response.reply.includes(fmtBRL(2500))
+    ))
+  }
+
   return out
 }
 

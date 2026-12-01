@@ -1775,6 +1775,35 @@ function repeatDatedBillPayment(text: string): string {
   return `${lead}paguei ${day ? `${day} ${bill}` : datedBill}${addition}${rest}`
 }
 
+const PAYROLL_LEAD = String.raw`^(?:(?:${BILL_DAY}|j[áa]|tipo|[ée]h?)\s+)*`
+const EMPLOYER = String.raw`(?:empresa|firma|rh|patr[ãa]o|patroa|empregador(?:a)?)`
+const PAYROLL_SUBJECT = String.raw`(?:(?:(?:o|a|meu|minha)\s+)?${EMPLOYER}\s+)?(?:j[áa]\s+)?`
+const PAYROLL_VERB = String.raw`(?:depositou|depositaram|pagou|pagaram)`
+const OWN_SALARY = String.raw`(?:o\s+)?meu\s+sal[áa]rio`
+const PAYROLL_BEFORE_AMOUNT = String.raw`(?:${PAYROLL_SUBJECT}(?:(?:me\s+)?${PAYROLL_VERB}\s+${OWN_SALARY}|me\s+${PAYROLL_VERB}\s+(?:o\s+)?sal[áa]rio)|${OWN_SALARY}\s+foi\s+(?:pago|depositado)(?:\s+pel[oa]\s+${EMPLOYER})?)`
+const PAYROLL_AMOUNT_FIRST = String.raw`${PAYROLL_SUBJECT}me\s+${PAYROLL_VERB}\s+`
+const PAYROLL_CLAIM = new RegExp(String.raw`${PAYROLL_LEAD}(?:${PAYROLL_BEFORE_AMOUNT}(?![\wÀ-ÿ])|${PAYROLL_AMOUNT_FIRST}(?=[^.;!?]{1,65}\bde\s+sal[áa]rio(?![\wÀ-ÿ])))`, 'i')
+const PAYROLL_DENIED = new RegExp(String.raw`${PAYROLL_LEAD}${PAYROLL_SUBJECT}(?:ainda\s+)?(?:n[ãa]o|nem|nunca|n)\s+(?:me\s+)?${PAYROLL_VERB}\s+${OWN_SALARY}(?![\wÀ-ÿ])`, 'i')
+const PAYROLL_OF_ANOTHER = new RegExp(String.raw`${PAYROLL_LEAD}${PAYROLL_SUBJECT}(?:me\s+)?${PAYROLL_VERB}\s+(?:o\s+)?sal[áa]rio\s+d[ao]\s+(?:minh[ao]|su[ao])\s+(?:irm[ãa]o|irm[ãa]|m[ãa]e|pai|filh[oa]|marido|esposa|amig[oa]|colega)(?![\wÀ-ÿ])`, 'i')
+const PAYROLL_AFTER_AMOUNT = new RegExp(String.raw`${PAYROLL_LEAD}${PAYROLL_AMOUNT_FIRST}(${CASH_PAIR_VALUE})\s+de\s+sal[áa]rio$`, 'i')
+const PAYROLL_WITH_AMOUNT = new RegExp(String.raw`${PAYROLL_LEAD}${PAYROLL_BEFORE_AMOUNT}\s*[,:]?\s+(?:(?:de|no\s+valor\s+de)\s+)?(${CASH_PAIR_VALUE})$`, 'i')
+
+const PAYROLL_CONTRAST = /\b(?:mas|por[ée]m|s[óo]\s+que)\s*$/i
+const RESTRICTED_PAYROLL = /^(?:s[óo]|apenas|somente)\s+(?:(?<partial>entrou|caiu)|(?<future>entra|cai|vai\s+(?:entrar|cair)))\b/i
+
+function payrollCreditQualifier(text: string): 'pending' | 'partial' | undefined {
+  if (text.includes('?')) return undefined
+  const qualifier = text.match(RESTRICTED_PAYROLL)?.groups
+  return PAYMENT_NOT_RECEIVED.test(text) || qualifier?.future ? 'pending' : qualifier?.partial ? 'partial' : undefined
+}
+
+function readOwnPayrollReceipt(text: string): IncomeAction | undefined {
+  const cash = text.replace(/(?:\s+n[ée])?\s*[.!]+$|\s+n[ée]$/i, '').trim()
+  const match = cash.match(PAYROLL_WITH_AMOUNT) || cash.match(PAYROLL_AFTER_AMOUNT)
+  const amount = parseMoney(match?.[1] || '')
+  return amount > 0 ? { kind: 'income', amount, category: 'salario' } : undefined
+}
+
 const FIXED_PAYMENT_STILL_DUE = /^(?:(?:eu|e|tipo|ainda|entao)\s+)*(?:preciso|tenho\s+(?:de|que)|falta)\s+(?:pagar|quitar)\b.*\b(?:internet|luz|energia|agua|aluguel|condominio|boleto)\b/
 
 const BILL_ARRIVAL_WITH_AMOUNT = /^(?:a\s+)?(?:conta|boleto|fatura)\s+[^.!?;]{1,65}?\s+que\s+(?:chegou|veio)\b/
@@ -1844,10 +1873,19 @@ export function analyzeMessage(
       || PROSPECTIVE_RIDE.test(part.text) || RIDE_CONDITIONAL.test(part.text) || NEXT_RIDE_DISTANCE.test(part.text))
     const compareOffers = RIDE_COMPARISON_REQUEST.test(part.text) && /\b(?:corridas?|ofertas?)\b/i.test(part.text)
     const fixedPaymentStillDue = !opts?.driver && !part.text.includes('?') && FIXED_PAYMENT_STILL_DUE.test(normalizeName(part.text))
-    const isQuestion = !fixedPaymentStillDue && !isConversation && (looksLikeQuestion(part.text) || evaluateOffer || compareOffers)
+    const personalPayroll = !opts?.driver && !opts?.business
+    const previous = parts[i - 1]?.text || ''
+    const payrollContinuation = personalPayroll && PAYROLL_CLAIM.test(previous) && PAYROLL_CONTRAST.test(previous)
+      ? payrollCreditQualifier(part.text) : undefined
+    const isQuestion = !fixedPaymentStillDue && !payrollContinuation && !isConversation
+      && (looksLikeQuestion(part.text) || evaluateOffer || compareOffers)
     const negated = looksNegated(part.text)
     const following = parts[i + 1]?.text || ''
     const requestedPix = PIX_REQUEST.test(part.text)
+    const payrollClaim = personalPayroll && !isQuestion && PAYROLL_CLAIM.test(part.text)
+    const payrollQualifier = payrollClaim && PAYROLL_CONTRAST.test(part.text) ? payrollCreditQualifier(following) : payrollContinuation
+    const payrollPending = personalPayroll && !isQuestion && (PAYROLL_DENIED.test(part.text) || payrollQualifier === 'pending')
+    const payrollOfAnother = personalPayroll && !isQuestion && PAYROLL_OF_ANOTHER.test(part.text)
     const previousClause = clauses[clauses.length - 1]
     const previousPix = previousClause?.ambiguity?.financialEvent === 'pix'
     const rideCue = RIDE_OFFER_NOTICE.test(part.text) ? RIDE_OFFER_NOTICE
@@ -1898,10 +1936,13 @@ export function analyzeMessage(
       : opts?.business && UNIT_PURCHASE_PENDING.test(part.text) ? 'A compra ficou com pagamento pendente. Quando pagar, diga quanto saiu e em que dia.'
       : UNIT_SALE_PENDING.test(part.text) ? 'Há pagamento pendente nessa venda. Se recebeu uma parte, diga quanto entrou para eu preparar o lançamento.'
       : installmentCompletion ? 'Para baixar parcelas específicas, abra o plano em Cartões e parcelamentos e marque as parcelas que foram pagas.'
+      : payrollPending ? 'Esse salário ainda está pendente. Quando cair, diga o valor e o dia do recebimento.'
+      : payrollQualifier === 'partial' ? 'Qual foi o valor e a data do crédito que realmente entrou na sua conta? O valor depositado pode ser diferente.'
+      : payrollOfAnother ? 'Esse salário é de outra pessoa. Se entrou na sua conta para você repassar, diga como foi a transferência.'
       : paymentPending ? 'O recebimento ainda está pendente. Quando o dinheiro entrar, diga o valor e a data.'
       : opts?.driver && !isQuestion && !negated && DISTANCE_ON_FOOT.test(normalizeNumberWords(part.text).text)
         ? 'A quilometragem do veículo conta os trechos dirigidos.'
-      : !businessPayer && thirdPartyReference(part.text) ? 'Esse trecho fala da movimentação de outra pessoa. Se afetou sua conta, diga se o dinheiro entrou ou saiu e qual foi o valor.'
+      : !businessPayer && !payrollClaim && thirdPartyReference(part.text) ? 'Esse trecho fala da movimentação de outra pessoa. Se afetou sua conta, diga se o dinheiro entrou ou saiu e qual foi o valor.'
       : !isQuestion && !negated && (PRICE_PER_LITER.test(part.text) || PRICE_CHANGE.test(part.text))
         ? 'Isso é o preço do litro, não um abastecimento: não registrei nada. Quando abastecer, diga quanto pagou, por exemplo "abasteci 150", que eu lanço.'
       : !isQuestion && !negated && INCOMING_CASH.test(part.text) && /\d/.test(part.text) && DEBT_INFLOW.test(original)
@@ -2028,13 +2069,15 @@ export function analyzeMessage(
     const comando = canShareContext ? cashPairCommand(expenseFirst, linkedPair ? inheritedKind : undefined) : expenseFirst
     const businessAction = opts?.business && canShareContext && !looksRecurring(part.text) && !declaresIntention(part.text)
       ? parseBusinessEntry(comandoPrincipal, spokenPayerName) : undefined
-    const parsed: ReturnType<typeof parseNaturalFull> = businessAction ? { actions: [businessAction] } : unclearDirection ? { actions: [], ambiguity: undefined }
+    const payrollReceipt = payrollClaim && canShareContext ? readOwnPayrollReceipt(fala) : undefined
+    const specializedAction = businessAction || payrollReceipt
+    const parsed: ReturnType<typeof parseNaturalFull> = specializedAction ? { actions: [specializedAction] } : unclearDirection ? { actions: [], ambiguity: undefined }
       : parseNaturalFull(comando, { driver: opts?.driver, dayHint, inheritedKind })
     if (sentAmount > 0) {
       parsed.actions = financialEventActions('pix', sentAmount, !!opts?.driver)
       parsed.ambiguity = undefined
     }
-    if (receivedPayment && !businessAction) {
+    if (receivedPayment && !specializedAction) {
       parsed.actions = receivedPayment.uncertain || receivedPayment.creditSource ? [] : [receivedPayment.action]
       parsed.ambiguity = undefined
     }

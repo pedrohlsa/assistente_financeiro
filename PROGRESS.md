@@ -8296,3 +8296,11 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Paguei 80 na internet ontem e 80 no telefone hoje” perdia o telefone. Por extenso, “paguei oitenta na internet ontem e oitenta no telefone hoje né” propunha ambos para ontem. Agora os dois R$ 80 aparecem com seus próprios dias.
 - “Paguei oitenta e cinquenta da internet ontem e setenta e trinta da luz hoje” mantém R$ 80,50 e R$ 70,30, na ordem. Há casos com o dia antes do valor, com vírgula, com “mais” e com três contas.
 - “Paguei 80 na internet ontem e 80 no telefone amanhã” mantém a internet e pergunta a data do segundo pagamento. A negação ou a intenção explícita deixam o telefone de fora.
+
+### Salário depositado pela empresa (PAC)
+
+- “A empresa depositou meu salário ontem dois mil e setecentos reais” caía na ajuda. Agora propõe R$ 2.700 de salário para ontem. Foram cobertos empresa, firma, RH, empregador, frase passiva, valor antes da categoria, centavos e data antes ou depois do lançamento.
+- “A empresa ainda não depositou meu salário de 2700” e a forma com “n” propunham receita de R$ 2.700. Agora explicam a pendência. O mesmo vale para “ainda não caiu na conta” e “só cai amanhã”.
+- “A empresa depositou meu salário ontem 2700 mas só entrou 2000” mantém os dois valores fora da proposta e pergunta qual crédito realmente entrou e quando.
+- “A firma me depositou o salário da minha irmã” deixava R$ 2.700 em Salário. Agora explica que o salário é de outra pessoa.
+- A correção “na verdade foi dois mil e quinhentos” mantém a categoria e o dia. A consulta do caixa só encontra R$ 2.500 após confirmação.
