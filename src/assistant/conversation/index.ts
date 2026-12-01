@@ -16,8 +16,9 @@ import type { AppState } from '../../models/types'
 import type { AssistantClarification } from '../contracts'
 import { fmtBRL, fmtNum, todayISO } from '../../utils/format'
 import { normalizeName, sentenceCase } from '../../utils/text'
+import { isDriver } from '../../services/profile'
 import { looksLikeQuestion } from '../clauses'
-import { brDate, findAllDates } from '../dates'
+import { brDate, findAllDates, UNSPECIFIED_HOLIDAY } from '../dates'
 import { pedeReservaDeCaixa } from '../cashQuestions'
 import { planQuery, runPlannedQuery } from '../query'
 import { leadSimNao } from '../query/answer'
@@ -76,7 +77,8 @@ export function answerConversation(
   const queryText = normalizeQuery(message)
   if (looksLikeQuestion(message) && !pedeReservaDeCaixa(queryText)) {
     const today = opts.today || todayISO()
-    const invalid = findAllDates(message, today).find(d => d.kind === 'invalid')
+    const dates = findAllDates(message, today)
+    const invalid = dates.find(d => d.kind === 'invalid')
     const interval = looksLikeScenario(message) ? undefined : parseCalendarRange(queryText, today)
     const realized = /\b(?:gastei|paguei|recebi|ganhei|guardei|faturei|entrou|saiu)\b/.test(queryText)
     const futureEnd = interval?.period && interval.period.to > today && realized && !/\b(?:vou|vai|sera|previsto)\b/.test(queryText)
@@ -93,6 +95,33 @@ export function answerConversation(
         } : {}),
       },
       focus: opts.focus || { updatedAt: Date.now() },
+    }
+    const holiday = isDriver(state.settings) && (realized || /\b(?:fiz|rodei|trabalhei|lucrei)\b/.test(queryText)) && !looksLikeScenario(message)
+      ? UNSPECIFIED_HOLIDAY.exec(message) : null
+    if (holiday) {
+      const start = holiday.index
+      const end = start + holiday[0].length
+      const [day] = dates
+      const singleDay = dates.length === 1 && (day.kind === 'date' || day.kind === 'future') ? day : undefined
+      const beforeHoliday = singleDay && singleDay.end <= start && /^\s*,?\s*$/.test(message.slice(singleDay.end, start))
+      const afterHoliday = singleDay && singleDay.start >= end
+        && /^\s*(?:(?:d[eo]|em|no)\s+)?$/i.test(message.slice(end, singleDay.start))
+      const explicit = beforeHoliday || afterHoliday
+      if (explicit || !dates.length) {
+        const from = beforeHoliday ? singleDay.start : start
+        const to = afterHoliday ? singleDay.end : end
+        const prefix = message.slice(0, from).trimEnd()
+        const subject = beforeHoliday ? prefix.replace(/\b(?:em|no|na)$/i, '').trimEnd() : prefix
+        const queryTemplate = `${subject} em %DATE%${message.slice(to)}`.trim()
+        if (explicit && singleDay?.kind === 'date') {
+          const answer = answerConversation(state, queryTemplate.replace('%DATE%', singleDay.date), opts)
+          return answer?.kind === 'query' ? { ...answer, beyondLegacy: true } : answer
+        }
+        const question = 'Qual foi a data do feriado? Pode dizer o dia e o mês.'
+        return { kind: 'clarify', reply: question, confidence: 'high',
+          clarification: { question, options: [], field: 'query-date', queryTemplate },
+          focus: opts.focus || { updatedAt: opts.now ?? Date.now() } }
+      }
     }
   }
   const escolha = gastoEntreDois(state, queryText, opts)
@@ -159,6 +188,18 @@ function respondeConversa(
   const hoje = opts.today || todayISO()
   const agora = opts.now ?? Date.now()
   const focus = opts.focus
+  const priorQuery = isDriver(state.settings) && isFocusFresh(focus, agora) && focus?.last === 'query'
+    ? focus.lastQueryPlan : undefined
+  const holiday = priorQuery && UNSPECIFIED_HOLIDAY.exec(message)
+  if (holiday && priorQuery && !priorQuery.comparePeriod
+    && (priorQuery.source === 'transactions' || priorQuery.source === 'work')
+    && /^\s*(?:e\s+)?$/i.test(message.slice(0, holiday.index))
+    && /^[?!.\s]*$/.test(message.slice(holiday.index + holiday[0].length))) {
+    const question = 'Qual foi a data do feriado? Pode dizer o dia e o mês.'
+    return { kind: 'clarify', reply: question, confidence: 'high',
+      clarification: { question, options: [], field: 'query-date' },
+      focus: { ...focus, updatedAt: agora, pendingQueryClarification: { kind: 'day', plan: priorQuery, question } } }
+  }
   const activeScenario = isFocusFresh(focus, agora) && focus?.last === 'scenario' ? focus.lastScenarioPlan : undefined
   if (activeScenario) {
     const awaitingBalance = activeScenario.planningIssue === SCENARIO_BALANCE_QUESTION || activeScenario.planningIssue === RESERVE_SPEND_BALANCE_QUESTION

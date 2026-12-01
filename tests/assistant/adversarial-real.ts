@@ -16170,6 +16170,603 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('FIX-assistente-diz-a-fonte', r, 'R$ 300,00 tirado de Documentos e seguros', /tirado de Documentos e seguros é R\$\s300,00/.test(r)))
   }
 
+  // BO — distância sem unidade junto do resultado do dia.
+  {
+    const today = '2026-11-25'
+    const cases = [
+      ['rodei 180 e fiz 210', 180, 210, undefined],
+      ['fiz 210 e no fim rodei 180', 180, 210, undefined],
+      ['rodei 180, fiz 210', 180, 210, undefined],
+      ['rodei 180,5 ontem e ganhei 210,50', 180.5, 210.5, '2026-11-24'],
+      ['ontem rodei cento e setenta e fiz duzentos e dez', 170, 210, '2026-11-24'],
+      ['rodei 180 e fiz 180 na 99', 180, 180, undefined],
+    ] as const
+    for (const [i, [message, km, amount, date]] of cases.entries()) {
+      const r = await orchestrate({ state: buildState({ profile: 'driver' }), message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(a => a.action)
+      out.push(result('BO-km-sem-unidade-' + i, { message, response: r.response },
+        { km, amount, date }, r.response.mode === 'propose_actions' && !r.response.unresolved.length && actions.length === 2
+        && actions.some(a => a.kind === 'work' && a.km === km && !a.trips && (!date || a.date === date))
+        && actions.some(a => a.kind === 'income' && a.category === 'corridas' && a.amount === amount && (!date || a.date === date)
+          && (i !== 5 || a.description === '99'))))
+    }
+    for (const [i, [message, trips]] of ([
+      ['rodei 180 reais hoje', 0],
+      ['rodei 12 corridas e fiz 210', 12],
+    ] as const).entries()) {
+      const r = await orchestrate({ state: buildState({ profile: 'driver' }), message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(a => a.action)
+      out.push(result('BO-unidade-declarada-' + i, { message, response: r.response }, 'Unidade dita, sem distância inventada',
+        r.response.mode === 'propose_actions' && !r.response.unresolved.length
+        && !actions.some(a => a.kind === 'work' && a.km)
+        && actions.some(a => a.kind === 'income' && a.amount === (trips ? 210 : 180))
+        && (trips ? actions.some(a => a.kind === 'work' && a.trips === trips) : actions.length === 1)))
+    }
+  }
+
+  // BP — conferir uma medida do dia é consulta, inclusive com um número explícito.
+  {
+    const today = '2026-11-25'
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'driver', workSessions: [
+      { date: today, km: 200, hours: 9.5, trips: 14 },
+      { date: yesterday, km: 180.5, hours: 9, trips: 0 },
+    ] })
+    const cases = [
+      ['rodei 180 km hoje?', /^Não\..*200 km.*hoje/i],
+      ['será que rodei mais de 180 km hj?', /^Sim\..*200 km.*hoje/i],
+      ['ontem rodei 180,5 km?', /^Sim\..*180,5 km.*ontem/i],
+      ['rodei 180 hoje?', /^Não\..*200 km.*hoje/i],
+      ['fiz pelo menos 14 corridas hoje?', /^Sim\..*14 viagens.*hoje/i],
+      ['trabalhei 9 horas ontem?', /^Sim\..*9 horas.*ontem/i],
+      ['fiz 12 corridas ontem?', /^Não tenho.*viagens.*ontem/i],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('BP-conferencia-jornada-' + i, { message, response: r.response }, String(expected),
+        r.response.mode === 'answer' && r.response.actions.length === 0 && expected.test(r.response.reply)))
+    }
+  }
+
+  // BQ — a leitura dita pelo mostrador é do hodômetro, inclusive junto do abastecimento.
+  {
+    const today = '2026-11-25'
+    const cases = [
+      ['abasteci 120 e o painel marcou 230.400 km', 120, 230400, undefined, undefined],
+      ['abasteci 120, painel mostrou 230400', 120, 230400, undefined, undefined],
+      ['ontem abasteci 98,76 e o hodômetro marcou 220.345 km', 98.76, 220345, '2026-11-24', undefined],
+      ['abasteci 120 e o painel marcou 230.400 km, depois rodei 180 km', 120, 230400, undefined, 180],
+      ['abasteci etanol 98,76 odômetro registrou 220.345', 98.76, 220345, undefined, undefined],
+    ] as const
+    for (const [i, [message, amount, odometer, date, km]] of cases.entries()) {
+      const r = await orchestrate({ state: buildState({ profile: 'driver' }), message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(a => a.action)
+      out.push(result('BQ-hodometro-abastecimento-' + i, { message, response: r.response }, { amount, odometer, date, km },
+        r.response.mode === 'propose_actions' && !r.response.unresolved.length && actions.length === (km ? 2 : 1)
+        && actions.some(a => a.kind === 'fuel' && a.amount === amount && a.odometer === odometer && (!date || a.date === date)
+          && (i !== 4 || a.fuelType === 'Etanol'))
+        && (!km || actions.some(a => a.kind === 'work' && a.km === km))))
+    }
+    const r = await orchestrate({ state: buildState({ profile: 'driver' }), message: 'o painel marcou 230.400 km', today, remoteEnabled: false })
+    const actions = r.response.actions.map(a => a.action)
+    const question = await orchestrate({ state: buildState({ profile: 'driver' }), message: 'painel mostrou 230.400 km?', today, remoteEnabled: false })
+    const money = await orchestrate({ state: buildState({ profile: 'driver' }), message: 'painel mostrou 230.400 reais', today, remoteEnabled: false })
+    out.push(result('BQ-hodometro-avulso', { r: r.response, question: question.response, money: money.response }, 'Somente a leitura afirmada do hodômetro',
+      r.response.mode === 'propose_actions' && !r.response.unresolved.length
+      && actions.length === 1 && actions.some(a => a.kind === 'odometer' && a.value === 230400)
+      && !question.response.actions.length && !(money.response.actions as AssistantCandidateAction[]).some(a => a.action.kind === 'odometer')))
+  }
+
+  // BS — feriado sem dia de calendário pede a data e preserva os valores.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    const messages = [
+      ['fiz 300 no feriado', 'income', 300],
+      ['abasteci 98,76 no último feriado', 'fuel', 98.76],
+      ['gastei 12,80 de estacionamento no feriado', 'expense', 12.8],
+      ['rodei 188 km no feriado', 'work', 188],
+    ] as const
+    for (const [i, [message, kind, value]] of messages.entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const fields = r.response.mode === 'clarify' ? r.response.clarification : undefined
+      const held = fields?.pendingActions?.find(a => a.kind === kind)
+      out.push(result('BS-feriado-sem-data-' + i, { message, response: r.response }, 'Pergunta a data e conserva a ação',
+        r.response.mode === 'clarify' && fields?.field === 'date' && !r.response.actions.length &&
+        /feriado/.test(r.response.reply) && !!held && (held.kind === 'work' ? held.km === value : 'amount' in held && held.amount === value)))
+    }
+    const first = await orchestrate({ state, message: 'fiz 300,50 no feriado', today, remoteEnabled: false })
+    const next = await orchestrate({ state, message: '20/11', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft || undefined, focus: first.focus })
+    const explicit = await orchestrate({ state, message: 'fiz 300,50 no feriado ontem', today, remoteEnabled: false })
+    const incomeOn = (r: typeof first, date: string) => r.response.mode === 'propose_actions' && r.response.actions.length === 1
+      && r.response.actions[0].action.kind === 'income' && r.response.actions[0].action.amount === 300.5 && r.response.actions[0].action.date === date
+    out.push(result('BS-feriado-dia-informado', { next: next.response, explicit: explicit.response },
+      'Preserva o valor ao informar o dia em outra mensagem e aceita data dita junto',
+      incomeOn(next, '2026-11-20') && incomeOn(explicit, '2026-11-24')))
+  }
+
+  // BT — conferência de um valor financeiro em um dia, com ou sem categoria/plataforma.
+  {
+    const today = '2026-11-25'
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 210.25, date: today },
+      { type: 'income', category: 'corridas', description: '99', amount: 45, date: today },
+      { type: 'expense', category: 'combustivel', amount: 150.37, date: today },
+      { type: 'expense', category: 'estacionamento', amount: 9.93, date: yesterday },
+    ] })
+    const cases = [
+      ['fiz 210 hoje?', /^Não\..*R\$\s*255,25/i],
+      ['ganhei 255,25 hoje?', /^Sim\..*R\$\s*255,25/i],
+      ['fiz mais de 200 na Uber hoje?', /^Sim\..*Uber.*R\$\s*210,25/i],
+      ['gastei 150 de gasolina hoje?', /^Não\..*Gasolina.*R\$\s*150,37/i],
+      ['paguei 9,93 de estacionamento ontem?', /^Sim\..*Estacionamento.*R\$\s*9,93/i],
+      ['ontem gastei 25 no almoço?', /^(?:Não tenho|Não encontrei|Ainda não).*ontem/i],
+      ['recebi 99 reais hoje?', /^Não\..*R\$\s*255,25/i],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('BT-conferencia-dinheiro-' + i, { message, response: r.response }, String(expected),
+        r.response.mode === 'answer' && r.response.actions.length === 0 && expected.test(r.response.reply)))
+    }
+  }
+
+  // BU — consultas sobre um feriado cujo dia precisa ser confirmado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 271.45, date: '2026-11-20' },
+      { type: 'income', category: 'corridas', description: '99', amount: 55, date: '2026-11-20' },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 174.81, date: '2026-11-24' },
+      { type: 'expense', category: 'combustivel', description: 'Abastecimento', amount: 91.27, date: '2026-11-20' },
+      { type: 'expense', category: 'combustivel', amount: 311, date: '2026-11-21' },
+    ] })
+    const ask = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) => orchestrate({
+      state, message, today, remoteEnabled: false, focus: prior?.focus,
+      pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+    })
+    const asksDay = (r: Awaited<ReturnType<typeof orchestrate>>) =>
+      r.response.mode === 'clarify' && !r.response.actions.length && /data.*feriado/i.test(r.response.reply)
+    const reads = (r: Awaited<ReturnType<typeof orchestrate>>, expected: RegExp) =>
+      r.response.mode === 'answer' && !r.response.actions.length && expected.test(r.response.reply)
+    for (const [id, message, date, expected] of [
+      ['receita', 'quanto ganhei no feriado?', '20/11', /R\$\s*326,45/],
+      ['plataforma', 'quanto fiz na Uber nesse feriado?', 'foi dia 20/11', /Uber.*R\$\s*271,45/],
+      ['combustivel', 'quanto gastei de combustível no último feriado?', 'em 20/11', /R\$\s*91,27/],
+    ] as const) {
+      const first = await ask(message)
+      const next = await ask(date, first)
+      out.push(result('BU-feriado-' + id, { first: first.response, next: next.response },
+        'Pede a data e consulta somente o dia e o assunto solicitados', asksDay(first) && reads(next, expected)))
+    }
+    const explicit = await ask('quanto ganhei no feriado de ontem?')
+    out.push(result('BU-feriado-data-explicita', explicit.response, 'Consulta só o dia anterior', reads(explicit, /R\$\s*174,81/)))
+    const first = await ask('quanto ganhei no feriado?')
+    const future = await ask('amanhã', first)
+    const newEntry = await ask('gastei 32,59 no mercado hoje', first)
+    out.push(result('BU-feriado-futuro-ou-fato-novo', { future: future.response, newEntry: newEntry.response },
+      'Mantém a pergunta com data futura, mas deixa um novo registro seguir', asksDay(future)
+      && newEntry.response.mode === 'propose_actions' && newEntry.response.actions.length === 1
+      && newEntry.response.actions[0].action.kind === 'expense' && newEntry.response.actions[0].action.amount === 32.59))
+  }
+
+  // BV — a meta de um dia futuro usa o calendário e os dados desse mês.
+  {
+    const today = '2026-11-27'
+    const state = buildState({ profile: 'driver', monthlyProfitTarget: 2598, goals: [
+      { name: 'Revisão', target: 100, saved: 20 },
+    ], transactions: [
+      { type: 'income', category: 'corridas', amount: 999, date: today },
+    ] })
+    state.goals[0].deadline = '2026-11-29'
+    const answer = (message: string, day = today, user = state) =>
+      orchestrate({ state: user, message, today: day, remoteEnabled: false })
+    const reads = (r: Awaited<ReturnType<typeof orchestrate>>, expected: RegExp) =>
+      r.response.mode === 'answer' && !r.response.actions.length && expected.test(r.response.reply)
+    for (const [i, message] of [
+      'quanto preciso fazer amanhã?',
+      'e amanhã quanto falta pra meta?',
+      'qnto preciso faturar amanhã pra bater a meta',
+      'qual é minha meta de amanhã?',
+      'amanhã preciso fazer quanto?',
+    ].entries()) {
+      const r = await answer(message)
+      out.push(result('BV-meta-amanha-' + i, { message, response: r.response },
+        'Estima R$ 198,00 de lucro para 28/11, sem usar o ganho de hoje',
+        reads(r, /amanhã.*28\/11(?:\/2026)?.*estimad.*R\$\s*198,00.*lucro/i)))
+    }
+    const off = await answer('quanto preciso fazer depois de amanhã?')
+    out.push(result('BV-meta-folga', off.response, 'Domingo está fora da escala e não recebe valor',
+      reads(off, /depois de amanhã.*29\/11.*fora dos seus dias de trabalho/i) && !/R\$/.test(off.response.reply)))
+    const empty = await answer('qual a meta de amanhã?', today, buildState({ profile: 'driver' }))
+    out.push(result('BV-sem-meta', empty.response, 'Sem meta cadastrada, responde sem valor inventado',
+      reads(empty, /ainda n[aã]o.*meta.*amanhã/i) && !/R\$/.test(empty.response.reply)))
+    const crossing = buildState({ profile: 'driver', monthlyProfitTarget: 2598 })
+    crossing.installments = [
+      { id: 'bv-nov', planId: 'bv', number: 1, total: 2, amount: 259.8, dueDate: '2026-11-30', status: 'pending' },
+      { id: 'bv-dez', planId: 'bv', number: 2, total: 2, amount: 519.6, dueDate: '2026-12-31', status: 'pending' },
+    ]
+    const nextMonth = await answer('quanto tenho que tirar amanhã pra fechar a meta?', '2026-11-30', crossing)
+    out.push(result('BV-virada-do-mes', nextMonth.response, 'Usa a parcela de dezembro para estimar R$ 132,00',
+      reads(nextMonth, /01\/12.*estimad.*R\$\s*132,00/i)))
+  }
+
+  // BX — um repasse pendente não entra como receita junto com um depósito parcial.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, platform, date]] of ([
+      ['faltou cair 150 da Uber, caiu só 40,50 hoje', 40.5, 'Uber', today],
+      ['a 99 me deve 150, caiu só 40,50 ontem', 40.5, '99', '2026-11-24'],
+      ['da Uber caiu 40,50 em 20/11 e ficou faltando 150', 40.5, 'Uber', '2026-11-20'],
+      ['caiu só 40,50 da Uber, faltou cair 150', 40.5, 'Uber', undefined],
+      ['caiu 40,50 e faltou cair 150 da Uber', 40.5, 'Uber', undefined],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      const [a] = actions
+      out.push(result('BX-repasse-pendente-' + i, { message, response: r.response },
+        'Propõe somente o valor recebido, com a origem e a data do depósito, e informa o pendente',
+        r.response.mode === 'propose_actions' && actions.length === 1 && a.kind === 'income'
+        && a.amount === amount && a.description === platform && a.date === date
+        && /(?:deve|pendente).*R\$\s*150,00/i.test(r.response.reply)))
+    }
+    const future = await orchestrate({ state, message: 'faltou cair 150 da Uber, caiu 40,50 amanhã', today, remoteEnabled: false })
+    const futureActions = future.response.mode === 'clarify' ? future.response.clarification.pendingActions : undefined
+    out.push(result('BX-repasse-data-futura', future.response, 'Pede a data real sem propor nenhum valor para confirmar',
+      future.response.mode === 'clarify' && !future.response.actions.length && futureActions?.length === 1
+      && futureActions[0].kind === 'income' && futureActions[0].amount === 40.5 && futureActions[0].description === 'Uber'))
+    const unpaid = await orchestrate({ state, message: 'faltou cair 150 da Uber, ainda não caiu nada', today, remoteEnabled: false })
+    out.push(result('BX-repasse-nada-caiu', unpaid.response, 'Informa o pendente e não propõe receita',
+      unpaid.response.mode === 'answer' && !unpaid.response.actions.length && /Uber.*deve.*150,00/i.test(unpaid.response.reply)))
+  }
+
+  // BY — o valor esperado de um repasse difere do depósito realizado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, platform, date, difference]] of ([
+      ['era pra cair 150 da Uber mas caiu só 40,50 hoje', 40.5, 'Uber', today, /R\$\s*109,50 a menos/],
+      ['da Uber era pra cair 150 mas caiu só 40,50', 40.5, 'Uber', undefined, /R\$\s*109,50 a menos/],
+      ['tava pra cair 150 da 99, caiu só 40,50 ontem', 40.5, '99', '2026-11-24', /R\$\s*109,50 a menos/],
+      ['esperava receber 150 da Uber ontem mas caíram 40,50 hoje', 40.5, 'Uber', today, /R\$\s*109,50 a menos/],
+      ['era pra cair 150 da Uber mas caiu 160 hoje', 160, 'Uber', today, /R\$\s*10,00 a mais/],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      const [a] = actions
+      out.push(result('BY-repasse-previsto-' + i, { message, response: r.response },
+        'Propõe só o depósito realizado e calcula a diferença para o valor esperado',
+        r.response.mode === 'propose_actions' && actions.length === 1 && a.kind === 'income'
+        && a.amount === amount && a.description === platform && a.date === date && difference.test(r.response.reply)))
+    }
+    const check = await orchestrate({ state, message: 'era pra cair 150 da Uber mas caiu 40,50 hoje, quanto caiu de fato?', today, remoteEnabled: false })
+    out.push(result('BY-conferir-deposito', check.response, 'Responde os R$ 40,50 do relato sem criar proposta',
+      check.response.mode === 'answer' && !check.response.actions.length && /^Pelo seu relato, caíram R\$\s*40,50/i.test(check.response.reply)))
+    const future = await orchestrate({ state, message: 'era pra cair 150 da Uber, caiu só 40,50 amanhã', today, remoteEnabled: false })
+    const pending = future.response.mode === 'clarify' ? future.response.clarification.pendingActions : undefined
+    out.push(result('BY-previsto-data-futura', future.response, 'Pede a data do depósito com o valor que caiu',
+      future.response.mode === 'clarify' && !future.response.actions.length
+      && pending?.length === 1 && pending[0].kind === 'income' && pending[0].amount === 40.5))
+    for (const [i, message] of [
+      'era pra cair 150 da Uber',
+      'era pra cair 150 da Uber, ainda não caiu nada',
+    ].entries()) {
+      const unpaid = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('BY-previsao-sem-deposito-' + i, unpaid.response, 'Reconhece o valor esperado sem propor receita',
+        unpaid.response.mode === 'answer' && !unpaid.response.actions.length && /esperava.*R\$\s*150,00.*Uber/i.test(unpaid.response.reply)))
+    }
+  }
+
+  // BZ — o valor por corrida entra multiplicado e no aplicativo indicado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, entries, trips, date]] of ([
+      ['fiz 4 corridas de 28,50 cada na Uber', [['Uber', 114]], 4, undefined],
+      ['fiz 4 corridas na Uber de 28,50 cada', [['Uber', 114]], 4, undefined],
+      ['fiz 4 corridas na Uber por 28,50 no total', [['Uber', 28.5]], 4, undefined],
+      ['fiz 2 corridas da 99 de 19,75 cada', [['99', 39.5]], 2, undefined],
+      ['fiz quatro corridas de vinte e oito reais e cinquenta cada na Uber', [['Uber', 114]], 4, undefined],
+      ['fiz duas corridas da 99 a vinte e oito e cinquenta cada', [['99', 57]], 2, undefined],
+      ['fiz três viagens de vinte e três e cinquenta e oito cada no inDrive', [['inDrive', 70.74]], 3, undefined],
+      ['ontem fiz 4 corridas de 28,50 cada na Uber e 2 da 99 de 19,75 cada', [['Uber', 114], ['99', 39.5]], 6, '2026-11-24'],
+      ['fiz 2 corridas de 25 cada na Uber e 2 corridas de 25 cada na 99', [['Uber', 50], ['99', 50]], 4, undefined],
+      ['fiz 4 corridas de 28,50 na Uber dia 20/11', [['Uber', 114]], 4, '2026-11-20'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      const incomes = actions.filter(a => a.kind === 'income')
+      const work = actions.filter(a => a.kind === 'work')
+      out.push(result('BZ-grupo-com-plataforma-' + i, { message, response: r.response },
+        'Um total por grupo, a origem dita e a soma das corridas',
+        r.response.mode === 'propose_actions' && incomes.length === entries.length
+        && actions.length === incomes.length + 1 && work.length === 1 && work[0].trips === trips
+        && work[0].date === date && entries.every(([platform, expected]) =>
+          incomes.some(a => a.description === platform && a.amount === expected && a.date === date))))
+    }
+  }
+
+  // GAA — uma pergunta de planejamento com preço por corrida é somente leitura.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, expected]] of ([
+      ['preciso fazer 4 corridas de 28,50 cada na Uber?', /4 corridas.*R\$\s*114,00.*antes dos gastos/i],
+      ['tenho que fazer 3 corridas de 35,50 cada na 99?', /3 corridas.*R\$\s*106,50.*antes dos gastos/i],
+      ['devo fazer 4 corridas de 28,50 cada?', /4 corridas.*R\$\s*114,00.*antes dos gastos/i],
+      ['se eu fizer 4 corridas de 28,50 cada na Uber quanto dá?', /4 corridas.*R\$\s*114,00.*antes dos gastos/i],
+      ['quanto ganho se eu fizer 3 viagens de 27,90 cada no inDrive?', /3 corridas.*R\$\s*83,70.*antes dos gastos/i],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('GAA-planejar-corridas-' + i, { message, response: r.response },
+        'Calcula o faturamento do cenário sem propor receita ou viagens',
+        r.response.mode === 'answer' && !r.response.actions.length && expected.test(r.response.reply)))
+    }
+  }
+
+  // GAB — a data de vencimento ou de chegada da conta não data seu pagamento.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, description, amount, date]] of ([
+      ['paguei a conta de luz que chegou ontem, 180,25', /conta de luz/i, 180.25, today],
+      ['paguei o seguro que vence dia 15, 230,58', /^seguro$/i, 230.58, today],
+      ['paguei o IPVA que venceu anteontem por 412,35', /^IPVA$/i, 412.35, today],
+      ['paguei a conta de luz que chegou em 20/11 ontem, 180,25', /conta de luz/i, 180.25, '2026-11-24'],
+      ['paguei o seguro que vence amanhã, 230,58', /^seguro$/i, 230.58, today],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const confirmed = r.response.mode === 'propose_actions'
+        ? applyBatchPure(state, r.response.actions, { now: { date: today, time: '15:00' } })
+        : undefined
+      const [transaction] = confirmed?.state.transactions || []
+      out.push(result('GAB-data-do-pagamento-' + i, { message, response: r.response, transaction },
+        'Após a confirmação, grava o valor e a data efetiva do pagamento',
+        r.response.mode === 'propose_actions' && r.response.actions.length === 1 && !!transaction
+        && transaction.type === 'expense' && transaction.amount === amount && transaction.date === date
+        && description.test(transaction.description ?? '')))
+    }
+
+    const scheduled = buildState({ profile: 'driver' })
+    scheduled.recurring = [{ id: 'gab-seguro', name: 'Seguro', kind: 'expense', amount: 230.58,
+      category: 'outros-out', frequency: 'monthly', dueDay: 15, startDate: '2026-10-15', active: true }]
+    const payment = await orchestrate({ state: scheduled, today, remoteEnabled: false,
+      message: 'ontem paguei o seguro que venceu dia 15 de novembro, 230,58' })
+    const [item] = payment.response.actions
+    const recorded = payment.response.mode === 'answer_and_actions'
+      ? applyBatchPure(scheduled, payment.response.actions, { now: { date: today, time: '15:00' } }).state.transactions[0]
+      : undefined
+    out.push(result('GAB-vencimento-da-conta-fixa', { response: payment.response, recorded },
+      'Vincula o pagamento de 24/11 à ocorrência de 15/11',
+      payment.response.actions.length === 1 && item.action.kind === 'recurring-confirm'
+      && recorded?.recurringId === 'gab-seguro' && recorded?.amount === 230.58
+      && recorded?.occurrenceDate === '2026-11-15' && recorded?.date === '2026-11-24'))
+  }
+
+  // GAC — valores por corrida coexistem com despesas e medidas do turno.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'driver' })
+    const cases = [
+      { message: 'fiz 4 corridas a 28,50 cada na Uber e gastei 12 de pedágio',
+        expected: ['Uber|114|', 'work|4||', 'expense|12|'] },
+      { message: 'ontem fiz 4 corridas de 28,50 cada na Uber e 2 da 99 de 19,75 cada, abasteci 87,29',
+        expected: ['Uber|114|' + yesterday, '99|39.5|' + yesterday, 'work|6||' + yesterday, 'fuel|87.29|' + yesterday] },
+      { message: 'fiz 4 corridas a 28,50 ontem na Uber, hoje gastei 29,50 no posto',
+        expected: ['Uber|114|' + yesterday, 'work|4||' + yesterday, 'expense|29.5|' + today] },
+      { message: 'rodei 180 km e fiz 4 corridas a 28,50 cada na Uber',
+        expected: ['Uber|114|', 'work|4|180|'] },
+    ]
+    for (const [i, { message, expected }] of cases.entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = r.response.actions.map(({ action: a }) => a.kind === 'income' ? [a.description, a.amount, a.date].join('|')
+        : a.kind === 'work' ? [a.kind, a.trips, a.km, a.date].join('|')
+          : a.kind === 'expense' || a.kind === 'fuel' ? [a.kind, a.amount, a.date].join('|') : a.kind)
+      out.push(result('GAC-turno-com-preco-por-corrida-' + i, { message, actual, response: r.response }, expected,
+        r.response.mode === 'propose_actions' && JSON.stringify(actual.sort()) === JSON.stringify(expected.sort())))
+    }
+  }
+
+  // GAD — consultas de jornada e lucro também identificam o dia do feriado.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 271.45, date: '2026-11-20' },
+      { type: 'expense', category: 'combustivel', amount: 91.27, date: '2026-11-20' },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 174.81, date: '2026-11-24' },
+    ], workSessions: [
+      { date: '2026-11-20', km: 175, hours: 7 },
+      { date: '2026-11-21', km: 311, hours: 9 },
+    ] })
+    for (const [i, [message, expected]] of ([
+      ['quanto rodei no último feriado?', /175 km/i],
+      ['quantas horas trabalhei no feriado?', /7h/i],
+      ['quanto lucrei no feriado?', /R\$\s*180,18/],
+    ] as const).entries()) {
+      const question = await orchestrate({ state, message, today, remoteEnabled: false })
+      const reply = await orchestrate({ state, message: '20/11', today, remoteEnabled: false,
+        focus: question.focus, pendingClarification: question.response.mode === 'clarify' ? question.response.clarification : undefined })
+      out.push(result('GAD-clarificar-dia-de-feriado-' + i, { question: question.response, reply: reply.response }, String(expected),
+        question.response.mode === 'clarify' && /data.*feriado/i.test(question.response.reply)
+        && !question.response.actions.length && reply.response.mode === 'answer' && !reply.response.actions.length
+        && expected.test(reply.response.reply)))
+    }
+
+    for (const [i, [message, expected]] of ([
+      ['quanto ganhei ontem no feriado?', /R\$\s*174,81/],
+      ['quanto ganhei ontem, no feriado?', /R\$\s*174,81/],
+      ['quanto ganhei em 20/11 no feriado?', /R\$\s*271,45/],
+      ['quanto fiz na Uber ontem no feriado?', /Uber.*R\$\s*174,81/i],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('GAD-data-antes-de-feriado-' + i, r.response, String(expected),
+        r.response.mode === 'answer' && !r.response.actions.length && expected.test(r.response.reply)))
+    }
+  }
+
+  // GAE — totais de várias jornadas pedem os dias antes de virar lançamentos.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, period]] of ([
+      ['fechei a semana com 1830,75 e 57 corridas', /semana/i],
+      ['terminei o mês com 5700,30 e 173 corridas', /mês/i],
+      ['essa semana fiz 850,50 e 20 corridas', /semana/i],
+      ['fechei a semana passada com 1830,75 e 57 corridas', /semana/i],
+      ['no mês passado rodei 875 km e fiz 30 corridas', /mês/i],
+      ['ontem fechei a semana com 1830,75 e 57 corridas', /semana/i],
+      ['nessa semana trabalhei 37 horas', /semana/i],
+      ['fechei uma semana de trabalho com 1830,75 e 57 corridas', /semana/i],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result('GAE-total-de-varias-jornadas-' + i, { message, response: r.response },
+        'Identifica o período e pede o detalhamento por dia sem propor lançar o total',
+        r.response.mode === 'clarify' && !r.response.actions.length && period.test(r.response.reply)
+        && /cada dia/i.test(r.response.reply) && !r.response.clarification.pendingActions?.length))
+    }
+
+    const total = 'ontem fechei a semana com 1830,75 e 57 corridas'
+    const first = await orchestrate({ state, today, message: total, remoteEnabled: false })
+    const context = first.response.mode === 'clarify' ? first.response.clarification : undefined
+    const repeated = await orchestrate({ state, today, message: total, remoteEnabled: false, pendingClarification: context })
+    const daily = await orchestrate({ state, today, message: 'ontem fiz 340,20 e 11 corridas', remoteEnabled: false,
+      pendingClarification: repeated.response.mode === 'clarify' ? repeated.response.clarification : undefined })
+    const actions = daily.response.actions.map(item => item.action)
+    out.push(result('GAE-repeticao-e-dia-informado', { repeated: repeated.response, daily: daily.response },
+      'Continua pedindo a divisão ao repetir o total e propõe só os dados do dia informado',
+      repeated.response.mode === 'clarify' && !repeated.response.actions.length
+      && daily.response.mode === 'propose_actions' && actions.length === 2
+      && actions.some(a => a.kind === 'income' && a.amount === 340.2 && a.date === '2026-11-24')
+      && actions.some(a => a.kind === 'work' && a.trips === 11 && a.date === '2026-11-24')))
+  }
+
+  // GAF — a previsão citada junto do depósito continua fora do caixa.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, platform, day]] of ([
+      ['recebi só 40,50 da Uber dos 150 que iam cair', 'Uber', undefined],
+      ['da 99 caiu 40,50 hoje dos 150 que iam cair', '99', today],
+      ['dos 150 que iam cair da Uber, recebi 40,50 ontem', 'Uber', '2026-11-24'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, message, today, remoteEnabled: false })
+      const [candidate] = r.response.actions
+      out.push(result('GAF-deposito-de-um-total-' + i, { message, response: r.response },
+        'Propõe R$ 40,50 com a plataforma e informa a diferença de R$ 109,50',
+        r.response.mode === 'propose_actions' && r.response.actions.length === 1
+        && candidate.action.kind === 'income' && candidate.action.amount === 40.5
+        && candidate.action.description === platform && candidate.action.date === day
+        && /R\$\s*109,50 a menos/i.test(r.response.reply)))
+    }
+    const inconsistent = await orchestrate({ state, today, remoteEnabled: false,
+      message: 'recebi 170 da 99 dos 150 que iam cair' })
+    const corrected = await orchestrate({ state, today, remoteEnabled: false, message: 'foi 40,50',
+      pendingClarification: inconsistent.response.mode === 'clarify' ? inconsistent.response.clarification : undefined })
+    const [actual] = corrected.response.actions
+    out.push(result('GAF-parte-maior-que-o-total', { first: inconsistent.response, corrected: corrected.response }, 'Pede o valor real antes de propor um depósito inconsistente',
+      inconsistent.response.mode === 'clarify' && !inconsistent.response.actions.length
+      && /valor.*entrou/i.test(inconsistent.response.clarification.question)
+      && corrected.response.mode === 'propose_actions' && corrected.response.actions.length === 1
+      && actual.action.kind === 'income' && actual.action.amount === 40.5 && actual.action.description === '99'))
+  }
+
+  // GAG — "e no feriado?" mantém o plano anterior até receber a data.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver', transactions: [
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 271.45, date: '2026-11-20' },
+      { type: 'income', category: 'corridas', description: '99', amount: 55, date: '2026-11-20' },
+      { type: 'income', category: 'corridas', description: 'Uber', amount: 174.81, date: '2026-11-24' },
+      { type: 'expense', category: 'combustivel', amount: 91.27, date: '2026-11-20' },
+      { type: 'expense', category: 'estacionamento', amount: 43.5, date: '2026-11-20' },
+      { type: 'expense', category: 'combustivel', amount: 59, date: '2026-11-24' },
+    ], workSessions: [
+      { date: '2026-11-20', km: 175, hours: 7 },
+      { date: '2026-11-24', km: 311, hours: 9 },
+    ] })
+    const ask = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>) => orchestrate({
+      state, message, today, remoteEnabled: false, focus: previous?.focus,
+      pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+    })
+    for (const [i, [initial, followUp, expected]] of ([
+      ['quanto ganhei na Uber ontem?', 'e no feriado?', /Uber.*R\$\s*271,45/i],
+      ['quanto rodei ontem?', 'e no último feriado?', /175 km/],
+      ['quanto gastei de combustível ontem?', 'e no feriado', /Combustível.*R\$\s*91,27/i],
+    ] as const).entries()) {
+      const first = await ask(initial)
+      const follow = await ask(followUp, first)
+      const invalid = await ask('31/11', follow)
+      const answer = await ask('20/11', invalid)
+      out.push(result('GAG-refinar-consulta-para-feriado-' + i, { follow: follow.response, invalid: invalid.response, answer: answer.response }, String(expected),
+        follow.response.mode === 'clarify' && !follow.response.actions.length && /data.*feriado/i.test(follow.response.reply)
+        && invalid.response.mode === 'clarify' && !invalid.response.actions.length
+        && answer.response.mode === 'answer' && !answer.response.actions.length && expected.test(answer.response.reply)))
+    }
+  }
+
+  // GAH — a data no fim preserva a distinção entre bruto e líquido.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, date]] of ([
+      ['fechei 320 bruto 260 líquido hoje', 260, today],
+      ['fechei 320 bruto 260 líquido hj', 260, today],
+      ['ontem faturei 400,15 bruto, líquido 311,95 hoje', 311.95, today],
+      ['faturei 400,15 bruto, líquido 311,95 ontem', 311.95, '2026-11-24'],
+      ['bruto 320,30 líquido 260,12 anteontem', 260.12, '2026-11-23'],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [item] = r.response.actions
+      out.push(result('GAH-liquido-com-data-' + i, { message, response: r.response },
+        'Propõe só o valor líquido, no dia informado',
+        r.response.mode === 'propose_actions' && r.response.actions.length === 1
+        && item.action.kind === 'income' && item.action.reportedNet === true
+        && item.action.amount === amount && item.action.date === date))
+    }
+    const both = await orchestrate({ state, today, remoteEnabled: false,
+      message: 'fiz 320 bruto e 260 líquido hoje e gastei 10,45 no pedágio' })
+    const recorded = both.response.actions.map(item => item.action)
+    out.push(result('GAH-liquido-com-despesa', both.response, 'Preserva o pedágio e usa só o líquido',
+      both.response.mode === 'propose_actions' && recorded.length === 2
+      && recorded.some(a => a.kind === 'income' && a.amount === 260 && a.date === today)
+      && recorded.some(a => a.kind === 'expense' && a.amount === 10.45 && a.category === 'pedagio' && a.date === today)))
+    const inconsistent = await orchestrate({ state, today, remoteEnabled: false, message: 'fechei 320 bruto 360 líquido hoje' })
+    out.push(result('GAH-liquido-maior', inconsistent.response, 'Pede confirmação do valor sem preparar receita com valores divergentes',
+      inconsistent.response.mode === 'clarify' && !inconsistent.response.actions.length
+      && /qual.*entrou/i.test(inconsistent.response.reply)))
+  }
+
+  // GAI — horas e km na mesma ação contam como medidas distintas da jornada.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, km, minutes, date]] of ([
+      ['deu 240 hj, 7h20 e 185 km', 240, 185, 440, today],
+      ['deu 185 ontem 7h20 e 185 km', 185, 185, 440, '2026-11-24'],
+      ['fechei 240,50 hoje, 8h45 e 178,7 km', 240.5, 178.7, 525, today],
+    ] as const).entries()) {
+      const r = await orchestrate({ state, today, message, remoteEnabled: false })
+      const actions = r.response.actions.map(item => item.action)
+      out.push(result('GAI-jornada-com-duas-medidas-' + i, { message, response: r.response },
+        'Preserva ganho, horas com minutos, km e data sem tratar medidas como dinheiro',
+        r.response.mode === 'propose_actions' && actions.length === 2
+        && actions.some(a => a.kind === 'income' && a.amount === amount && a.date === date)
+        && actions.some(a => a.kind === 'work' && a.km === km && Math.round((a.hours || 0) * 60) === minutes && a.date === date)))
+    }
+
+    const invalid = await orchestrate({ state, today, remoteEnabled: false, message: 'deu 240 hj, 7h85 e 185 km' })
+    const held = invalid.response.actions.map(item => item.action)
+    out.push(result('GAI-minutos-invalidos', invalid.response, 'Pede a duração e conserva ganho e km',
+      invalid.response.mode === 'clarify' && /duração/i.test(invalid.response.clarification.question)
+      && held.length === 2 && held.some(a => a.kind === 'income' && a.amount === 240 && a.date === today)
+      && held.some(a => a.kind === 'work' && a.km === 185 && !a.hours && a.date === today)))
+
+  }
+
   return out
 }
 

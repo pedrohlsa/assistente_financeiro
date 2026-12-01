@@ -8222,3 +8222,101 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
   - ~~Custo fixo por km a partir dos documentos~~: feito em seguida (`fixedMonthlyVehicleCosts`, casos `FIX-`).
   - *Arquivo inicial menor.* O que ainda pesa é o leitor de frases: o store importa `assistant/preferences.ts`, que depende de `clauses.ts` e `nlp.ts`. Separar exige mover a gramática de verbos passados para um módulo próprio.
 - **Teste de fumaça nas telas.** Todas as rotas abertas no navegador nos perfis motorista, autônomo (tema escuro), salão e "outro" sem dados: nenhum erro no console, nenhum NaN, "undefined" ou "Invalid Date", nenhum termo de carro fora do motorista (regra 3) e nenhuma "meta de hoje" no salão. A rota de outro perfil volta para a Home, como deve. O único achado: meta mensal de guardar não definida aparecia como "R$ 0,00" em Metas e na Home; agora diz "Não definida" (regra 50).
+### Distância dita sem “km” no fechamento do turno (`BO`)
+
+- “Rodei 180 e fiz 210”, com vírgula ou na ordem inversa, propõe os 180 km e os R$ 210. Antes, a distância sumia ou aparecia também como um valor de dinheiro a esclarecer.
+- O mesmo vale para distância com decimal ou por extenso e quando os dois números são iguais. “Rodei 180 reais” não acrescenta quilometragem, e “rodei 12 corridas” guarda só a contagem de viagens.
+
+### Conferência de quilometragem, horas e viagens de um dia (`BP`)
+
+- “Rodei 180 km hoje?”, “ontem rodei 180,5 km?”, “trabalhei 9 horas ontem?” e “fiz pelo menos 14 corridas hoje?” consultam o histórico. Antes, podiam preparar lançamentos ou perguntar se os quilômetros eram dinheiro.
+- A resposta compara o número dito com o total registrado no dia. Sem dados para aquela medida, informa a ausência de registros. As propostas em confirmação ficam disponíveis.
+
+### Leitura falada do painel junto do abastecimento (`BQ`)
+
+- “Abasteci 120 e o painel marcou 230.400 km”, “painel mostrou 230400” e “odômetro registrou 220.345” reconhecem a leitura do mostrador. Antes, ela era omitida ou aparecia como um valor em dinheiro a esclarecer.
+- Junto do abastecimento, o hodômetro acompanha o abastecimento. Se também houver distância rodada no relato, o assistente conserva as duas medidas. Perguntas sobre a leitura e valores com unidade em reais ficam fora da atualização do hodômetro.
+
+### Dia de feriado em relatos do motorista (`BS`)
+
+- “Fiz 300 no feriado”, “abasteci 98,76 no último feriado”, “gastei 12,80 de estacionamento no feriado” e “rodei 188 km no feriado” pedem a data. Antes, o lançamento acabava proposto para hoje.
+- A data informada no turno seguinte recupera a proposta original com o valor certo. Quando o dia já veio na frase, como em “no feriado ontem”, ele é usado direto.
+
+### Conferência de valor recebido ou gasto no dia (`BT`)
+
+- “Fiz 210 hoje?”, “fiz mais de 200 na Uber hoje?” e “gastei 150 de gasolina hoje?” comparam o valor dito com o total realizado no histórico para o dia e o assunto. Antes, podiam propor a receita ou o gasto perguntado.
+- A leitura usa a DSL de consulta para aplicar o filtro e responder “Sim” ou “Não”. Quando o recorte está vazio, informa que ainda não há lançamentos para conferir. “Recebi 99 reais hoje?” compara dinheiro, sem filtrar pela plataforma.
+
+### Consultas sobre um feriado (`BU`)
+
+- “Quanto ganhei no feriado?”, “quanto fiz na Uber nesse feriado?” e “quanto gastei de combustível no último feriado?” pedem a data. Antes, o feriado virava texto de busca ou a resposta usava o total do mês.
+- A data informada depois recupera a consulta com o mesmo filtro de plataforma ou categoria. Uma data futura mantém a pergunta em aberto, e um novo lançamento segue normalmente. O dia dito na própria consulta também é usado.
+
+### Meta de amanhã no perfil motorista (`BV`)
+
+- “Quanto preciso fazer amanhã?”, “qual minha meta de amanhã?” e “amanhã preciso fazer quanto?” mostram uma estimativa de lucro para a data pedida. Antes, podiam responder que a meta de hoje já tinha sido batida ou ler o total mensal recebido.
+- A estimativa usa o cálculo da tela inicial com os cadastros atuais e a data pedida. Em uma virada de mês, usa os compromissos do mês que começa. Em folga ou sem meta configurada, explica a situação sem mostrar um valor.
+
+### Valor pendente junto com repasse recebido (`BX`)
+
+- “Faltou cair 150 da Uber, caiu só 40,50 hoje” e “a 99 me deve 150, caiu só 40,50 ontem” propõem apenas o depósito e conservam plataforma, valor e data. Antes, o valor que faltava podia virar receita.
+- A ordem das duas partes pode ser invertida. Se nada caiu, o assistente informa o pendente sem criar proposta. Uma data futura exige confirmação do dia real e conserva somente o depósito informado para essa confirmação.
+
+### Repasse esperado versus recebido (`BY`)
+
+- “Era pra cair 150 da Uber mas caiu só 40,50 hoje” prepara apenas o depósito de R$ 40,50, na data do recebimento. Antes, a previsão e o depósito podiam virar duas receitas.
+- A diferença aparece em centavos quando o depósito informado é da mesma plataforma. Um valor apenas esperado fica fora da proposta. Se a data do depósito ainda não chegou, o assistente pede a data real.
+- “Quanto caiu de fato?” no fim do relato responde com o depósito informado e a diferença, sem montar uma proposta nessa conferência.
+
+### Preço por corrida e total por plataforma (`BZ`)
+
+- “Fiz 4 corridas de 28,50 cada na Uber e 2 da 99 de 19,75 cada” propõe R$ 114,00 na Uber, R$ 39,50 na 99 e seis viagens. Antes, podia propor um preço unitário como receita extra, deixar o total sem plataforma e omitir parte das viagens.
+- O leitor reconhece Uber, 99 e inDrive, centavos falados e datas. Dois grupos de mesmo valor ficam separados. Se o motorista diz “R$ 28,50 no total”, mantém esse total como foi dito.
+
+### Planejamento de corridas com valor por viagem (`GAA`)
+
+- “Preciso fazer 4 corridas de 28,50 cada na Uber?” passou a mostrar R$ 114,00 de faturamento estimado e pedir o objetivo de faturamento quando ele não foi informado. Antes, propunha contar viagens e perguntava o que significava o valor.
+- “Se eu fizer 4 corridas de 28,50 cada na Uber, quanto dá?” usa o preço e a quantidade da frase. A verificação não cria proposta de receita ou de trabalho e mantém propostas anteriores na tela.
+
+### Data do pagamento e vencimento da conta (`GAB`)
+
+- “Paguei a conta de luz que chegou ontem” e “paguei o seguro que vence dia 15” separam a data da conta da data do pagamento. Antes, podiam propor o lançamento no dia em que a conta chegou ou venceu.
+- A despesa avulsa usa o dia do pagamento dito ou assume hoje quando ele não vem na frase. Em uma conta fixa com vencimento informado, o assistente liga a ocorrência correspondente ao dia em que o pagamento aconteceu.
+
+### Corridas com preço unitário junto de despesas, km e abastecimento (`GAC`)
+
+- “Fiz 4 corridas a 28,50 cada na Uber e gastei 12 de pedágio” conserva R$ 114,00 na Uber e o pedágio de R$ 12,00. Antes, a receita perdia a plataforma ou o preço unitário entrava como receita.
+- Os casos com mais de uma plataforma preservam cada total e a quantidade de viagens. Quando há quilometragem ou abastecimento na mesma fala, eles continuam na proposta com a data do trecho correspondente.
+
+### Quilometragem, jornada e lucro em feriados (`GAD`)
+
+- “Quanto rodei no último feriado?”, “quantas horas trabalhei no feriado?” e “quanto lucrei no feriado?” pedem a data e consultam a medida solicitada com os registros daquele dia. Antes, tratavam o feriado como texto de busca.
+- Quando a data vem antes de “no feriado”, como em “quanto ganhei ontem, no feriado?”, a consulta usa o dia dito. Os filtros, como a receita da Uber, são preservados.
+
+### Total de semana ou mês em relato de trabalho (`GAE`)
+
+- “Ontem fechei a semana com 1.830,75 e 57 corridas”, “essa semana fiz 850,50 e 20 corridas” e relatos de horas ou km do mês pedem os dados de cada dia. Antes, o assistente podia concentrar a receita ou as medidas de todo o período em um dia.
+- Repetir o total mantém a pergunta em aberto. Quando o motorista informa um dia com os valores dele, o assistente prepara apenas os dados desse dia.
+
+### Depósito informado como parte do repasse esperado (`GAF`)
+
+- “Recebi só 40,50 da Uber dos 150 que iam cair” e “dos 150 que iam cair da Uber, recebi 40,50 ontem” mostram a diferença de R$ 109,50 e propõem o depósito de R$ 40,50 na plataforma e na data ditas. Antes, o valor esperado ficava em aberto ou a origem sumia.
+- Quando o depósito é maior que o total do qual faria parte, a proposta aguarda o valor correto. A resposta curta com o valor conserva a plataforma.
+- Nas sondagens avulsas, passaram 144 combinações de repasse com confirmação e 192 combinações de valor por corrida. Os casos cruzaram Uber, 99 e inDrive, distintos valores com centavos e datas.
+
+### Continuação “e no feriado?” (`GAG`)
+
+- A pergunta curta conserva o assunto do turno anterior. Depois de receita da Uber, quilometragem ou gasto com combustível, ela pede a data do feriado e usa os mesmos filtros. Antes, buscava a palavra “feriado” ou deixava “20/11” ser interpretado como um valor.
+- Uma data inválida mantém a pergunta em aberto. Uma nova consulta completa pode substituir o contexto do feriado.
+- Uma sondagem avulsa passou em 108 combinações de seis medidas, três maneiras de dizer “feriado” e seis maneiras de responder a data.
+
+### Valor líquido com data no fim do fechamento (`GAH`)
+
+- “Fechei 320 bruto 260 líquido hoje” e ditados com “ontem”, “anteontem” ou “hj” propõem apenas o líquido na data informada. Antes, podiam propor o bruto e perguntar o que significava o líquido.
+- Quando a data do líquido é diferente da data do bruto, a proposta usa a do líquido. Um pedágio declarado à parte continua como despesa. Líquido acima do bruto exige confirmação do valor efetivamente recebido.
+
+### Fechamento curto com horas, minutos e distância (`GAI`)
+
+- “Deu 240 hj, 7h20 e 185 km” conserva R$ 240, 7h20 e 185 km na data dita. Antes, a quilometragem podia sumir e 7 e 20 apareciam como dinheiro sem explicação.
+- A regra conserva a receita e a distância quando a duração precisa ser corrigida. Um número igual para reais e km continua representando dois dados distintos.
+- Uma sondagem avulsa passou em 120 ditados com horários de 7h00 a 7h59, ganho com centavos, distância decimal e duas formas de indicar o dia.

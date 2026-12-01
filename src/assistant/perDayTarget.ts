@@ -2,9 +2,10 @@ import type { AppState } from '../models/types'
 import { cashObligationsUntil, dailyGoal, occurrencesBetween } from '../services/calc'
 import { isDriver } from '../services/profile'
 import { addDays, fmtBRL, fmtNum, fromISO, parseMoney, todayISO } from '../utils/format'
-import { normalizeName, weekdayName } from '../utils/text'
-import { findAllDates } from './dates'
+import { normalizeName, sentenceCase, weekdayName } from '../utils/text'
+import { brDate, findAllDates, findDate } from './dates'
 import { normalizeNumberWords } from './numbers'
+import { normalizeQuery } from './query/parse'
 
 /**
  * "Quanto preciso fazer por dia pra pagar 550 até sexta?", "preciso juntar 550
@@ -127,6 +128,36 @@ export function answerPerDayProjection(s: AppState, message: string, today = tod
   const unidade = motorista && !gasto ? (dias === 1 ? 'dia de trabalho' : 'dias de trabalho') : (dias === 1 ? 'dia' : 'dias')
   const verbo = gasto ? 'saem' : 'são'
   return `${fmtBRL(porDia * dias)} ${nome}: ${verbo} ${fmtBRL(porDia)} por dia em ${dias} ${unidade}.\n\nConta feita com o valor da sua frase. Simulação — nada foi registrado.`
+}
+
+const FUTURE_GOAL_DAY = /\b(?:depois\s+de\s+)?amanha\b/
+const NEED_TO_EARN = String.raw`(?:preciso|tenho que|devo) (?:fazer|ganhar|faturar|tirar|lucrar)`
+const ASK_WHAT_TO_EARN = new RegExp(String.raw`^(?:quanto(?: que)? (?:eu )?${NEED_TO_EARN}|(?:eu )?${NEED_TO_EARN} quanto)(?: (?:pra|para) (?:bater|fechar|atingir) (?:a )?meta)?$`)
+const ASK_DAILY_GOAL = /^(?:qual (?:e )?(?:a )?(?:minha )?meta(?: diaria)?|quanto (?:ainda )?falta (?:pra|para) (?:(?:bater|fechar|atingir) )?(?:a )?meta)$/
+
+export function answerFutureDailyGoal(s: AppState, message: string, today: string): string | undefined {
+  if (!isDriver(s.settings)) return undefined
+  const text = normalizeQuery(message).replace(/[.!?]+$/, '').replace(/^e\s+/, '').trim()
+  const when = FUTURE_GOAL_DAY.exec(text)
+  if (!when) return undefined
+
+  const before = text.slice(0, when.index).replace(/(?:\s|^)(?:de|pra|para)\s*$/, '')
+  const after = text.slice(when.index + when[0].length)
+  const question = `${before} ${after}`.replace(/[, ]+/g, ' ').trim()
+  if (!ASK_DAILY_GOAL.test(question) && !ASK_WHAT_TO_EARN.test(question)) return undefined
+  const day = findDate(when[0], today)
+  if (day?.kind !== 'future') return undefined
+
+  const label = `${day.label} (${brDate(day.date)})`
+  if (!s.settings.workDays.includes(fromISO(day.date).getDay())) {
+    return `${sentenceCase(label)} está fora dos seus dias de trabalho configurados.`
+  }
+  const target = dailyGoal(s, day.date).total
+  if (!(target > 0) || !Number.isFinite(target)) {
+    return `Você ainda não tem meta diária para ${label}. Ela depende do objetivo de lucro do mês e das contas cadastradas.`
+  }
+  const gross = /\bfaturar\b/.test(question) ? ' Para estimar o faturamento necessário, some os gastos que espera ter no dia.' : ''
+  return `Para ${label}, a meta estimada é ${fmtBRL(target)} de lucro, depois das despesas. Usei as contas, metas e déficits cadastrados agora. O valor pode mudar até lá.${gross}`
 }
 
 /**

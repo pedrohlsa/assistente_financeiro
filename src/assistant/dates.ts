@@ -427,6 +427,28 @@ export function findDate(text: string, today = todayISO()): DateResolution | nul
   return best
 }
 
+const PAYMENT_WITH_BILL_DATE = /\b(?:paguei|quitei)\s+[^?;]+?(?<reference>\s+que\s+(?<event>chegou|venceu|vence)\s+(?:(?:em|no|na)\s+)?)/i
+
+/** Separa a data da conta da data em que o dinheiro saiu. */
+export function readPaidBillReference(text: string, today: string): { paymentText: string; due?: DateResolution } | undefined {
+  const mention = PAYMENT_WITH_BILL_DATE.exec(text)
+  if (!mention?.groups) return undefined
+  const afterVerb = mention.index + mention[0].length
+  const start = afterVerb - mention.groups.reference.length
+  const date = findDate(text.slice(afterVerb), today)
+  if (!date || date.start !== 0) return undefined
+  const account = text.slice(0, start).trimEnd()
+  if (/\b(?:faturas?|parcelas?)\b/i.test(account)) return undefined
+  const remaining = text.slice(afterVerb + date.end)
+  if (/^\s+ou\b/i.test(remaining)) return undefined
+  return {
+    paymentText: (account + ' ' + remaining.trimStart()).replace(/\s+([,;.!?])/g, '$1').trim(),
+    due: mention.groups.event.toLowerCase() === 'chegou' ? undefined : date,
+  }
+}
+
+export const UNSPECIFIED_HOLIDAY = /\b(?:no|nesse|neste|naquele|durante\s+o)\s+(?:(?:[uú]ltimo|passado)\s+)?feriado(?:\s+passado)?\b/i
+
 export interface UnresolvedTemporalHint {
   text: string
   start: number
@@ -438,7 +460,7 @@ export interface UnresolvedTemporalHint {
  * identificam um único dia. Elas não servem para datar um fato e também não
  * podem sobrar como mera descrição enquanto o lançamento cai em hoje.
  */
-export function findUnresolvedTemporalHint(text: string): UnresolvedTemporalHint | null {
+export function findUnresolvedTemporalHint(text: string, includeUnspecifiedHoliday = false): UnresolvedTemporalHint | null {
   const rules = [
     new RegExp(String.raw`\b(?:em|durante|n[oe]\s+m[eê]s\s+de)\s+(?:${MONTH_RE})\b`, 'i'),
     /\b(?:h[áa]|faz)\s+(?:\d{1,3}|[a-zà-ú]+(?:\s+e\s+[a-zà-ú]+)*)\s+(?:dias?|semanas?|m[eê]s(?:es)?|anos?)\b/i,
@@ -446,6 +468,7 @@ export function findUnresolvedTemporalHint(text: string): UnresolvedTemporalHint
     /\b(?:semana|m[eê]s|ano)\s+(?:retrasad[oa]|anterior)\b/i,
     /\b(?:no|na)?\s*(?:fim|final|in[íi]cio|come[çc]o|metade)\s+(?:d[oa]\s+)?(?:semana|m[eê]s|ano)\b/i,
     /\b(?:no|na)?\s*pr[óo]xim[oa]\s+(?:fim\s+de\s+semana|feriado)\b/i,
+    ...(includeUnspecifiedHoliday ? [UNSPECIFIED_HOLIDAY] : []),
     /\b(?:semana|m[eê]s|ano)\s+seguinte\b/i,
     /\bano\s+passado\b/i,
     /\bdaqui\s+(?:a|h[áa])\s+pouco\b/i,

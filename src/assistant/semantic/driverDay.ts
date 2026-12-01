@@ -25,11 +25,14 @@ import { parseMoney } from '../../utils/format'
 import { normalizeName } from '../../utils/text'
 import { normalizeNumberWords, wordsToNumber } from '../numbers'
 import { findAllDates } from '../dates'
+import { ridePayoutPlatformName } from '../platformPayout'
 import { COMPOUND_DURATION, elapsedMinutes } from './clock'
 import { parseTypedPairs } from './pairs'
 
 const REPORTED_MONEY = String.raw`(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais?)?`
-const PLATFORM_INCOME = String.raw`(?:na|no|da|do|de|pela|pelo)\s+(?:uber|99|in\s*driver?)\b`
+const PLATFORM_PREPOSITION = String.raw`(?:na|no|da|do|de|pela|pelo)\s+`
+const DRIVER_APP = String.raw`(?:uber|99|in\s*driver?)\b`
+const PLATFORM_INCOME = String.raw`${PLATFORM_PREPOSITION}${DRIVER_APP}`
 const RIDE_INCOME = String.raw`(?<income>${REPORTED_MONEY}\s+(?:de\s+corridas?(?:\s+${PLATFORM_INCOME})?|${PLATFORM_INCOME}))`
 const FUEL_WORD = 'combust[íi]vel|gasolina|gasosa|etanol|[áa]lcool|diesel|gnv'
 const GAS_EXPENSE = String.raw`g[áa]s(?:\s+(?:de\s+cozinha|d[aeo]\s+(?:casa|carro)|veicular))?`
@@ -93,6 +96,84 @@ export function expandDriverReport(message: string, today: string): string {
   const when = date ? text.slice(date.start, date.end) : ''
   return [when, duration && 'trabalhei ' + duration, income && (duration ? 'e ganhei ' : 'ganhei ') + income,
     fuel && 'e gastei ' + fuel].filter(Boolean).join(' ')
+}
+
+const CLOSED_RIDE_BATCH = /^(?:eu\s+)?fiz\s+(?<groups>.+)$/
+const RIDE_BATCH_GROUP = new RegExp([
+  String.raw`^(?<count>\d+)\s+(?:(?<rides>corridas?|viagens?)\s+)?`,
+  String.raw`(?:${PLATFORM_PREPOSITION}(?<firstApp>${DRIVER_APP})\s+)?`,
+  String.raw`(?<priceLink>de|a|por)\s+(?<price>${REPORTED_MONEY})(?:\s+(?<basis>cada|no total|ao todo))?`,
+  String.raw`(?:\s+${PLATFORM_PREPOSITION}(?<lastApp>${DRIVER_APP}))?(?:\s+(?<trailingTotal>no total|ao todo))?$`,
+].join(''))
+
+export function readPricedRideGroups(message: string, today: string, requireApp = true): ParsedAction[] | undefined {
+  if (!/\bfiz\b/i.test(message) || !/\b(?:corridas?|viagens?)\b/i.test(message) || /[?]/.test(message)) return undefined
+  const text = normalizeName(normalizeNumberWords(message).text)
+  const dates = findAllDates(text, today)
+  const [day] = dates
+  if (dates.length > 1 || (day && day.kind !== 'date')) return undefined
+  const date = day?.kind === 'date' ? day.date : undefined
+  const withoutDate = day
+    ? text.slice(0, day.start).replace(/\b(?:em|no|na)\s*$/, '') + ' ' + text.slice(day.end) : text
+  const said = withoutDate.replace(/^[, ]+|[.,! ]+$/g, '').match(CLOSED_RIDE_BATCH)?.groups.groups
+  if (!said) return undefined
+
+  // "Vinte reais e cinquenta cada" só marca centavos quando "cada" fecha o preço.
+  const groups = said.replace(/(?<![\d.,])(\d+)\s+reais?\s+e\s+(\d{2})\s+cada\b/g, '$1,$2 cada')
+    .split(/[,;]\s+(?:e\s+)?|\s+e\s+/)
+  const actions: ParsedAction[] = []
+  let trips = 0
+  for (const [index, group] of groups.entries()) {
+    const fields = group.trim().match(RIDE_BATCH_GROUP)?.groups
+    if (!fields || (index === 0 && !fields.rides)) return undefined
+    const app = fields.firstApp || fields.lastApp
+    if (!app && requireApp) return undefined
+    const platform = app ? ridePayoutPlatformName(app) : undefined
+    if (fields.firstApp && fields.lastApp && ridePayoutPlatformName(fields.lastApp) !== platform) return undefined
+    const count = Number(fields.count)
+    const explicitTotal = fields.trailingTotal || (fields.basis && fields.basis !== 'cada')
+    if (fields.basis === 'cada' && explicitTotal) return undefined
+    if (fields.priceLink === 'por' && !fields.basis && !explicitTotal) return undefined
+    const price = parseMoney(fields.price)
+    const amount = explicitTotal ? price : Math.round(price * 100) * count / 100
+    if (!(count > 0 && count <= 999 && amount > 0 && Number.isFinite(amount))) return undefined
+    actions.push({ kind: 'income', amount, category: 'corridas', description: platform, ...(date ? { date } : {}) })
+    trips += count
+  }
+  return trips <= 999 ? [...actions, { kind: 'work', trips, ...(date ? { date } : {}) }] : undefined
+}
+
+const NEED_TO_DRIVE = /^(?:eu\s+)?(?:preciso|tenho\s+que|devo)\s+fazer\s+(.+)$/
+const RIDE_ESTIMATE_QUESTION = String.raw`(?:quanto\s+(?:da|(?:eu\s+)?(?:ganho|faturo|faco|vou\s+ganhar))|da\s+quanto)`
+const RIDES_THEN_ESTIMATE = new RegExp(String.raw`^se\s+(?:eu\s+)?fizer\s+(.+?)(?:,\s*|\s+)${RIDE_ESTIMATE_QUESTION}$`)
+const ESTIMATE_THEN_RIDES = new RegExp(String.raw`^${RIDE_ESTIMATE_QUESTION}\s+se\s+(?:eu\s+)?fizer\s+(.+)$`)
+
+export function readPricedRideQuestion(message: string, today: string) {
+  if (!/\b(?:preciso|tenho|devo|fizer)\b/i.test(message)) return undefined
+  const said = normalizeName(message).replace(/[?.!]+$/, '').replace(/^e\s+/, '').trim()
+  const need = said.match(NEED_TO_DRIVE)
+  const group = need?.[1] || said.match(RIDES_THEN_ESTIMATE)?.[1] || said.match(ESTIMATE_THEN_RIDES)?.[1]
+  if (!group) return undefined
+
+  const actions = readPricedRideGroups(`fiz ${group}`, today, false)
+  if (!actions) return undefined
+  const trips = actions.find(action => action.kind === 'work')?.trips
+  if (!trips) return undefined
+  const gross = actions.reduce((cents, action) => action.kind === 'income' ? cents + Math.round(action.amount * 100) : cents, 0) / 100
+  return { trips, gross, needsTarget: !!need }
+}
+
+const CLOSED_WORK_PERIOD = /^(?:(?:hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?:fechei|terminei|encerrei)\s+(?:a|o|uma|um)\s+(?<period>semana|mes)(?:\s+passad[ao])?(?:\s+de\s+trabalho)?\s+(?:com|em)\s+(?<totals>.+)$/
+const PERIOD_THEN_WORK = /^(?:nesta|nessa|esta|essa|na|no|neste|nesse|este|esse)\s+(?<period>semana|mes)(?:\s+passad[ao])?\s+(?:eu\s+)?(?:fiz|ganhei|faturei|rodei|trabalhei)\s+(?<totals>.+)$/
+
+export function readDriverPeriodReport(message: string, today: string): 'semana' | 'mês' | undefined {
+  if (message.includes('?') || !/\b(?:semana|m[eê]s)\b/i.test(message)) return undefined
+  const text = normalizeName(normalizeNumberWords(message).text)
+  const reading = (text.match(CLOSED_WORK_PERIOD) || text.match(PERIOD_THEN_WORK))?.groups
+  if (!reading || !/\d\s*(?:km|horas?|h|corridas?|viagens?)\b/.test(reading.totals)) return undefined
+  if (/\b(?:paguei|gastei|abasteci|comprei|recebi|entrou|caiu|ou|talvez)\b/.test(reading.totals)) return undefined
+  if (findAllDates(reading.totals, today).some(date => date.kind !== 'period')) return undefined
+  return reading.period === 'semana' ? 'semana' : 'mês'
 }
 
 const SHIFT_WITH_APP_HOURS = new RegExp([
@@ -410,7 +491,8 @@ export function parseDriverDay(message: string, opts: { driver: boolean }): Driv
   // A forma telegráfica precisa estar ali de verdade: três coisas entendidas e
   // pelo menos metade da frase consumida. Abaixo disso é uma frase comum com um
   // número dentro, e quem lê é o parser normal.
-  const partes = actions.length
+  const medidas = Object.keys(work).length
+  const partes = actions.length + Math.max(0, medidas - 1) + Number(invalidWork)
   if (partes < 3) return null
   if (reconhecidos < tokens.length * 0.5) return null
 

@@ -13,7 +13,7 @@ import { isRevertFailure, lastReversibleBatch, revertBatchPure } from './journal
 import { editActionFor, findEditCandidates, parseEditRequest, parseSpokenCorrection } from './editSaved'
 import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
-import { answerBillDueStatement, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
+import { answerBillDueStatement, answerFutureDailyGoal, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
 import { answerRentVsOwn } from './rentVsOwnQuestion'
 import { answerSimpleArithmetic } from './arithmetic'
 import { answerFuelForDistance } from './fuelTrip'
@@ -28,11 +28,11 @@ import { PEDE_APAGAR, analyzeMessage, appAntesDoValor, contestsProposal, datesMe
 import { categoryDilemma, outOfPatternWarning, withLearnedCategory, withLearnedSpelling } from './learning'
 import { explainRequest } from './explain'
 import { answerConversation, gastoEntreDois, isFocusFresh, looksLikeFollowUp } from './conversation'
-import { compareRideApps, driverInsight, PEDE_FOLGA_NO_DIA, PEDE_MINIMO_POR_KM, rideAppFollowUp } from './driverInsights'
+import { answerDailyWorkCheck, compareRideApps, driverInsight, matchesStatedValue, PEDE_FOLGA_NO_DIA, PEDE_MINIMO_POR_KM, rideAppFollowUp } from './driverInsights'
 import { buildRemoteConversation } from './conversation/remoteContext'
 import type { RemoteConversationContext, RemoteTurnRelation } from './conversation/remoteContext'
 import { buildTurnPlan, hasBlock } from './semantic/turn'
-import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
+import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readDriverPeriodReport, readPricedRideGroups, readPricedRideQuestion, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
 import { readRoadReport } from './semantic/roadReport'
 import { formatValue } from './query/answer'
 import type { FactUnit } from './query/types'
@@ -41,13 +41,13 @@ import { clampMessage, describeRepairs, normalizeDriverShorthand, repairStructur
 import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/clock'
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
-import { hasRideSettlementVerb, partialRidePayoutChoice, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
+import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
 import { modalidadeExplicita, planoContradizModalidade } from './semantic/modality'
 import { semAlegacaoDeExecucao } from './claims'
-import { composeAnswer, explainQueryResult, isQueryFailure, runQuery, validateQueryPlan } from './query'
+import { composeAnswer, explainQueryResult, isQueryFailure, runPlannedQuery, runQuery, validateQueryPlan } from './query'
 import { looksLikeDataQuestion, normalizeQuery, PAYER_PRONOUN_QUERY, planQuery } from './query/parse'
 import { namedCalendarWeek, parsePeriod, weekdayInCalendarWeek } from './query/period'
 import { rememberQuery } from './conversation'
@@ -69,7 +69,7 @@ import { addDays, fmtBRL, fmtHours, fmtNum, fromISO, MESES_PT_BR, nowPaymentTime
 import { matchRecurringPayment, occurrencesBetween, periodStats, possibleRecurringTransactions, recurringActiveOn, recurringLinkAction } from '../services/calc'
 import { normalizeName, sentenceCase } from '../utils/text'
 import { normalizeNumberWords, NUMBER_WORD_RE } from './numbers'
-import { brDate, dateInAnswer, dateLabel, findAllDates, findDate, normalizeSpokenCalendarDays, previousYearOf, readNightShiftRange, resolveDayInWindow } from './dates'
+import { brDate, dateInAnswer, dateLabel, findAllDates, findDate, normalizeSpokenCalendarDays, previousYearOf, readNightShiftRange, readPaidBillReference, resolveDayInWindow } from './dates'
 import { applyPreferenceAliases, parsePreferenceCommand } from './preferences'
 import type { PreferenceMutation } from './preferences'
 
@@ -1252,6 +1252,38 @@ function respostaLocal(
   return consulta ? { text: consulta.reply, focus: consulta.focus } : null
 }
 
+const DAILY_MONEY_CHECK = /^(?:sera\s+(?:que|q)\s+)?(?:(?<before>hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?<verb>fiz|ganhei|faturei|recebi|gastei|paguei)\s+(?:(?<comparison>mais de|menos de|pelo menos|no maximo)\s+)?(?:r\$\s*)?(?<value>\d+(?:[.,]\d+)*)(?:\s+reais?)?(?:\s+(?<scope>(?:de|do|da|em|no|na|com|pela|pelo)\s+[\p{L}\d' -]{1,60}?))?(?:\s+(?<after>hoje|hj|ontem|anteontem))?\s*\?+$/u
+
+function answerDailyMoneyCheck(state: AppState, message: string, today: string): string | undefined {
+  if (!isDriver(state.settings)) return undefined
+  const reading = normalizeName(normalizeNumberWords(message).text).match(DAILY_MONEY_CHECK)?.groups
+  if (!reading || (!reading.before && !reading.after)) return undefined
+  if (reading.before && reading.after && reading.before.replace(/^hj$/, 'hoje') !== reading.after.replace(/^hj$/, 'hoje')) {
+    return 'Você citou dois dias. Qual deles quer conferir?'
+  }
+
+  const when = (reading.after || reading.before).replace(/^hj$/, 'hoje')
+  const expense = reading.verb === 'gastei' || reading.verb === 'paguei'
+  const type = expense ? 'expense' : 'income'
+  const query = `quanto ${expense ? 'gastei' : 'ganhei'} ${reading.scope || ''} ${when}?`
+  const expected = parseMoney(reading.value)
+  const guessed = planQuery(state, query, { today })
+  const plan = guessed?.plan
+  const fallback = 'Qual entrada ou despesa você quer conferir? Diga o assunto e a data.'
+  if (!Number.isFinite(expected) || !plan || guessed.incompleto || guessed.clarification ||
+    plan.source !== 'transactions' || plan.period.grain !== 'day' || plan.group !== 'none' ||
+    plan.metric !== 'sum' || plan.filter.txType?.length !== 1 || plan.filter.txType[0] !== type) return fallback
+  const { categories, text, platform, origin } = plan.filter
+  if (reading.scope && !(categories?.length || text || platform || origin)) return fallback
+  const validated = validateQueryPlan(plan, state, today)
+  if (isQueryFailure(validated)) return fallback
+
+  const result = runQuery(state, validated.plan, today)
+  const answer = composeAnswer(result)
+  if (result.empty) return answer
+  return `${matchesStatedValue(result.total, expected, reading.comparison) ? 'Sim' : 'Não'}. ${answer}`
+}
+
 function withPendingAnswer(
   input: OrchestratorInput, output: OrchestratorOutput, today: string,
   read: (state: AppState) => string | undefined,
@@ -2410,7 +2442,8 @@ function readPayoutReceiptAnswer(message: string, today: string) {
   const receiptText = normalizeName(normalizeNumberWords(message).text).replace(/[.!?]+$/, '')
   const dates = findAllDates(receiptText, today)
   const receiptDay = dates[0]
-  const undated = dates.reduceRight((text, date) => text.slice(0, date.start) + ' ' + text.slice(date.end), receiptText)
+  const undated = dates.reduceRight((text, date) =>
+    text.slice(0, date.start).replace(/\b(?:em|no|na)\s+$/, '') + ' ' + text.slice(date.end), receiptText)
     .trim().replace(/^[, ]+|[, ]+$/g, '').replace(/\s+/g, ' ')
   const trailingApp = undated.match(/(?:^|\s+)(?:d[ao]|n[ao]|pel[ao])\s+(uber|99|in\s*drive[r]?)$/)
   const leadingApp = undated.match(/^(?:d[ao]|n[ao]|pel[ao])\s+(uber|99|in\s*drive[r]?)\s+/) || undated.match(RECEIPT_APP_SUBJECT)
@@ -2571,16 +2604,72 @@ function rideDebtNote(debt: { platform: string; amount: number }) {
 function readHeldCashNote(raw: string, receiptPlatform: string, today: string) {
   const text = normalizeName(raw)
   const related = text.replace(/^((?:hoje|hj|ontem|anteontem)\s+)?(?:ele|ela)\s+/, `$1${receiptPlatform.toLowerCase()} `)
-  const debt = readRideDebt(related)
+  const debt = readRideDebt(related, receiptPlatform)
   if (debt && !debt.tail) return rideDebtNote(debt)
   const wallet = readHeldWalletBalance(normalizeNumberWords(text).text, today)
   if (wallet) return `Você informou ${fmtBRL(wallet.amount)} de saldo na carteira${wallet.platform ? ` da ${wallet.platform}` : ''}.`
+}
+
+function proposeRideReceipt(
+  input: OrchestratorInput, caps: AssistantCapabilities, today: string,
+  reading: ReturnType<typeof readPayoutReceiptAnswer>, platform: string, note: string,
+): OrchestratorOutput {
+  const { value, receiptDay } = reading
+  const receipt: ParsedAction = { kind: 'income', amount: value, category: 'corridas', description: platform,
+    ...(receiptDay?.kind === 'date' ? { date: receiptDay.date } : {}) }
+  const result = reading.dates.length > 1 || (receiptDay && receiptDay.kind !== 'date')
+    ? keepPendingClarification(input, { field: 'date', question: payoutReceiptDateQuestion(value), pendingActions: [{ ...receipt, date: undefined }] })
+    : proposeDatedActions(input, [receipt], caps, today)
+  return { ...result, response: { ...result.response, reply: `${note}\n\n${result.response.reply}` } }
+}
+
+function expectationNote(expectation: NonNullable<ReturnType<typeof readExpectedRidePayout>>): string {
+  return `Você esperava receber ${fmtBRL(expectation.amount)} da ${expectation.platform}.`
+}
+
+function describeExpectedRideDeposit(
+  input: OrchestratorInput, caps: AssistantCapabilities, today: string, question: boolean,
+  reading: ReturnType<typeof readPayoutReceiptAnswer>, expectation: { amount: number; platform: string },
+): OrchestratorOutput {
+  const platform = reading.platform || expectation.platform
+  const diff = Math.round(reading.value * 100) - Math.round(expectation.amount * 100)
+  const needsDate = reading.dates.length > 1 || reading.dates.some(date => date.kind !== 'date')
+  const comparison = platform !== expectation.platform || needsDate ? ''
+    : diff === 0 ? ' O depósito informado bate com esse valor.'
+      : ` O depósito informado foi ${fmtBRL(Math.abs(diff) / 100)} ${diff < 0 ? 'a menos' : 'a mais'}.`
+  const note = expectationNote(expectation) + comparison
+  if (!question) return proposeRideReceipt(input, caps, today, reading, platform, note)
+  const reply = needsDate ? payoutReceiptDateQuestion(reading.value)
+    : `Pelo seu relato, caíram ${fmtBRL(reading.value)} da ${platform}.\n\n${note}`
+  return { draft: null, keepPending: true, focus: input.focus,
+    response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply } }
 }
 
 async function prepareReceiptWithHeldCash(input: OrchestratorInput, caps: AssistantCapabilities, today: string): Promise<OrchestratorOutput | undefined> {
   if (!/\b(?:carteira|deve|devendo|pagou|pagar|repassou|depositou|cair|caiu|ca[ií]ram|caem|entrar|entrou|entraram|entram|pendente|amanh[ãa]|daqui|semana|atrasou|liberou|segurando)(?![\p{L}\p{M}\d])/iu.test(input.message)) return undefined
   const question = input.message.match(/(?:[,;]\s*|\s+(?:e\s+)?)(?:quanto\s+(?:caiu|entrou|recebi)(?:\s+(?:na\s+(?:minha\s+)?conta|de\s+fato|mesmo))?)\s*[?.!]*$/i)
   const statement = question ? input.message.slice(0, question.index) : input.message
+  const part = readReceiptOfExpectedTotal(statement)
+  if (part) {
+    const reading = readPayoutReceiptAnswer(part.receipt, today)
+    const platform = part.platform || reading.platform
+    if (reading.value > 0 && platform) {
+      if (part.platform && reading.platform && part.platform !== reading.platform) {
+        return keepPendingClarification(input, { question: 'Você citou duas plataformas. De qual delas veio esse repasse?', options: [] })
+      }
+      if (reading.value > part.amount) {
+        const day = reading.receiptDay
+        const exact = reading.dates.length <= 1 && (!day || day.kind === 'date')
+        return keepPendingClarification(input, {
+          field: exact ? 'exact-amount' : undefined,
+          pendingActions: exact ? [{ kind: 'income', amount: 0, category: 'corridas', description: platform,
+            ...(day?.kind === 'date' ? { date: day.date } : {}) }] : undefined,
+          question: `Você informou um depósito de ${fmtBRL(reading.value)} como parte de ${fmtBRL(part.amount)}. Qual foi o valor que entrou?`, options: [],
+        })
+      }
+      return describeExpectedRideDeposit(input, caps, today, !!question, reading, { amount: part.amount, platform })
+    }
+  }
   const separators = /(?:,\s+|;\s*|,(?=mas\b))(?:(?:e|mas)\s+)?|\s+(?:e|mas)\s+/gi
   for (const split of statement.matchAll(separators)) {
     let head = statement.slice(0, split.index)
@@ -2595,18 +2684,40 @@ async function prepareReceiptWithHeldCash(input: OrchestratorInput, caps: Assist
       }
       continue
     }
+    const expectation = readExpectedRidePayout(head)
+    if (expectation) {
+      const reading = readPayoutReceiptAnswer(tail, today)
+      const note = expectationNote(expectation)
+      const answer = (reply: string): OrchestratorOutput => ({ draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply } })
+      if (reading.noPayment && (!reading.platform || reading.platform === expectation.platform)) {
+        return answer(`${note} Pelo seu relato, o pagamento ainda não caiu.`)
+      }
+      if (reading.value > 0) return describeExpectedRideDeposit(input, caps, today, !!question, reading, expectation)
+      if (question) return answer(`${note} Qual foi o valor efetivamente depositado?`)
+      const rest = await orchestrate({ ...input, message: tail })
+      return { ...rest, response: { ...rest.response, reply: `${note}\n\n${rest.response.reply}` } }
+    }
     // A ordem das orações não decide qual dinheiro entrou. Só inverta quando
     // a primeira parte descreve um repasse pendente completo.
     let reading = readPayoutReceiptAnswer(head, today)
-    if (!(reading.value > 0) || !reading.platform) {
-      const debt = !question && readRideDebt(head)
+    let debt = !question && !reading.platform ? readRideDebt(tail) : undefined
+    if (!(reading.value > 0) && !reading.noPayment) {
+      debt = !question ? readRideDebt(head) : undefined
       if (!debt || debt.tail) continue
       reading = readPayoutReceiptAnswer(tail, today)
       const receiptText = tail
       tail = head
       head = receiptText
     }
-    const { value, platform, dates, receiptDay } = reading
+    const relatedDebt = debt && !debt.tail ? debt : undefined
+    if (reading.noPayment && relatedDebt) {
+      return { draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local',
+          actions: [], unresolved: [], reply: rideDebtNote(relatedDebt) } }
+    }
+    const platform = reading.platform || relatedDebt?.platform
+    const { value, dates } = reading
     if (!(value > 0) || !platform || dates.length > 1) continue
     let note = readHeldCashNote(tail, platform, today)
     if (!note && !question) {
@@ -2625,12 +2736,7 @@ async function prepareReceiptWithHeldCash(input: OrchestratorInput, caps: Assist
         response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
           reply: `Pelo seu relato, caiu ${fmtBRL(value)} da ${platform}.\n\n${note}` } }
     }
-    const receipt: ParsedAction = { kind: 'income', amount: value, category: 'corridas', description: platform,
-      ...(receiptDay?.kind === 'date' ? { date: receiptDay.date } : {}) }
-    const result = receiptDay && receiptDay.kind !== 'date'
-      ? keepPendingClarification(input, { field: 'date', question: payoutReceiptDateQuestion(value), pendingActions: [receipt] })
-      : proposeDatedActions(input, [receipt], caps, today)
-    return { ...result, response: { ...result.response, reply: `${note}\n\n${result.response.reply}` } }
+    return proposeRideReceipt(input, caps, today, reading, platform, note)
   }
 }
 
@@ -3209,7 +3315,9 @@ function resolveRecurringStatement(
   // daria baixa no vencimento inteiro, inclusive no saldo ainda a pagar.
   if (/^parte\s+d[aeo]s?\b/i.test(payment.description || '')) return null
   const reference = text.match(/(?:[,;]\s*|\s+(?:com\s+)?)vencimento\s+(?:d[eo]\s+)?(.+)$/i)
-  const due = reference && findDate(reference[1], today)
+  const bill = !reference && caps.isDriver && payment.kind === 'expense'
+    ? readPaidBillReference(normalizeNumberWords(text).text, today) : undefined
+  const due = reference ? findDate(reference[1], today) : bill?.due
   const occurrenceDate = due && (due.kind === 'date' || due.kind === 'future') ? due.date : undefined
   const description = reference ? payment.description?.replace(/\s+(?:com\s+)?vencimento.*$/i, '') : payment.description
   const matches = matchRecurringPayment(state, { ...payment, description }, today, occurrenceDate)
@@ -3217,7 +3325,7 @@ function resolveRecurringStatement(
   if (payment.time || spokenClock(text).remaining !== text) {
     return { note: `Esse pagamento corresponde a uma conta fixa. Confira o vencimento em Planejamento. O assistente só grava horário informado em entradas e despesas avulsas.` }
   }
-  if (reference && !occurrenceDate) return { note: 'Qual é a data de vencimento dessa conta fixa? Informe dia, mês e ano.' }
+  if ((reference || bill?.due) && !occurrenceDate) return { note: 'Qual é a data de vencimento dessa conta fixa? Informe dia, mês e ano.' }
   if (matches.conflictingReference) return { note: 'O mês informado é diferente do mês do vencimento. Qual ocorrência você pagou?' }
   const future = matches.pending.find(p => p.futurePaymentDate)
   if (future?.futurePaymentDate) {
@@ -3589,6 +3697,11 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       if (allApps) input = { ...input, message: `quanto entrou ${allApps[1]} somando todos os apps?` }
     }
   }
+  const dailyCheck = !input.pendingClarification && (answerFutureDailyGoal(input.state, input.message, today)
+    || answerDailyWorkCheck(input.state, input.message, today)
+    || answerDailyMoneyCheck(input.state, input.message, today))
+  if (dailyCheck) return { draft: input.draft || null, keepPending: true, focus: input.focus,
+    response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: dailyCheck } }
   // "Rodei 30 mil km ESSE ANO?", "gastei 500 esse mês?": conferência de um
   // total, não lançamento de um dia (regra 33a). Virava 30.000 km de trabalho
   // hoje, com "Esse mês" de descrição. Vira a consulta do período.
@@ -3682,9 +3795,32 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     }, today, readView)
   }
   if (caps.isDriver) {
+    const period = readDriverPeriodReport(input.message, today)
+    if (period) {
+      const question = `Isso é o total ${period === 'semana' ? 'da semana' : 'do mês'}. Quanto foi em cada dia? Diga a data e os valores ou medidas daquele dia.`
+      return keepPendingClarification(input, { question, options: [] })
+    }
+    const estimate = !input.pendingClarification && readPricedRideQuestion(input.message, today)
+    if (estimate) {
+      const quantity = estimate.trips === 1 ? '1 corrida' : `${fmtNum(estimate.trips, 0)} corridas`
+      const total = `Na simulação, ${quantity} ${estimate.trips === 1 ? 'somaria' : 'somariam'} ${fmtBRL(estimate.gross)} antes dos gastos.`
+      const target = estimate.needsTarget ? ' Para calcular quantas precisa fazer, diga quanto quer faturar.' : ''
+      return { draft: input.draft || null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local',
+          actions: [], unresolved: [], reply: total + target } }
+    }
     const settlement = prepareRideSettlement(input, caps, today)
     if (settlement) return settlement
     if (!input.draft && !input.pendingClarification) {
+      const rideGroups = readPricedRideGroups(input.message, today)
+      if (rideGroups) {
+        if (rideGroups.length + (input.pending?.length || 0) > MAX_ACTIONS_PER_BATCH) return {
+          draft: null, keepPending: true, focus: input.focus,
+          response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
+            reply: `Cada confirmação pode incluir até ${MAX_ACTIONS_PER_BATCH} itens. Confirme ou retire itens da proposta e mande as corridas em grupos menores.` },
+        }
+        return proposeDatedActions(input, rideGroups, caps, today)
+      }
       const breakdown = prepareRideReceiptBreakdown(input, caps, today)
       if (breakdown) return breakdown
       const datedShiftWork = await prepareDatedShiftWork(input, caps, today)
@@ -3715,6 +3851,10 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     if (partialPayout) return partialPayout
     const datedReceipt = prepareRideReceiptAcrossDates(input, caps, today)
     if (datedReceipt) return datedReceipt
+    const expectation = readExpectedRidePayout(input.message)
+    if (expectation) return { draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
+        reply: `${expectationNote(expectation)} Se o valor cair, diga quanto entrou e a data.` } }
     const wallet = readRideWallet(input.message)
     const heldCash = wallet || readRideDebt(input.message) || readRideDebtAfterActivity(input.message)
     if (heldCash) {
@@ -3745,7 +3885,7 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
         reply: 'Quando o pagamento do aluguel do veículo acontecer, diga o valor pago e o dia para preparar o lançamento.' } }
   }
   if (!input.draft && (!input.pendingClarification || input.pendingClarification.field === 'reported-total')) {
-    const payout = readPlatformPayout(input.message)
+    const payout = readPlatformPayout(input.message, caps.isDriver)
     const reconciled = payout || reconcileSpokenTotals(input.message, today, isDriver(input.state.settings), caps.cardNames)
     const issue = reconciled && 'issue' in reconciled ? reconciled.issue : undefined
     if (issue) {
@@ -4141,24 +4281,32 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: [], unresolved: [], clarification: pc, reply: pc.question },
     }
   }
-  if (pc?.field === 'query-date' && pc.queryTemplate && pc.options?.length) {
+  const pendingQuery = pc?.field === 'query-date' && !pc.queryTemplate && isFocusFresh(input.focus)
+    ? input.focus?.pendingQueryClarification : undefined
+  const queryForDay = caps.isDriver && pendingQuery?.kind === 'day' ? pendingQuery.plan : undefined
+  if (pc?.field === 'query-date' && (pc.queryTemplate || queryForDay)) {
     const said = normalizeName(input.message).replace(/[.!?]+$/g, '').trim()
     const date = dateInAnswer(weekdayChoiceWord(input.message), today)
-    const choice = pc.options.find(o => normalizeName(o.label) === said || o.value === said
+    const choice = pc.options?.find(o => normalizeName(o.label) === said || o.value === said
       || ((date?.kind === 'date' || date?.kind === 'future') && date.date === o.value))
-    if (choice) {
-      const query = pc.queryTemplate.replace('%DATE%', choice.value)
-      const response = respostaLocal(input.state, query, today, true)
+    const selectedDay = choice?.value ?? (!pc.options?.length && date?.kind === 'date' ? date.date : undefined)
+    if (selectedDay) {
+      const period = queryForDay && parsePeriod(selectedDay, today)?.period
+      const answer = queryForDay && period ? runPlannedQuery(input.state, {
+        plan: { ...queryForDay, period }, confidence: 'high', recognized: ['dia de feriado informado'],
+      }, { today }) : null
+      const response = answer
+        ? { text: answer.reply, focus: rememberQuery(input.focus, answer.plan, answer.result, answer.explain) }
+        : pc.queryTemplate ? respostaLocal(input.state, pc.queryTemplate.replace('%DATE%', selectedDay), today, true) : null
       return {
         draft: null, keepPending: true, focus: response?.focus || input.focus,
         response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
           reply: response?.text || 'O dia foi selecionado. Reformule a pergunta com esse dia para eu consultar.' },
       }
     }
-    if (!looksLikeQuestion(input.message) && !looksPast(input.message)) return {
-      draft: null, keepPending: true,
-      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: [], unresolved: [],
-        clarification: pc, reply: pc.question },
+    if (!pc.options?.length && date?.kind === 'future') return keepPendingClarification(input, pc)
+    if (!looksLikeQuestion(input.message) && !looksPast(input.message)) {
+      return keepPendingClarification(input, pc)
     }
   }
   if (pc?.field === 'exact-amount' && pc.pendingActions?.length) {
@@ -5320,7 +5468,8 @@ Confirmar?`,
   candidates = resolveInvoicePayments(resolveFixedBills(candidates))
 
   if (!candidates.length && !clarification) {
-    const payment = recurringStatementWithoutAmount(mensagem, today)
+    const bill = caps.isDriver ? readPaidBillReference(normalizeNumberWords(mensagem).text, today) : undefined
+    const payment = recurringStatementWithoutAmount(bill?.paymentText ?? mensagem, today)
     const fixed = payment && resolveRecurringStatement(input.state, payment, mensagem, caps, today)
     if (fixed) {
       addFixedBillResolution(fixed)

@@ -5,13 +5,13 @@
 // trecho é analisado separadamente e carrega o próprio veredito — é isso que
 // permite dizer "entendi esta parte, não entendi aquela" em vez de chutar.
 
-import { expandDriverReport } from './semantic/driverDay'
+import { expandDriverReport, readPricedRideGroups } from './semantic/driverDay'
 import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
 import { alternateBalances, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
-import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel } from './dates'
+import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel, readPaidBillReference } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
 import { addDays, fmtBRL, MESES_PT_BR, nowTime, parseMoney, todayISO, toISO } from '../utils/format'
@@ -1550,12 +1550,15 @@ const INVOICE_CONTEXT = /\b(?:faturas?|cart[aã]o|cr[eé]dito|parcelas?|juros|ta
 const PAID_INSTALLMENT_COUNT = /^(?:(?:eu|hoje|hj|ontem|anteontem|j[áa])\s+){0,4}(?:paguei|quitei)\s+(?:\d+|a\s+primeira|a\s+segunda|a\s+terceira)\s+(?:de|das)\s+\d+\s+parcelas?\b/i
 const PAID_FIRST_INSTALLMENT = /^(?:j[áa]\s+)?paguei\s+(?:a\s+primeira(?:\s+parcela)?|(?:as\s+)?\d+(?:\s+parcelas?)?)[.!]*$/i
 
-function unaccountedMoney(clause: AnalyzedClause, today: string): number[] {
+function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolean): number[] {
   if (clause.ambiguity || clause.temporal || clause.intention || clause.intent === 'question'
     || clause.intent === 'conversation' || clause.intent === 'correction'
     || /\bse\s+eu\b|\b(?:supondo|imagina)\b|%/.test(clause.text)) return []
-  const withoutClock = normalizeNumberWords(spokenClock(clause.text).remaining).text.replace(/\s+e\s*$/i, '')
-  const spoken = workDuration(withoutClock).remaining
+  const text = normalizeNumberWords(spokenClock(clause.text).remaining).text.replace(/\s+e\s*$/i, '')
+  const bill = driver ? readPaidBillReference(text, today) : undefined
+  const withoutClock = bill?.paymentText ?? text
+  const distance = clause.actions.some(a => a.kind === 'work' && a.km) ? explicitDriverDistance(withoutClock) : withoutClock
+  const spoken = workDuration(distance).remaining
   const normalized = clause.actions.some(isRefundInflow)
     ? spoken.replace(REEMBOLSO_NA_CONTA, '').replace(ORIGINAL_REFUND_PRICE, '$2') : spoken
   if (clause.actions.some(a => a.kind === 'card-payment')) {
@@ -1695,17 +1698,49 @@ function precoPorUnidade(text: string): string {
   return text.replace(/^(\s*(?:eu\s+)?(?:(?:hoje|ontem)\s+)?(?:comprei|paguei|peguei|tomei|comi)\s+(?:[2-9]|[1-9]\d)\s+[a-zà-úç]+(?:\s+de\s+[a-zà-úç]+)?\s+a\s+(?:r\$\s*)?\d+(?:[.,]\d+)?(?:\s*(?:reais|real|conto?s?))?)(?!\s*cada)(?=\s*[.!]?\s*$)/i, '$1 cada')
 }
 
+const DRIVER_DISTANCE_WITHOUT_UNIT = /(\brodei\s+(?:mais\s+)?\d+(?:[.,]\d+)*)(?!\d|[.,]\d)(?=\s*(?:$|[,;.!]|\b(?:e|hoje|hj|ontem|anteontem|dia)\b))/gi
+
+function explicitDriverDistance(text: string): string {
+  return looksLikeQuestion(text) ? text : text.replace(DRIVER_DISTANCE_WITHOUT_UNIT, '$1 km')
+}
+
+function expandPricedRidesInReport(input: string, today: string): string {
+  if (!/\bfiz\b/i.test(input) || !/\b(?:corridas?|viagens?)\b/i.test(input)) return input
+  const parts = segment(input, today)
+  if (parts.length < 2) return input
+
+  let changed = false
+  const rewritten = parts.map(({ text }) => {
+    const ending = text.match(/(?:\s+(?:e|mas)|[,;.!]+)\s*$/i)
+    const readings = readPricedRideGroups(ending ? text.slice(0, ending.index).trimEnd() : text, today)
+    if (!readings) return text
+
+    const incomes = readings.filter(action => action.kind === 'income')
+    const work = readings.find(action => action.kind === 'work')
+    if (!work) return text
+    changed = true
+    const payouts = incomes.map(action =>
+      `ganhei ${fmtBRL(action.amount)} ${action.description === 'inDrive' ? 'no' : 'na'} ${action.description}`)
+    const report = [...payouts, `fiz ${work.trips} corridas`].join(' e ')
+    return `${work.date ? work.date + ' ' : ''}${report}${ending?.[0] ?? ''}`
+  })
+  return changed ? rewritten.join(' ') : input
+}
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; business?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
 ): MessageAnalysis {
   const today = opts?.today || todayISO()
   // "Meu 13º caiu 1600": o 13 é o NOME do salário extra, não R$ 13,00.
-  const original = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(input.trim(), today)) : input.trim())
+  const report = opts?.driver ? expandPricedRidesInReport(input.trim(), today) : input.trim()
+  const normalizedReport = partesDoDia(totalComDoisPontos(abastecimentosRepetidos(valorPorCorrida(marcoDaRevisao(tanqueCheio(contagemDeItens(vendaPorUnidade(precoPorUnidade(voltaSemUnidade(withoutPaymentBalanceContext(somaEscrita(opts?.driver ? appAntesDoValor(expandDriverReport(report, today)) : report)
     .replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1'))))))))))))
+  const original = opts?.driver ? explicitDriverDistance(normalizedReport) : normalizedReport
   // Números por extenso viram algarismos ANTES dos regex, para reaproveitar
   // todo o parser já testado em vez de duplicá-lo.
-  const { text: normalized } = normalizeNumberWords(original)
+  const { text: digits } = normalizeNumberWords(original)
+  const normalized = opts?.driver ? explicitDriverDistance(digits) : digits
 
   const originalParts = segment(original, today)
   const normalizedParts = segment(normalized, today)
@@ -1799,8 +1834,10 @@ export function analyzeMessage(
     const originalMoney = spokenMoney(expandWeekdayAlternatives(clock.remaining))
     const normalizedForParser = clock.remaining !== part.text ? normalizeNumberWords(clock.remaining).text : aligned ? normalizedParts[i].text : normalized
     const forParserRaw = spokenMoney(expandWeekdayAlternatives(normalizedForParser))
-    const invoiceOriginal = readInvoiceReference(originalMoney, today)
-    const invoiceParser = forParserRaw === originalMoney ? invoiceOriginal : readInvoiceReference(forParserRaw, today)
+    const paymentText = (text: string) => opts?.driver && canShareContext
+      ? readPaidBillReference(text, today)?.paymentText ?? text : text
+    const invoiceOriginal = readInvoiceReference(paymentText(originalMoney), today)
+    const invoiceParser = forParserRaw === originalMoney ? invoiceOriginal : readInvoiceReference(paymentText(forParserRaw), today)
     const forParser = invoiceParser.paymentText
     const id = clauseId()
 
@@ -1810,8 +1847,8 @@ export function analyzeMessage(
     // despesa fantasma de R$ 3,00, datada de ontem.
     let datesOriginal = datesMentioned(invoiceOriginal.paymentText, today, isQuestion)
     let datesParser = datesMentioned(forParser, today, isQuestion)
-    let hintOriginal = datesOriginal.length ? null : findUnresolvedTemporalHint(invoiceOriginal.paymentText)
-    let hintParser = datesParser.length ? null : findUnresolvedTemporalHint(forParser)
+    let hintOriginal = datesOriginal.length ? null : findUnresolvedTemporalHint(invoiceOriginal.paymentText, opts?.driver)
+    let hintParser = datesParser.length ? null : findUnresolvedTemporalHint(forParser, opts?.driver)
 
     // "em 6 meses" em "quero comprar um celular de 5000 em 6 meses" é o PRAZO
     // da meta, não a data de um fato. Só as formas relativas colidem assim, e o
@@ -2648,7 +2685,7 @@ export function analyzeMessage(
     // correção seguinte; perguntar "o que aconteceu com os R$ 120" é ruído.
     // O marcador é o MESMO da correção intramensagem, não uma lista à parte.
     if (clauses[i + 1] && (clauses[i + 1].intent === 'correction' || CORRECTION_START.test(clauses[i + 1].text))) continue
-    const missing = unaccountedMoney(c, today)
+    const missing = unaccountedMoney(c, today, opts?.driver)
     if (!missing.length) continue
     const values = missing.map(v => fmtBRL(v)).join(', ')
     c.ambiguity = { question: `Você mencionou ${values} nesta parte, mas não consegui ligar esse valor a uma ação. O que aconteceu com ele?`, options: [] }

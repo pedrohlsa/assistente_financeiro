@@ -245,8 +245,7 @@ export interface DailyGoalBreakdown {
   workDaysLeft: number
 }
 
-export function dailyGoal(s: AppState): DailyGoalBreakdown {
-  const today = todayISO()
+export function dailyGoal(s: AppState, today = todayISO()): DailyGoalBreakdown {
   const dim = daysInMonth(today)
   const dayOfMonth = fromISO(today).getDate()
   const daysLeft = dim - dayOfMonth + 1
