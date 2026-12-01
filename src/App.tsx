@@ -1,24 +1,59 @@
 import React, { useEffect } from 'react'
-import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { StoreProvider, useStore } from './store/store'
 import { isBusiness, isDriver } from './services/profile'
 import { syncNotifications } from './services/notifications'
 import { ToastProvider } from './components/ui'
 import { BottomNav, Fab } from './components/nav'
 import Home from './screens/Home'
-import Transactions from './screens/Transactions'
-import Chat from './screens/Chat'
-import Goals from './screens/Goals'
-import More from './screens/More'
-import Analytics from './screens/Analytics'
-import VehicleScreen from './screens/Vehicle'
-import RideAnalyzer from './screens/RideAnalyzer'
-import Planning from './screens/Planning'
-import Cards from './screens/Cards'
-import SettingsScreen from './screens/Settings'
 import Onboarding from './screens/Onboarding'
-import BusinessAgenda from './screens/BusinessAgenda'
-import DebtsScreen from './screens/Debts'
+
+// Só a Home entra no arquivo inicial: o resto é baixado logo depois da
+// primeira tela, em segundo plano (`prefetchScreens`). O app abre mais rápido
+// e, quando o usuário troca de aba, a tela já está pronta — o Suspense quase
+// nunca aparece.
+const screens = {
+  transactions: () => import('./screens/Transactions'),
+  chat: () => import('./screens/Chat'),
+  goals: () => import('./screens/Goals'),
+  more: () => import('./screens/More'),
+  analytics: () => import('./screens/Analytics'),
+  vehicle: () => import('./screens/Vehicle'),
+  ride: () => import('./screens/RideAnalyzer'),
+  planning: () => import('./screens/Planning'),
+  cards: () => import('./screens/Cards'),
+  settings: () => import('./screens/Settings'),
+  agenda: () => import('./screens/BusinessAgenda'),
+  debts: () => import('./screens/Debts'),
+}
+const Transactions = React.lazy(screens.transactions)
+const Chat = React.lazy(screens.chat)
+const Goals = React.lazy(screens.goals)
+const More = React.lazy(screens.more)
+const Analytics = React.lazy(screens.analytics)
+const VehicleScreen = React.lazy(screens.vehicle)
+const RideAnalyzer = React.lazy(screens.ride)
+const Planning = React.lazy(screens.planning)
+const Cards = React.lazy(screens.cards)
+const SettingsScreen = React.lazy(screens.settings)
+const BusinessAgenda = React.lazy(screens.agenda)
+const DebtsScreen = React.lazy(screens.debts)
+
+let prefetched = false
+/** Baixa as telas quando o aparelho estiver ocioso, depois da primeira pintura. */
+function prefetchScreens() {
+  if (prefetched) return
+  prefetched = true
+  const run = () => { for (const load of Object.values(screens)) load().catch(() => { prefetched = false }) }
+  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+  if (idle) idle(run, { timeout: 2000 })
+  else window.setTimeout(run, 600)
+}
+
+/** Enquanto uma tela ainda não chegou: o esqueleto do cabeçalho, sem piscar a página inteira. */
+function ScreenFallback() {
+  return <div className="screen-fallback" aria-busy="true" aria-label="Carregando"><div className="skeleton-line wide" /><div className="skeleton-card" /><div className="skeleton-card" /></div>
+}
 
 /**
  * Aviso de que o aparelho parou de guardar.
@@ -48,6 +83,13 @@ function Shell() {
     document.documentElement.dataset.theme = state.settings.theme === 'dark' ? 'dark' : 'light'
   }, [state.settings.theme])
 
+  useEffect(() => { if (state.settings.onboarded) prefetchScreens() }, [state.settings.onboarded])
+
+  // Tela nova começa do topo; voltar (POP) mantém onde o usuário estava. Sem
+  // isso, quem rolava a Home e tocava em Planejamento caía no meio da página.
+  const navType = useNavigationType()
+  useEffect(() => { if (navType !== 'POP') window.scrollTo(0, 0) }, [location.pathname, navType])
+
   // Reagenda as notificações de contas/entradas quando algo relevante muda.
   useEffect(() => {
     if (state.settings.onboarded) syncNotifications(state)
@@ -64,6 +106,7 @@ function Shell() {
     <>
       <StorageWarning />
       <div className="app-shell">
+        <React.Suspense fallback={<ScreenFallback />}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/movimentacoes" element={<Transactions />} />
@@ -80,6 +123,7 @@ function Shell() {
           <Route path="/dividas" element={<DebtsScreen />} />
           <Route path="*" element={<Home />} />
         </Routes>
+        </React.Suspense>
       </div>
       <Fab />
       <BottomNav />

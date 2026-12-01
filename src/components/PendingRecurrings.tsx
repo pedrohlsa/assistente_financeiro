@@ -16,6 +16,9 @@ export default function PendingRecurrings() {
   const toast = useToast()
   const [expanded, setExpanded] = useState<{ key: string; field: 'amount' | 'links' } | null>(null)
   const [valueInput, setValueInput] = useState('')
+  // Com muitas pendências, a Home virava uma pilha de cartões iguais: mostra as
+  // duas primeiras e guarda o resto atrás de um toque.
+  const [showAll, setShowAll] = useState(false)
 
   const today = todayISO()
   const pendings = useMemo(() => pendingRecurrings(state, today).map(p => ({
@@ -42,9 +45,13 @@ export default function PendingRecurrings() {
     toast({ text: kind === 'income' ? 'Marcado como não recebido nesta ocorrência.' : 'Marcado como não pago nesta ocorrência.' })
   }
 
+  const visible = showAll ? pendings : pendings.slice(0, 2)
+  const hidden = pendings.length - visible.length
+
   return (
     <>
-      {pendings.map(p => {
+      {pendings.length > 1 && <div className="section-title"><h2>Para confirmar</h2><span className="badge warn">{pendings.length}</span></div>}
+      {visible.map(p => {
         const isIncome = p.kind === 'income'
         const key = p.rec.id + p.dueDate
         const open = expanded?.key === key ? expanded.field : undefined
@@ -115,6 +122,8 @@ export default function PendingRecurrings() {
           </div>
         )
       })}
+      {hidden > 0 && <button className="btn btn-soft btn-block" onClick={() => setShowAll(true)}>Ver mais {hidden} {hidden === 1 ? 'pendência' : 'pendências'}</button>}
+      {showAll && pendings.length > 2 && <button className="btn btn-ghost btn-block" onClick={() => setShowAll(false)}>Mostrar menos</button>}
     </>
   )
 }

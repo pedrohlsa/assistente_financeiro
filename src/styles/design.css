@@ -693,3 +693,21 @@ button:disabled {
   flex: none;
   white-space: nowrap;
 }
+.screen-fallback {
+  display: grid;
+  gap: 12px;
+  padding-top: 8px;
+}
+.skeleton-line,
+.skeleton-card {
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, var(--surface-2, var(--surface)) 0%, var(--border) 50%, var(--surface-2, var(--surface)) 100%);
+  background-size: 200% 100%;
+  animation: skeleton 1.2s ease-in-out infinite;
+}
+.skeleton-line { height: 28px; width: 55%; }
+.skeleton-card { height: 120px; }
+@keyframes skeleton {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
