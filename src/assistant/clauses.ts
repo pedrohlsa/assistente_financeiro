@@ -581,6 +581,7 @@ const STILL_TO_PAY = String.raw`ainda\s+vou\s+(?:ter\s+(?:de|que)\s+)?(?:pagar|g
 const DRIVER_PAYMENT_PLAN = new RegExp('^' + STILL_TO_PAY, 'i')
 const FUTURE_RECEIPT_START = String.raw`(?:ainda\s+)?(?:s[óo]\s+)?(?:vou\s+receber|recebo)\s+(?:r\$\s*)?\d`
 const DRIVER_RECEIPT_PLAN = new RegExp('^' + FUTURE_RECEIPT_START, 'i')
+const TRAILING_DATED_AMOUNT = new RegExp(String.raw`(?:,\s+(?:e\s+)?|\s+e\s+)(?:s[óo]\s+)?(?:mais\s+)?${RECORD_NUMBER}(?:\s+(?:d[aeo]|n[ao]|em)(?:\s+[\p{L}\p{M}-]+){1,6})?\s*$`, 'iu')
 const DRIVER_EXTRA_PROMISE = /^(?=(?:[^.!?;]|\.(?=\d))*\b(?:gorjeta|b[oô]nus)\b)(?:(?:[ao]\s+)?(?:passageir[oa]|uber|99|in\s*drive[r]?)\s+(?:prometeu\s+|(?:falou|disse|avisou)\s+que\s+(?:(?:vai|ia)\s+(?:me\s+)?(?:mandar|pagar|enviar|depositar|dar)|(?:me\s+)?(?:manda|paga|envia|deposita))\s+)|talvez\s+(?:caia|entre)\s+)/i
 
 
@@ -1975,11 +1976,19 @@ export function analyzeMessage(
     const dateAlternatives = alternativeDates(forParser, datesParser)
     const alternatives = !looksLikeQuestion(part.text) && looksPast(part.text) ? dateAlternatives : undefined
     let base = alternatives ? `${forParser.slice(0, alternatives.start)} ${forParser.slice(alternatives.end)}` : forParser
+    let reportedText = part.text
     const futParser = datesParser.find(isFutureDate)
     const pastParser = datesParser.find(d => d.kind === 'date')
     if (futParser && pastParser && !alternatives) {
       const retoma = datesParser.find(d => d.kind === 'date' && d.start > futParser.start)?.start ?? forParser.length
-      base = `${forParser.slice(0, futParser.start)} ${forParser.slice(retoma)}`
+      // Em "paguei 50 hoje e 70 amanhã", o segundo valor compartilha o verbo
+      // com o primeiro, mas pertence à data futura que vem depois dele.
+      const afterFuture = forParser.slice(futParser.end).trim()
+      const scopedAmount = opts?.driver && !isQuestion && !declaresIntention(afterFuture)
+        ? forParser.slice(pastParser.end, futParser.start).match(TRAILING_DATED_AMOUNT) : null
+      const startOfFuture = scopedAmount ? pastParser.end + scopedAmount.index! : futParser.start
+      base = `${forParser.slice(0, startOfFuture)} ${forParser.slice(retoma)}`
+      if (scopedAmount) reportedText = base
     }
     if (hintParser && !datesParser.length) {
       base = `${base.slice(0, hintParser.start)} ${base.slice(hintParser.end)}`
@@ -2353,7 +2362,7 @@ export function analyzeMessage(
     // "Exclui a despesa de 120 da luz" virava uma despesa NOVA de 120: pedido
     // de apagar nunca cria lançamento.
     if (PEDE_APAGAR.test(part.text)) actions = []
-    if (/\bse\s+(?:eu|voc[êe]|a\s+gente)\b|\bt[ôo]\s+pensando\b|\bestou\s+pensando\b|\bacho\s+que\b|\bsupondo\b|\bimagina(?:ndo)?\s+que\b|\bvamos\s+supor\b|\bpartindo\s+do\s+principio\b/i.test(part.text)) {
+    if (/\bse\s+(?:eu|voc[êe]|a\s+gente)\b|\bt[ôo]\s+pensando\b|\bestou\s+pensando\b|\bacho\s+que\b|\bsupondo\b|\bimagina(?:ndo)?\s+que\b|\bvamos\s+supor\b|\bpartindo\s+do\s+principio\b/i.test(reportedText)) {
       actions = []
     }
 

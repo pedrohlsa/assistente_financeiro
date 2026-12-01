@@ -17066,6 +17066,38 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       ask.response.mode === 'clarify' && !ask.response.actions.length && !ask.response.clarification.pendingActions?.length
       && /em que dia você pagou o gnv/i.test(ask.response.reply)))
   }
+
+  // GBI — o segundo valor da frase pode ter sido previsto para uma data futura.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'driver' })
+    for (const [i, [message, amount, date, category, future]] of ([
+      ['paguei 69,75 do seguro hoje e 54,80 amanhã', 69.75, today, 'outros-out', 'amanhã'],
+      ['ontem gastei 70 no pedágio e 40 amanhã', 70, '2026-11-24', 'pedagio', 'amanhã'],
+      ['paguei 50 ontem e 70 na semana que vem', 50, '2026-11-24', 'outros-out', 'semana que vem'],
+      ['hoje paguei 34,80 de estacionamento, 25,90 daqui a três dias', 34.8, today, 'estacionamento', 'daqui a três dias'],
+      ['paguei 70 de seguro hoje e 85 no mês que vem', 70, today, 'outros-out', 'mês que vem'],
+      ['ontem paguei 60 de óleo e cinquenta e cinco amanhã', 60, '2026-11-24', 'manutencao', 'amanhã'],
+      ['paguei 34 hoje e R$ 26 amanhã', 34, today, 'outros-out', 'amanhã'],
+      ['paguei 10 hoje e só mais 20 amanhã', 10, today, 'outros-out', 'amanhã'],
+      ['paguei 60 no óleo hoje e 70 amanhã quanto sobra?', 60, today, 'manutencao', 'amanhã'],
+      ['hoje paguei 39 de pedágio e 25 no estacionamento amanhã', 39, today, 'pedagio', 'amanhã'],
+      ['hoje paguei 39 de pedágio e 25 amanhã no estacionamento', 39, today, 'pedagio', 'amanhã'],
+      ['ontem paguei 50 e 60 amanhã e 75 na próxima semana', 50, '2026-11-24', 'outros-out', 'amanhã'],
+      ['paguei 40 hoje e 60 amanhã se eu trabalhar', 40, today, 'outros-out', 'amanhã'],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const { state: saved } = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const [expense] = saved.transactions
+      out.push(result('GBI-valor-futuro-depois-do-gasto-' + i, { message, response, expense },
+        'Só propõe e grava a despesa realizada. Mostra que o outro valor é futuro.',
+        response.mode === 'answer_and_actions' && response.actions.length === 1
+        && (i === 8 ? response.reply.includes('Se você confirmar, saem ' + fmtBRL(amount)) : !response.unresolved.length)
+        && response.reply.includes(future) && response.reply.includes('ainda não aconteceu')
+        && saved.transactions.length === 1 && expense?.type === 'expense' && expense.amount === amount
+        && expense.date === date && expense.category === category && !expense.description?.includes('Só mais 20')))
+    }
+  }
   return out
 }
 

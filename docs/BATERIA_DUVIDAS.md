@@ -11,9 +11,11 @@
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
 | “abasteci 12 m³ de GNV e paguei 54,00” | GBH passou a propor uma despesa de R$ 54,00 em Combustível e guardar 12 m³ na descrição. | Um histórico próprio de consumo e preço por m³ exigiria suporte à unidade no modelo de abastecimento. |
-| “paguei 69,75 do seguro hoje e 54,80 amanhã” | Propôs os dois valores para hoje e avisou sobre amanhã. | Isolar o valor com data futura quando o segundo item reaproveita o verbo do primeiro. Próximo lote. |
+| “paguei 20 de estacionamento e 15 amanhã”, sem data no primeiro item | A proposta pede a data e mantém os dois valores como candidatos à correção. | GBI separou as quantias quando o primeiro item tem data explícita. Ainda falta esclarecer a qual item pertence “amanhã” quando essa é a única data dita. |
 | “troquei o óleo com 87.500 km e a próxima troca é com 92.500 km” | Propôs manutenção de R$ 92.500,00 com 87.500 km. | Tratar a próxima troca como quilometragem de referência e pedir o custo do serviço se ele não foi informado. |
 | “o pedágio deu 12,90 mas o passageiro pagou” | Propôs uma despesa de R$ 12,90 para o motorista. | Distinguir o pagamento direto do passageiro do caso em que o motorista paga e recebe reembolso. |
+| “fiz 11 corridas da Uber e uma foi cancelada” | O aviso de cancelamento descartou a jornada inteira. | Perguntar se a cancelada estava dentro das 11. Quando a quantidade concluída for dita de forma explícita, conservar esse total. |
+| “ontem paguei 10 hoje paguei 20” | Propôs as duas despesas para ontem. | No ditado, separar a data que abre o segundo fato junto do verbo seguinte. |
 
 ## Negócio próprio
 
