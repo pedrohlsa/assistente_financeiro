@@ -21477,6 +21477,76 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && continued.keepPending === true && /recebimento.*pendente/i.test(continued.response.reply)))
   }
 
+  // NPA — uma resposta de recebimento pode ser consultada para outro imóvel.
+  {
+    const today = todayISO()
+    const due = today.slice(0, 8) + '01'
+    const priorMonth = addDays(due, -1)
+    const state = buildState({ profile: 'autonomo', transactions: [
+      { type: 'income', amount: 1800, category: 'aluguel', date: due, origin: 'Casa 1',
+        recurringId: 'npa-casa-1', occurrenceDate: due },
+      { type: 'income', amount: 1200, category: 'aluguel', date: priorMonth, origin: 'Casa 2' },
+      { type: 'income', amount: 500, category: 'freelance', date: due, origin: 'Apartamento' },
+    ] })
+    state.recurring = [
+      ['npa-casa-1', 'Casa 1', 1800], ['npa-casa-2', 'Casa 2', 1200], ['npa-apto', 'Apartamento', 930],
+    ].map(([id, origin, amount]) => ({
+      id: String(id), name: `Aluguel ${origin}`, origin: String(origin), amount: Number(amount), category: 'aluguel',
+      kind: 'income', frequency: 'monthly', dueDay: 1, startDate: due, active: true,
+    }))
+    const say = (message: string, before?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: before?.response.actions,
+        pendingClarification: before?.response.mode === 'clarify' ? before.response.clarification : undefined,
+        draft: before?.draft ?? undefined, focus: before?.focus })
+    const semantic = (turn: Awaited<ReturnType<typeof orchestrate>>, property: string, amount: number, paid: boolean) =>
+      turn.response.mode === 'answer' && turn.response.actions.length === 0 && turn.response.reply.includes(property)
+      && turn.response.reply.includes(fmtBRL(amount)) && (paid ? /^Sim\b/.test(turn.response.reply) : /^Ainda não\b/.test(turn.response.reply))
+    const opening = await say('a Casa 2 ja pagou?')
+    const cases = [
+      ['e o apartamento?', 'Apartamento', 930, false],
+      ['e do apartamento?', 'Apartamento', 930, false],
+      ['e o apartamento esse mês?', 'Apartamento', 930, false],
+      ['e a casa um?', 'Casa 1', 1800, true],
+      ['e da casa 1', 'Casa 1', 1800, true],
+      ['e a casa dois', 'Casa 2', 1200, false],
+    ] as const
+    for (const [i, [message, property, amount, paid]] of cases.entries()) {
+      const turn = await say(message, opening)
+      out.push(result(`NPA-recebimento-outra-origem-${i}`, { message, turn }, { property, amount, paid },
+        semantic(opening, 'Casa 2', 1200, false) && semantic(turn, property, amount, paid)))
+    }
+    for (const message of ['o apartamento ja pagou?', 'o apartamento ja caiu esse mes?']) {
+      const turn = await say(message)
+      out.push(result(`NPA-recebimento-com-previsao-${message}`, turn, 'Previsão de R$ 930 do apartamento, sem misturar serviço',
+        semantic(turn, 'Apartamento', 930, false) && !turn.response.reply.includes(fmtBRL(500))))
+    }
+    const namedRent = await say('o aluguel do apartamento já caiu?')
+    out.push(result('NPA-aluguel-com-artigo', namedRent, 'O aluguel do Apartamento continua em aberto',
+      semantic(namedRent, 'Apartamento', 930, false)))
+    const tenant = await say('o inquilino da casa dois ja pagou?')
+    out.push(result('NPA-inquilino-com-numero-ditado', tenant, 'O inquilino da Casa 2 ainda não pagou',
+      semantic(tenant, 'Casa 2', 1200, false)))
+    const cardTopic = await say('pra que serve cartão?', opening)
+    const afterOther = await say('e o apartamento?', cardTopic)
+    out.push(result('NPA-assunto-mudou', { cardTopic, afterOther }, 'Consulta de cartão encerra o assunto do recebimento',
+      afterOther.response.actions.length === 0 && !afterOther.response.reply.includes(fmtBRL(930))))
+    const spoken = await say('a casa dois ja pagou?')
+    out.push(result('NPA-numero-ditado-no-inicio', spoken, 'Casa 2 continua pendente',
+      semantic(spoken, 'Casa 2', 1200, false)))
+    const second = await say('e o apartamento?', opening)
+    const third = await say('e a casa um?', second)
+    out.push(result('NPA-recebimento-tres-turnos', { second, third }, 'Apartamento ainda não pago e Casa 1 recebida',
+      semantic(second, 'Apartamento', 930, false) && semantic(third, 'Casa 1', 1800, true)))
+    for (const message of ['e o apartamento de 2400 em 12x?', 'e a casa três?']) {
+      const turn = await say(message, opening)
+      out.push(result(`NPA-nao-assume-origem-${message}`, turn, 'Sem consulta inventada ou ação',
+        turn.response.actions.length === 0 && !turn.response.reply.includes(fmtBRL(930)) && !turn.response.reply.includes(fmtBRL(1200))))
+    }
+    const expired = await say('e o apartamento?', { ...opening, focus: opening.focus && { ...opening.focus, updatedAt: 0 } })
+    out.push(result('NPA-assunto-expirado', expired, 'Sem carregar o assunto vencido',
+      !expired.response.reply.includes(fmtBRL(930)) && expired.response.actions.length === 0))
+  }
+
   return out
 }
 

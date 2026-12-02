@@ -18,6 +18,7 @@ import { occurrenceAmount, occurrencesBetween, recurringActiveOn, recurringOccur
 import { addDays, fmtBRL, todayISO } from '../utils/format'
 import { normalizeName, sentenceCase } from '../utils/text'
 import { brDate } from './dates'
+import { wordsToNumber } from './numbers'
 
 const VERBO = /\b(?:ja\s+)?(?:caiu|cairam|entrou|entraram|chegou|chegaram|pagou|pagaram|depositou|depositaram|mandou|mandaram|transferiu|transferiram)\b/
 const RECEBI = /^(?:(?:eu|sera\s+que)\s+)?(?:ja\s+)?recebi\s+(?:o\s+|a\s+)?(?:d[aeo]s?\s+)?(.+?)$/
@@ -106,8 +107,37 @@ export function respostaDeChegada(s: AppState, input: string, hoje = todayISO())
   const sujeito = sujeitoDe(t)
   if (sujeito === null || SUJEITO_VAZIO.test(sujeito) || GENERICO.test(sujeito)) return undefined
   const alvo = alvoDe(s, sujeito)
-  if (!alvo) return undefined
+  return alvo ? respostaDoAlvo(s, alvo, hoje) : undefined
+}
 
+// Para perguntas de aluguel, um imóvel previsto pode ainda não ter extrato.
+export function respostaDeChegadaDeAluguel(s: AppState, input: string, hoje: string, retoma: boolean): string | undefined {
+  const text = normalizeName(input)
+  const followup = retoma ? text.replace(/[?!.,]/g, ' ').replace(ESTE_MES, ' ').trim().match(/^e\s+(.+)$/)?.[1] : undefined
+  const subject = sujeitoDe(text) || followup
+  if (!subject) return undefined
+  const nameOf = (r: RecurringExpense) => r.origin?.trim() || r.name.replace(/^aluguel(?:\s+d[ao])?\s+/i, '').trim()
+  const rents = (s.recurring || []).filter(r => r.kind === 'income' && r.category === 'aluguel' && r.active !== false)
+  const names = [...rents.map(nameOf), ...s.transactions.flatMap(tx =>
+    tx.type === 'income' && tx.category === 'aluguel' && tx.origin ? [tx.origin.trim()] : [])]
+  const normalized = subject.trim().replace(/^(?:[oa]|d[aeo])\s+/, '').replace(/^(?:aluguel|inquilin[oa])\s+(?:d[aeo]\s+)?/, '')
+  const spoken = normalized.match(/^(casa|apartamento|apto|kitnet|kitinete|imovel)\s+(?:numero\s+)?(.+)$/)
+  const number = spoken ? wordsToNumber(spoken[2].split(/\s+/)) : null
+  const digitName = number && spoken ? `${spoken[1]} ${number}` : undefined
+  const name = names.find(n => normalizeName(n) === normalized) || names.find(n => normalizeName(n) === digitName)
+  if (!name) return undefined
+
+  const key = normalizeName(name)
+  const previstas = rents.filter(r => normalizeName(nameOf(r)) === key)
+  return respostaDoAlvo(s, {
+    rotulo: name,
+    casa: tx => tx.type === 'income' && tx.category === 'aluguel'
+      && (normalizeName(tx.origin) === key || previstas.some(r => tx.recurringId === r.id)),
+    previstas,
+  }, hoje)
+}
+
+function respostaDoAlvo(s: AppState, alvo: Alvo, hoje: string): string {
   const mes = mesDe(hoje)
   const doMes = s.transactions.filter(x => alvo.casa(x) && mesDe(x.date) === mes && x.date <= hoje)
     .sort((a, b) => a.date.localeCompare(b.date))

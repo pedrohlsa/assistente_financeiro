@@ -93,7 +93,7 @@ export interface ConversationFocus {
   scenarioHistory?: AssistantScenarioPlan[]
   lastDriver?: DriverSummary
   /** Assunto mais recente, para resolver referências de continuação. */
-  last?: 'query' | 'scenario' | 'driver' | 'vehicle' | 'period-view'
+  last?: 'query' | 'scenario' | 'driver' | 'vehicle' | 'period-view' | 'rent-arrival'
   /** Lista ou comparação local que pode ser repetida para outro período. */
   lastPeriodView?: { kind: 'movements' | 'ride-apps'; question: string; periodText?: string }
   /** Entidades citadas — matéria-prima da elipse ("e o outro?"). */

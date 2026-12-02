@@ -49,7 +49,7 @@ import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
 import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
-import { respostaDeChegada } from './arrival'
+import { respostaDeChegada, respostaDeChegadaDeAluguel } from './arrival'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
@@ -4150,12 +4150,20 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   if (caps.profile === 'autonomo' && !input.draft && !input.pendingClarification) {
     // A resposta de chegada (regra 69) já sabe de pagamento parcial; a do
     // aluguel por origem fica para o que ela não cobre.
-    const read = (state: AppState) => respostaDeChegada(state, input.message, today) || answerAutonomoRent(state, input.message, today)
-      || answerRemainingRent(state, input.message, today) || answerNamedCardDue(state, input.message, today)
-    const answer = read(input.state)
-    if (answer) return withPendingAnswer(input, { draft: null, focus: input.focus,
+    const retomaAluguel = input.focus?.last === 'rent-arrival' && isFocusFresh(input.focus)
+    const readRent = (state: AppState) => respostaDeChegadaDeAluguel(state, input.message, today, retomaAluguel)
+    const rentArrival = readRent(input.state)
+    const read = rentArrival ? readRent : (state: AppState) => respostaDeChegada(state, input.message, today)
+      || answerAutonomoRent(state, input.message, today) || answerRemainingRent(state, input.message, today)
+      || answerNamedCardDue(state, input.message, today)
+    const answer = rentArrival || read(input.state)
+    const focus: ConversationFocus | undefined = rentArrival || retomaAluguel
+      ? { last: rentArrival ? 'rent-arrival' : undefined, updatedAt: Date.now(), lastGoal: input.focus?.lastGoal }
+      : input.focus
+    if (answer) return withPendingAnswer(input, { draft: null, focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: answer },
     }, today, read)
+    if (retomaAluguel) input = { ...input, focus }
     const actualReceipt = normalizeReceiptAfterDelay(input.state, input.message, today)
     if (actualReceipt) return orchestrate({ ...input, message: actualReceipt })
     const promise = answerTenantPromise(input.state, input.message, today)
