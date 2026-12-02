@@ -12,6 +12,7 @@ import { ArrowDownLeft, ArrowUpRight } from 'lucide-react'
 import { BudgetForm, RecurringForm } from '../components/forms'
 import { RecurringExpense } from '../models/types'
 import { catById } from '../data/categories'
+import { isDriver } from '../services/profile'
 
 export default function Planning() {
   const { state, dispatch } = useStore()
@@ -23,6 +24,9 @@ export default function Planning() {
   const [recurringTab, setRecurringTab] = useState<'expense' | 'income'>('expense')
   const [budgetRemoval,setBudgetRemoval]=useState<string>()
   const [removing, setRemoving] = useState<RecurringExpense | null>(null)
+  // Fora do motorista: palavras do dia a dia e o limite de gasto só a pedido (regra 2: motorista igual).
+  const simples = !isDriver(state.settings)
+  const [verLimites, setVerLimites] = useState(false)
 
   const bills = useMemo(() => upcomingBills(state, 30), [state])
   const incomes = useMemo(() => upcomingIncomes(state, 30), [state])
@@ -37,40 +41,46 @@ export default function Planning() {
     <div className="fade-slide">
       <div className="page-header">
         <button className="back-btn" aria-label="Voltar" onClick={() => navigate(-1)}>‹</button>
-        <h1>Planejamento</h1>
+        <h1>{simples ? 'Contas e entradas de todo mês' : 'Planejamento'}</h1>
       </div>
+      {simples && (
+        <div className="home-actions" style={{ marginBottom: 14 }}>
+          <button type="button" className="home-action out" onClick={() => setBillOpen(true)}>+ Conta que vence todo mês</button>
+          <button type="button" className="home-action in" onClick={() => setIncomeOpen(true)}>+ Dinheiro que entra todo mês</button>
+        </div>
+      )}
 
       {/* PREVISÃO 30 DIAS (seção 25 + item 11) — realizado e previsto sempre
           em linhas separadas. Uma entrada já confirmada sai de "previstas"
           automaticamente (upcomingIncomes ignora ocorrências resolvidas). */}
       <div className="card">
-        <h3 className="muted">Próximos 30 dias (estimativa)</h3>
+        <h3 className="muted">{simples ? 'Nos próximos 30 dias' : 'Próximos 30 dias (estimativa)'}</h3>
         <div className="stack small" style={{ marginTop: 10 }}>
-          <div className="spread"><span className="muted">Saldo atual (já realizado)</span><span className="mono-num" style={{ fontWeight: 700 }}>{saldoInformado ? fmtBRL(saldoAtual) : 'Não informado'}</span></div>
-          <div className="spread"><span className="muted">Entradas previstas</span><span className="amount-pos mono-num">+ {fmtBRL(entradasPrevistas)}</span></div>
-          <div className="spread"><span className="muted">Saídas previstas</span><span className="amount-neg mono-num">− {fmtBRL(saidasPrevistas)}</span></div>
+          <div className="spread"><span className="muted">{simples ? 'Hoje na conta' : 'Saldo atual (já realizado)'}</span><span className="mono-num" style={{ fontWeight: 700 }}>{saldoInformado ? fmtBRL(saldoAtual) : 'Não informado'}</span></div>
+          <div className="spread"><span className="muted">{simples ? 'Vai entrar' : 'Entradas previstas'}</span><span className="amount-pos mono-num">+ {fmtBRL(entradasPrevistas)}</span></div>
+          <div className="spread"><span className="muted">{simples ? 'Vai sair' : 'Saídas previstas'}</span><span className="amount-neg mono-num">− {fmtBRL(saidasPrevistas)}</span></div>
           <div className="divider" />
           {/* "Estimado", não "projetado": o valor não é realizado (item 35). */}
-          <div className="spread" style={{ fontWeight: 750, fontSize: '1.05rem' }}><span>Saldo estimado</span>{saldoInformado ? <span className={saldoEstimado >= 0 ? 'amount-pos' : 'amount-neg'}>{fmtBRL(saldoEstimado)}</span> : <span className="muted">—</span>}</div>
+          <div className="spread" style={{ fontWeight: 750, fontSize: '1.05rem' }}><span>{simples ? 'Deve ficar na conta' : 'Saldo estimado'}</span>{saldoInformado ? <span className={saldoEstimado >= 0 ? 'amount-pos' : 'amount-neg'}>{fmtBRL(saldoEstimado)}</span> : <span className="muted">—</span>}</div>
         </div>
         <p className="tiny" style={{ marginTop: 10 }}>
           {!saldoInformado && 'Informe o saldo da conta na tela inicial para o app estimar o saldo daqui a 30 dias. '}
-          Saldo atual é só o que já entrou e saiu de verdade. As linhas previstas são contas e
-          entradas cadastradas que ainda não foram confirmadas — é uma estimativa, não uma garantia.
+          {simples ? 'É uma conta com o que está cadastrado. O saldo só muda quando você confirma que a conta foi paga ou que o dinheiro caiu.'
+            : 'Saldo atual é só o que já entrou e saiu de verdade. As linhas previstas são contas e entradas cadastradas que ainda não foram confirmadas — é uma estimativa, não uma garantia.'}
         </p>
       </div>
 
-      <div className="section-title"><h2>Linha do tempo</h2></div>
-      <section className="card">{[...incomes.map(x=>({...x,incoming:true})),...bills.map(x=>({...x,incoming:false}))].sort((a,b)=>a.inDays-b.inDays).map((x,i)=><ListRow key={x.name+i} icon={x.incoming?<ArrowDownLeft/>:<ArrowUpRight/>} title={sentenceCase(x.name)} subtitle={dueLabel(x.inDays,x.incoming?'income':'expense')} value={fmtBRL(x.amount)}/>)}{!incomes.length&&!bills.length&&<EmptyState scene="planejamento" text="Nenhum vencimento nos próximos 30 dias." cta="Planejar uma conta" onCta={()=>setBillOpen(true)}/>}</section>
+      <div className="section-title"><h2>{simples ? 'O que vence e o que entra' : 'Linha do tempo'}</h2></div>
+      <section className="card">{[...incomes.map(x=>({...x,incoming:true})),...bills.map(x=>({...x,incoming:false}))].sort((a,b)=>a.inDays-b.inDays).map((x,i)=><ListRow key={x.name+i} icon={x.incoming?<ArrowDownLeft/>:<ArrowUpRight/>} title={sentenceCase(x.name)} subtitle={dueLabel(x.inDays,x.incoming?'income':'expense')} value={fmtBRL(x.amount)}/>)}{!incomes.length&&!bills.length&&<EmptyState scene="planejamento" text="Nenhum vencimento nos próximos 30 dias." cta={simples ? 'Cadastrar uma conta' : 'Planejar uma conta'} onCta={()=>setBillOpen(true)}/>}</section>
       {/* CONTAS E ENTRADAS RECORRENTES — áreas separadas para não misturar conceitos. */}
       <div className="section-title">
-        <h2>Recorrências</h2>
+        <h2>{simples ? 'Cadastradas' : 'Recorrências'}</h2>
       </div>
       <div className="chips" style={{ marginBottom: 12 }}>
-        <button className={`chip ${recurringTab === 'expense' ? 'active' : ''}`} onClick={() => setRecurringTab('expense')}>Contas a pagar</button>
-        <button className={`chip ${recurringTab === 'income' ? 'active' : ''}`} onClick={() => setRecurringTab('income')}>Entradas recorrentes</button>
+        <button className={`chip ${recurringTab === 'expense' ? 'active' : ''}`} onClick={() => setRecurringTab('expense')}>{simples ? 'Contas' : 'Contas a pagar'}</button>
+        <button className={`chip ${recurringTab === 'income' ? 'active' : ''}`} onClick={() => setRecurringTab('income')}>{simples ? 'Entradas' : 'Entradas recorrentes'}</button>
       </div>
-      <div className="card" style={{ marginBottom: 12, background: 'var(--accent-soft)', borderColor: 'transparent' }}>
+      {!simples && <div className="card" style={{ marginBottom: 12, background: 'var(--accent-soft)', borderColor: 'transparent' }}>
         <div className="spread">
           <div className="grow">
             <h3>{recurringTab === 'expense' ? 'Contas a pagar' : 'Entradas recorrentes'}</h3>
@@ -84,12 +94,12 @@ export default function Planning() {
             {recurringTab === 'expense' ? '+ Nova conta' : '+ Nova entrada'}
           </button>
         </div>
-      </div>
+      </div>}
       {(recurringTab === 'expense' ? bills : incomes).length === 0 ? (
         <div className="card">
           <EmptyState
             scene="planejamento"
-            text={recurringTab === 'expense' ? 'Nenhuma conta a pagar cadastrada.' : 'Nenhuma entrada recorrente cadastrada.'}
+            text={recurringTab === 'expense' ? (simples ? 'Nenhuma conta vence nos próximos 30 dias.' : 'Nenhuma conta a pagar cadastrada.') : (simples ? 'Nenhum dinheiro previsto para os próximos 30 dias.' : 'Nenhuma entrada recorrente cadastrada.')}
             cta={recurringTab === 'expense' ? 'Adicionar conta' : 'Adicionar entrada'}
             onCta={() => recurringTab === 'expense' ? setBillOpen(true) : setIncomeOpen(true)}
           />
@@ -111,7 +121,7 @@ export default function Planning() {
       {state.recurring.some(r => (r.kind || 'expense') === recurringTab) && (
         <div className="card" style={{ marginTop: 12, padding: '4px 16px' }}>
           <p className="tiny" style={{ padding: '10px 0 2px' }}>
-            Todas cadastradas ({state.recurring.filter(r => (r.kind || 'expense') === recurringTab).length}):
+            {simples ? (recurringTab === 'expense' ? 'Suas contas' : 'Suas entradas') : 'Todas cadastradas'} ({state.recurring.filter(r => (r.kind || 'expense') === recurringTab).length}):
           </p>
           {state.recurring.filter(r => (r.kind || 'expense') === recurringTab).map(r => (
             <div key={r.id} className="row list-item">
@@ -121,19 +131,24 @@ export default function Planning() {
                 <span className="tiny"> · {describeRecurrence(r)}</span>
               </div>
               <span className="small mono-num">{fmtBRL(r.amount)}</span>
-              <button className="link tiny" onClick={() => setRemoving(r)}>Remover</button>
+              <button className="link tiny" onClick={() => setRemoving(r)}>{simples ? 'Apagar' : 'Remover'}</button>
             </div>
           ))}
         </div>
       )}
 
-      {/* ORÇAMENTOS (seção 26) */}
+      {/* ORÇAMENTOS (seção 26). Fora do motorista é ferramenta opcional: só
+          aparece aberta para quem já criou um limite ou pediu para ver. */}
+      {simples && !verLimites && state.budgets.length === 0 && (
+        <button className="btn btn-ghost btn-block" style={{ marginTop: 14 }} onClick={() => setVerLimites(true)}>Limite de gasto por categoria (opcional)</button>
+      )}
+      {(!simples || verLimites || state.budgets.length > 0) && <>
       <div className="section-title">
-        <h2>Orçamentos por categoria</h2>
-        <button className="link" onClick={() => setBudgetOpen(true)}>+ Novo orçamento</button>
+        <h2>{simples ? 'Limite de gasto por categoria' : 'Orçamentos por categoria'}</h2>
+        <button className="link" onClick={() => setBudgetOpen(true)}>{simples ? '+ Novo limite' : '+ Novo orçamento'}</button>
       </div>
       {state.budgets.length === 0 ? (
-        <div className="card"><EmptyState scene="metas" text="Crie limites mensais por categoria para controlar gastos." cta="Criar orçamento" onCta={() => setBudgetOpen(true)} /></div>
+        <div className="card"><EmptyState scene="metas" text={simples ? 'Diga quanto quer gastar no máximo por mês em uma categoria, e eu aviso quando chegar perto.' : 'Crie limites mensais por categoria para controlar gastos.'} cta={simples ? 'Criar limite' : 'Criar orçamento'} onCta={() => setBudgetOpen(true)} /></div>
       ) : (
         <div className="stack">
           {state.budgets.map(b => {
@@ -148,30 +163,31 @@ export default function Planning() {
                 </div>
                 <p className="tiny" style={{ margin: '4px 0 8px' }}>{fmtBRL(used)} de {fmtBRL(b.limit)} por mês</p>
                 <Progress pct={pct} tone={pct >= 100 ? 'danger' : pct >= 70 ? 'warn' : undefined} />
-                <button className="link tiny" style={{ marginTop: 8 }} onClick={()=>setBudgetRemoval(b.id)}>Remover</button>
+                <button className="link tiny" style={{ marginTop: 8 }} onClick={()=>setBudgetRemoval(b.id)}>{simples ? 'Apagar' : 'Remover'}</button>
               </div>
             )
           })}
         </div>
       )}
+      </>}
 
-      <Sheet open={billOpen} onClose={() => setBillOpen(false)} title="Nova conta a pagar"><RecurringForm onDone={() => setBillOpen(false)} defaultKind="expense" lockKind /></Sheet>
-      <Sheet open={incomeOpen} onClose={() => setIncomeOpen(false)} title="Nova entrada recorrente"><RecurringForm onDone={() => setIncomeOpen(false)} defaultKind="income" lockKind /></Sheet>
-      <Sheet open={budgetOpen} onClose={() => setBudgetOpen(false)} title="Novo orçamento"><BudgetForm onDone={() => setBudgetOpen(false)} /></Sheet>
-      <ConfirmDialog open={!!budgetRemoval} title="Excluir orçamento?" onClose={()=>setBudgetRemoval(undefined)} actions={[{label:'Excluir orçamento',tone:'danger',onClick:()=>{if(budgetRemoval)dispatch({type:'removeBudget',id:budgetRemoval});setBudgetRemoval(undefined)}}]}/>
+      <Sheet open={billOpen} onClose={() => setBillOpen(false)} title={simples ? 'Conta que vence todo mês' : 'Nova conta a pagar'}><RecurringForm onDone={() => setBillOpen(false)} defaultKind="expense" lockKind /></Sheet>
+      <Sheet open={incomeOpen} onClose={() => setIncomeOpen(false)} title={simples ? 'Dinheiro que entra todo mês' : 'Nova entrada recorrente'}><RecurringForm onDone={() => setIncomeOpen(false)} defaultKind="income" lockKind /></Sheet>
+      <Sheet open={budgetOpen} onClose={() => setBudgetOpen(false)} title={simples ? 'Novo limite de gasto' : 'Novo orçamento'}><BudgetForm onDone={() => setBudgetOpen(false)} /></Sheet>
+      <ConfirmDialog open={!!budgetRemoval} title={simples ? 'Apagar este limite?' : 'Excluir orçamento?'} onClose={()=>setBudgetRemoval(undefined)} actions={[{label:simples ? 'Apagar limite' : 'Excluir orçamento',tone:'danger',onClick:()=>{if(budgetRemoval)dispatch({type:'removeBudget',id:budgetRemoval});setBudgetRemoval(undefined)}}]}/>
       <ConfirmDialog
         open={!!removing}
         onClose={() => setRemoving(null)}
-        title={`Remover “${sentenceCase(removing?.name)}”?`}
-        text="A conta deixa de ser prevista e de gerar lembretes. As movimentações já registradas continuam no histórico."
+        title={`${simples ? 'Apagar' : 'Remover'} “${sentenceCase(removing?.name)}”?`}
+        text={simples ? 'Ela deixa de aparecer nas previsões e nos lembretes. O que já foi registrado continua no extrato.' : 'A conta deixa de ser prevista e de gerar lembretes. As movimentações já registradas continuam no histórico.'}
         actions={[{
-          label: 'Remover',
+          label: simples ? 'Apagar' : 'Remover',
           tone: 'danger',
           onClick: () => {
             const r = removing!
             dispatch({ type: 'removeRecurring', id: r.id })
             setRemoving(null)
-            toast({ text: 'Conta removida.', undo: () => dispatch({ type: 'addRecurring', r }) })
+            toast({ text: simples ? 'Apagada.' : 'Conta removida.', undo: () => dispatch({ type: 'addRecurring', r }) })
           },
         }]}
       />

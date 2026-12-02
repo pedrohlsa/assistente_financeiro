@@ -58,17 +58,20 @@ export default function Analytics() {
     if (!outcome.ok) toast({ text: `Não consegui salvar o arquivo. ${outcome.error || ''}`.trim() })
   }
 
+  // Fora do motorista, as mesmas contas com palavras do dia a dia (regra 2).
+  const simples = !driverProfile(state.settings)
+
   return (
     <div className="fade-slide">
       <div className="page-header">
         <button className="back-btn" aria-label="Voltar" onClick={() => navigate(-1)}>‹</button>
-        <h1>Análises</h1>
+        <h1>{simples ? 'Detalhes' : 'Análises'}</h1>
       </div>
 
       <div className="chips" style={{ marginBottom: 14 }}>
         {(['day', 'week', 'month', 'year'] as Tab[]).map(x => (
           <button key={x} className={`chip ${tab === x ? 'active' : ''}`} onClick={() => setTab(x)}>
-            {x === 'day' ? 'Diário' : x === 'week' ? 'Semanal' : x === 'month' ? 'Mensal' : 'Anual'}
+            {simples ? (x === 'day' ? 'Hoje' : x === 'week' ? 'Semana' : x === 'month' ? 'Mês' : 'Ano') : x === 'day' ? 'Diário' : x === 'week' ? 'Semanal' : x === 'month' ? 'Mensal' : 'Anual'}
           </button>
         ))}
       </div>
@@ -78,9 +81,9 @@ export default function Analytics() {
         <div className="card">
           <h3>Resultado de hoje</h3>
           <div className="grid-2" style={{ marginTop: 10 }}>
-            <div className="mini-card"><div className="mini-value amount-pos">{fmtBRL(ts.income)}</div><div className="mini-label">Faturou</div></div>
-            <div className="mini-card"><div className="mini-value amount-neg">{fmtBRL(ts.expense)}</div><div className="mini-label">Gastou</div></div>
-            <div className="mini-card"><div className="mini-value">{fmtBRL(ts.profit)}</div><div className="mini-label">{ts.profit>=0?'Resultado positivo':'Resultado negativo'}</div></div>
+            <div className="mini-card"><div className="mini-value amount-pos">{fmtBRL(ts.income)}</div><div className="mini-label">{simples ? 'Entrou' : 'Faturou'}</div></div>
+            <div className="mini-card"><div className="mini-value amount-neg">{fmtBRL(ts.expense)}</div><div className="mini-label">{simples ? 'Saiu' : 'Gastou'}</div></div>
+            <div className="mini-card"><div className="mini-value">{fmtBRL(ts.profit)}</div><div className="mini-label">{simples ? (ts.profit >= 0 ? 'Sobrou' : 'Faltou') : ts.profit>=0?'Resultado positivo':'Resultado negativo'}</div></div>
             {driverProfile(state.settings) && <>
             <div className="mini-card"><div className="mini-value">{fmtNum(ts.km, 0)} km · {ts.trips} viagens</div><div className="mini-label">Rodou</div></div>
             {ts.km > 0 && <div className="mini-card"><div className="mini-value">{fmtBRL(ts.netPerKm)}</div><div className="mini-label">Líquido/km</div></div>}
@@ -97,15 +100,15 @@ export default function Analytics() {
 
       {/* COMPARATIVO */}
       <div className="card">
-        <h3 className="muted">Receitas × Despesas</h3>
+        <h3 className="muted">{simples ? 'Entrou e saiu' : 'Receitas × Despesas'}</h3>
         <div className="grid-3" style={{ margin: '12px 0' }}>
-          <div><div className="tiny">Receitas</div><div className="amount-pos" style={{ fontWeight: 750 }}>{fmtBRL(cur.income)}</div></div>
-          <div><div className="tiny">Despesas</div><div className="amount-neg" style={{ fontWeight: 750 }}>{fmtBRL(cur.expense)}</div></div>
-          <div><div className="tiny">Lucro líquido</div><div style={{ fontWeight: 750 }}><Money v={cur.profit} /></div></div>
+          <div><div className="tiny">{simples ? 'Entrou' : 'Receitas'}</div><div className="amount-pos" style={{ fontWeight: 750 }}>{fmtBRL(cur.income)}</div></div>
+          <div><div className="tiny">{simples ? 'Saiu' : 'Despesas'}</div><div className="amount-neg" style={{ fontWeight: 750 }}>{fmtBRL(cur.expense)}</div></div>
+          <div><div className="tiny">{simples ? (cur.profit >= 0 ? 'Sobrou' : 'Faltou') : 'Lucro líquido'}</div><div style={{ fontWeight: 750 }}><Money v={cur.profit} /></div></div>
         </div>
         <div className="divider" />
         <div className="spread small">
-          <span className="muted">vs {compLabel}</span>
+          <span className="muted">{simples ? 'Comparado com' : 'vs'} {compLabel}</span>
           <span style={{ fontWeight: 650 }}>
             {prev.profit !== 0 || prev.income !== 0
               ? <>{cur.profit >= prev.profit ? '▲' : '▼'} {fmtBRL(Math.abs(cur.profit - prev.profit))} ({prev.profit !== 0 ? Math.abs(Math.round(((cur.profit - prev.profit) / Math.abs(prev.profit)) * 100)) + '%' : '—'})</>
@@ -116,7 +119,7 @@ export default function Analytics() {
 
       {/* EVOLUÇÃO */}
       <div className="card">
-        <h3 className="muted" style={{ marginBottom: 12 }}>Evolução {tab === 'month' || tab === 'year' ? '(30 dias)' : '(7 dias)'}</h3>
+        <h3 className="muted" style={{ marginBottom: 12 }}>{simples ? 'Dia a dia' : 'Evolução'} {tab === 'month' || tab === 'year' ? '(30 dias)' : '(7 dias)'}</h3>
         <div className="bars">
           {series.map(d => (
             <div key={d.date} className="bar-col" title={`${d.label}: +${fmtBRL(d.income)} / -${fmtBRL(d.expense)}`}>
@@ -127,15 +130,15 @@ export default function Analytics() {
           ))}
         </div>
         <div className="row" style={{ marginTop: 10, gap: 16 }}>
-          <span className="tiny"><span style={{ display: 'inline-block', width: 10, height: 10, background: 'var(--accent)', borderRadius: 3, marginRight: 4 }} />receitas</span>
-          {series.length <= 7 && <span className="tiny"><span style={{ display: 'inline-block', width: 10, height: 10, background: 'var(--negative)', borderRadius: 3, marginRight: 4 }} />despesas</span>}
+          <span className="tiny"><span style={{ display: 'inline-block', width: 10, height: 10, background: 'var(--accent)', borderRadius: 3, marginRight: 4 }} />{simples ? 'entrou' : 'receitas'}</span>
+          {series.length <= 7 && <span className="tiny"><span style={{ display: 'inline-block', width: 10, height: 10, background: 'var(--negative)', borderRadius: 3, marginRight: 4 }} />{simples ? 'saiu' : 'despesas'}</span>}
         </div>
       </div>
 
       {/* GASTOS POR CATEGORIA */}
       <div className="card">
-        <h3 className="muted" style={{ marginBottom: 12 }}>Gastos por categoria</h3>
-        {cats.length === 0 && <p className="small muted">Sem despesas no período.</p>}
+        <h3 className="muted" style={{ marginBottom: 12 }}>{simples ? 'Onde o dinheiro foi' : 'Gastos por categoria'}</h3>
+        {cats.length === 0 && <p className="small muted">{simples ? 'Nada saiu no período.' : 'Sem despesas no período.'}</p>}
         <div className="stack">
           {cats.map(c => {
             const cat = catById(state.categories, c.category)

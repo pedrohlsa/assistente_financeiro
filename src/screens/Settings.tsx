@@ -44,6 +44,8 @@ export default function SettingsScreen() {
   const s = stateForGoalDisplay(state).settings
   const driverMode = isDriver(s)
   const businessMode = isBusiness(s)
+  // Fora do motorista: menos ajuste técnico à vista e palavras do dia a dia (regra 2).
+  const simples = !driverMode
   const fileRef = useRef<HTMLInputElement>(null)
   const [changingProfile,setChangingProfile]=useState(false)
   const prefs=s.workPreferences || {}
@@ -170,14 +172,17 @@ export default function SettingsScreen() {
         </>
       ) : (
         <div className="card stack" id="secao-renda">
-          <h3>Planejamento mensal</h3>
+          <h3>{simples ? 'Seu mês' : 'Planejamento mensal'}</h3>
           <IncomeEstimateField key={s.monthlyIncomeEstimate ?? ''} value={s.monthlyIncomeEstimate}
             onSave={monthlyIncomeEstimate => dispatch({ type: 'settings', patch: { monthlyIncomeEstimate } })} />
           <div className="field"><label>Quanto deseja guardar por mês (R$)</label>
             <SettingsMoney aria-label="Quanto deseja guardar por mês (R$)" key={s.monthlyProfitTarget} value={s.monthlyProfitTarget} onSave={v=>dispatch({type:'settings',patch:{monthlyProfitTarget:v}})}/></div>
-          <div className="field"><label>Margem de segurança (%)</label>
-            <input aria-label="Margem de segurança (%)" className="input" inputMode="numeric" defaultValue={String(s.safetyMarginPct)} onBlur={e => dispatch({ type: 'settings', patch: { safetyMarginPct: num(e.target.value, s.safetyMarginPct) } })} /></div>
-          <p className="tiny">Usado na previsão do mês e no card "Meta mensal para guardar" da tela inicial.</p>
+          <details className="small">
+            <summary>Ajustes avançados</summary>
+            <div className="field" style={{ marginTop: 8 }}><label>Margem de segurança (%)</label>
+              <input aria-label="Margem de segurança (%)" className="input" inputMode="numeric" defaultValue={String(s.safetyMarginPct)} onBlur={e => dispatch({ type: 'settings', patch: { safetyMarginPct: num(e.target.value, s.safetyMarginPct) } })} /></div>
+          </details>
+          <p className="tiny">Com isso eu aviso quando uma meta não cabe no seu mês e mostro quanto falta guardar.</p>
         </div>
       )}
 
@@ -253,7 +258,7 @@ export default function SettingsScreen() {
       {/* RITMO EXIBIDO NAS METAS (itens 36 e 37) — preferência visual dos
           objetivos de compra. Não muda a frequência das contas recorrentes.
         */}
-      <div className="card stack">
+      {!simples && <div className="card stack">
         <h3>Ritmo exibido no app</h3>
         <p className="tiny">
           {businessMode ? "Essa opção muda o ritmo dos objetivos de compra. A meta de lucro continua mensal." :
@@ -267,12 +272,12 @@ export default function SettingsScreen() {
             </button>
           ))}
         </div>
-      </div>
+      </div>}
 
       <div className="card stack">
         <h3>Notificações</h3>
         <div className="spread">
-          <span className="small">Alertas inteligentes na Home</span>
+          <span className="small">{simples ? 'Avisos na tela inicial' : 'Alertas inteligentes na Home'}</span>
           <button className={`chip ${s.notifications ? 'active' : ''}`} onClick={() => dispatch({ type: 'settings', patch: { notifications: !s.notifications } })}>
             {s.notifications ? 'Ativados' : 'Desativados'}
           </button>
@@ -281,7 +286,10 @@ export default function SettingsScreen() {
 
       {/* PRIVACIDADE E IA (14.11) */}
       <div className="card stack" id="secao-privacidade">
-        <h3>Privacidade e uso da IA</h3>
+        <h3>{simples ? 'Privacidade' : 'Privacidade e uso da IA'}</h3>
+        {simples && <p className="small">Seus dados ficam só neste aparelho. O assistente responde quase tudo aqui mesmo, sem internet.</p>}
+        <details open={!simples}>
+        {simples && <summary className="small">Saiba o que sai do aparelho</summary>}
         <p className="tiny">
           <strong>Armazenados no seu aparelho:</strong> suas movimentações, contas, metas, categorias,
           saldo e configurações. Você pode registrar e consultar seus dados offline.
@@ -297,10 +305,11 @@ export default function SettingsScreen() {
         <p className="tiny">
           As chaves de acesso à IA ficam apenas no servidor, nunca dentro do aplicativo.
         </p>
+        </details>
         <div className="spread">
           <div>
-            <div className="small" style={{ fontWeight: 650 }}>IA remota</div>
-            <div className="tiny">Desligada, o assistente continua respondendo com o cálculo local (offline).</div>
+            <div className="small" style={{ fontWeight: 650 }}>{simples ? 'Assistente pela internet' : 'IA remota'}</div>
+            <div className="tiny">{simples ? 'Usado só para perguntas que o app não sabe responder sozinho. Desligado, o assistente continua funcionando sem internet.' : 'Desligada, o assistente continua respondendo com o cálculo local (offline).'}</div>
           </div>
           <button className={`chip ${s.remoteAi !== false ? 'active' : ''}`} onClick={() => dispatch({ type: 'settings', patch: { remoteAi: s.remoteAi === false } })}>
             {s.remoteAi !== false ? 'Ativada' : 'Desativada'}
@@ -309,7 +318,10 @@ export default function SettingsScreen() {
       </div>
 
       <div className="card stack">
-        <h3>Assistente adaptativo</h3>
+        <h3>{simples ? 'O assistente aprende com você' : 'Assistente adaptativo'}</h3>
+        {simples && <p className="small">Ele lembra a categoria e o jeito que você escreve cada coisa. Fica só neste aparelho e nunca registra nada sem você confirmar.</p>}
+        <details open={!simples}>
+        {simples && <summary className="small">Saiba mais</summary>}
         <p className="tiny">
           O assistente aprende com os lançamentos que <strong>você confirma</strong> neste aparelho.
           Com isso ele sugere a categoria que você costuma usar, mantém a grafia que você já escreveu
@@ -321,6 +333,7 @@ export default function SettingsScreen() {
           apagar ou corrigir uma movimentação muda o aprendizado junto. E ele nunca registra nada
           sozinho: toda proposta continua precisando do seu Confirmar.
         </p>
+        </details>
         <div className="spread">
           <div>
             <div className="small" style={{ fontWeight: 650 }}>Aprender com meu histórico</div>
@@ -339,7 +352,7 @@ export default function SettingsScreen() {
       </div>
 
       <div className="card stack" id="secao-backup">
-        <h3>Dados, backup e exportação</h3>
+        <h3>{simples ? 'Cópia de segurança e arquivos' : 'Dados, backup e exportação'}</h3>
         <div className="field"><span>Comprovante de renda: meses completos</span>
           <ChipRow label="Meses do comprovante">{[3, 6, 12].map(n => <Chip key={n} selected={reportMonths === n} onClick={() => setReportMonths(n)}>{n} meses</Chip>)}</ChipRow>
         </div>

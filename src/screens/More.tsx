@@ -116,14 +116,14 @@ export default function More() {
       <Link to="/analises" className="card tappable more-month">
         <div className="spread">
           <h3>Seu {MESES[fromISO(hoje).getMonth()]} até agora</h3>
-          <span className="more-go">Análises {Ic.chevron}</span>
+          <span className="more-go">{driver ? 'Análises' : 'Detalhes'} {Ic.chevron}</span>
         </div>
         <div className="more-month-grid">
           <div><span className="more-num">{fmtBRL(mes.income)}</span><span className="more-cap">Entrou</span></div>
           <div><span className="more-num">{fmtBRL(mes.expense)}</span><span className="more-cap">Saiu</span></div>
           <div>
             <span className={`more-num ${sobra < 0 ? 'neg' : 'pos'}`}>{fmtBRL(Math.abs(sobra))}</span>
-            <span className="more-cap">{sobra < 0 ? 'Déficit do mês' : 'Sobra do mês'}</span>
+            <span className="more-cap">{driver ? (sobra < 0 ? 'Déficit do mês' : 'Sobra do mês') : sobra < 0 ? 'Faltou' : 'Sobrou'}</span>
           </div>
         </div>
       </Link>
@@ -132,20 +132,20 @@ export default function More() {
       <div className="more-tiles">
         <Link to="/planejamento" className="card tappable more-tile">
           <span className="more-ic">{Ic.calendar}</span>
-          <span className="more-tile-title">Planejamento</span>
+          <span className="more-tile-title">{driver ? 'Planejamento' : 'Contas e entradas de todo mês'}</span>
           <span className={`more-tile-live ${atrasadas ? 'warn' : ''}`}>{atrasadas ? `${atrasadas} em atraso · ${planejamento}` : planejamento}</span>
         </Link>
         <Link to="/cartoes" className="card tappable more-tile">
           <span className="more-ic">{Ic.card}</span>
-          <span className="more-tile-title">Cartões e parcelas</span>
+          <span className="more-tile-title">{driver ? 'Cartões e parcelas' : 'Cartões e compras parceladas'}</span>
           <span className="more-tile-live">{cartao}</span>
         </Link>
         <Link to="/dividas" className="card tappable more-tile">
           <span className="more-ic"><HandCoins /></span>
-          <span className="more-tile-title">Dívidas e empréstimos</span>
+          <span className="more-tile-title">{driver ? 'Dívidas e empréstimos' : 'Quem eu devo e quem me deve'}</span>
           <span className="more-tile-live">{dividas}</span>
         </Link>
-        {isBusiness(state.settings) && <Link to="/metas" className="card tappable more-tile"><span className="more-ic"><Target/></span><span className="more-tile-title">Metas</span><span className="more-tile-live">{state.goals.length} objetivo(s) cadastrado(s)</span></Link>}
+        {isBusiness(state.settings) && <Link to="/metas" className="card tappable more-tile"><span className="more-ic"><Target/></span><span className="more-tile-title">Metas</span><span className="more-tile-live">{state.goals.length === 0 ? 'Nenhuma meta ainda' : state.goals.length === 1 ? '1 meta' : `${state.goals.length} metas`}</span></Link>}
         {driver && (
           <Link to="/veiculo" className="card tappable more-tile more-tile-wide">
             <span className="more-ic">{Ic.car}</span>
@@ -183,12 +183,12 @@ export default function More() {
       <div className="card more-list">
         <Link to="/config" className="more-row">
           <span className="more-ic">{Ic.gear}</span>
-          <span className="grow"><span className="more-row-title">Configurações</span><span className="tiny">Perfil, metas, custos e notificações</span></span>
+          <span className="grow"><span className="more-row-title">Configurações</span><span className="tiny">{driver ? 'Perfil, metas, custos e notificações' : 'Seu nome, seu perfil e os avisos'}</span></span>
           <span className="more-chev">{Ic.chevron}</span>
         </Link>
         <Link to="/config?secao=backup" className="more-row">
           <span className="more-ic">{Ic.save}</span>
-          <span className="grow"><span className="more-row-title">Backup e exportação</span><span className="tiny">{backupStatusText(backupStatus(state))}</span></span>
+          <span className="grow"><span className="more-row-title">{driver ? 'Backup e exportação' : 'Cópia de segurança'}</span><span className="tiny">{backupStatusText(backupStatus(state))}</span></span>
           <span className="more-chev">{Ic.chevron}</span>
         </Link>
         <Link to="/config?secao=privacidade" className="more-row">

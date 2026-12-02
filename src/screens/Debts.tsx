@@ -1,4 +1,5 @@
 // Dívidas e empréstimos: o que o usuário deve e quem deve a ele.
+import { isDriver } from '../services/profile'
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { HandCoins, Landmark } from 'lucide-react'
@@ -34,7 +35,7 @@ export default function DebtsScreen() {
     <div className="fade-slide">
       <div className="page-header">
         <button className="back-btn" aria-label="Voltar" onClick={() => navigate(-1)}>‹</button>
-        <h1>Dívidas e empréstimos</h1>
+        <h1>{isDriver(state.settings) ? 'Dívidas e empréstimos' : 'Quem eu devo e quem me deve'}</h1>
       </div>
       <div className="chips" style={{ marginBottom: 12 }}>
         <button className={`chip ${tab === 'owe' ? 'active' : ''}`} onClick={() => setTab('owe')}>Eu devo</button>
@@ -50,7 +51,7 @@ export default function DebtsScreen() {
               ? <p className="small">Quite primeiro <strong>{sum.first.name}</strong>: é a de juro mais alto ({fmtNum(sum.first.interestMonthlyPct!, 2)}% ao mês), a que mais cresce se ficar parada.</p>
               : sum.count > 0 && <p className="small muted">Informe o juro ao mês de cada dívida que eu digo qual quitar primeiro.</p>}
             {sum.first && sum.withoutRate > 0 && <p className="tiny muted">{sum.withoutRate === 1 ? '1 dívida está' : `${sum.withoutRate} dívidas estão`} sem juro informado e fica{sum.withoutRate === 1 ? '' : 'm'} fora da comparação.</p>}
-            <p className="tiny muted">Cartão de crédito com fatura e parcelas fica em Cartões e parcelamentos. Aqui entra o que não está lá: rotativo, empréstimo, cheque especial, acordo, dívida com alguém.</p>
+            <p className="tiny muted">Cartão de crédito com fatura e parcelas fica em {isDriver(state.settings) ? 'Cartões e parcelamentos' : 'Cartões'}. Aqui entra o que não está lá: rotativo, empréstimo, cheque especial, acordo, dívida com alguém.</p>
             <button className="btn btn-primary btn-sm" onClick={() => setDebt('new')}>Nova dívida</button>
           </section>
           {order.length === 0 && closed.length === 0 && <p className="small muted" style={{ textAlign: 'center' }}>Nenhuma dívida anotada.</p>}

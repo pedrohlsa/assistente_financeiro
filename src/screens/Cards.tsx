@@ -31,6 +31,14 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'projections', label: 'Projeções' },
 ]
 
+/** Fora do motorista, as abas com nome do dia a dia (regra 2: motorista igual). */
+const TABS_SIMPLES: { id: Tab; label: string }[] = [
+  { id: 'overview', label: 'Resumo' },
+  { id: 'cards', label: 'Cartões' },
+  { id: 'plans', label: 'Compras parceladas' },
+  { id: 'projections', label: 'Próximos meses' },
+]
+
 const INVOICE_BADGE: Record<string, { label: string; cls: string }> = {
   aberta: { label: 'Aberta', cls: 'neutral' },
   fechada: { label: 'Fechada', cls: 'warn' },
@@ -50,16 +58,17 @@ export default function Cards() {
   const [charge, setCharge] = useState<{ cardId: string }>()
 
   const ov = useMemo(() => cardsOverview(state), [state])
+  const simples = !isDriver(state.settings)
 
   return (
     <div className="fade-slide">
       <div className="page-header">
         <button className="back-btn" aria-label="Voltar" onClick={() => navigate(-1)}>‹</button>
-        <h1>Cartões e parcelamentos</h1>
+        <h1>{simples ? 'Cartões e compras parceladas' : 'Cartões e parcelamentos'}</h1>
       </div>
 
       <div className="chips" style={{ marginBottom: 14 }}>
-        {TABS.map(t => (
+        {(simples ? TABS_SIMPLES : TABS).map(t => (
           <button key={t.id} className={`chip ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
       </div>
@@ -73,8 +82,8 @@ export default function Cards() {
       <Sheet open={!!purchase} onClose={() => setPurchase(undefined)} title="Compra no crédito">
         {purchase && <PurchaseForm defaultCardId={purchase.cardId} onDone={() => setPurchase(undefined)} />}
       </Sheet>
-      <Sheet open={financedOpen} onClose={() => setFinancedOpen(false)} title="Entrada financiada pelo cartão"><FinancedInflowForm onDone={() => setFinancedOpen(false)} /></Sheet>
-      <Sheet open={planOpen} onClose={() => setPlanOpen(false)} title="Parcelamento sem cartão"><StandalonePlanForm onDone={() => setPlanOpen(false)} /></Sheet>
+      <Sheet open={financedOpen} onClose={() => setFinancedOpen(false)} title={simples ? 'Dinheiro que peguei no cartão' : 'Entrada financiada pelo cartão'}><FinancedInflowForm onDone={() => setFinancedOpen(false)} /></Sheet>
+      <Sheet open={planOpen} onClose={() => setPlanOpen(false)} title={simples ? 'Compra parcelada sem cartão' : 'Parcelamento sem cartão'}><StandalonePlanForm onDone={() => setPlanOpen(false)} /></Sheet>
       <Sheet open={!!charge} onClose={() => setCharge(undefined)} title="Assinatura no cartão">
         {charge && <CardChargeForm defaultCardId={charge.cardId} onDone={() => setCharge(undefined)} />}
       </Sheet>
@@ -103,7 +112,7 @@ function Overview({ ov, onAddCard, onAddPurchase, onAddFinanced, onAddPlan, onSe
           cta="Cadastrar cartão"
           onCta={onAddCard}
         />
-        <button className="btn btn-soft btn-block" onClick={onAddPlan}>Registrar parcelamento sem cartão</button>
+        <button className="btn btn-soft btn-block" onClick={onAddPlan}>{driverMode ? 'Registrar parcelamento sem cartão' : 'Compra parcelada no boleto ou carnê'}</button>
       </div>
     )
   }
@@ -111,20 +120,20 @@ function Overview({ ov, onAddCard, onAddPurchase, onAddFinanced, onAddPlan, onSe
   return (
     <>
       <div className="card">
-        <h3 className="muted">Faturas em aberto</h3>
+        <h3 className="muted">{driverMode ? 'Faturas em aberto' : 'Faturas para pagar'}</h3>
         <div className="big-number" style={{ fontSize: '1.9rem' }}>{fmtBRL(ov.openInvoicesTotal)}</div>
         <div className="tiny">a pagar agora · próximas faturas somam {fmtBRL(ov.nextInvoicesTotal)}</div>
         <div className="grid-3" style={{ margin: '16px 0 4px' }}>
           <div><div className="tiny">Parcelas deste mês</div><div className="mono-num" style={{ fontWeight: 700 }}>{fmtBRL(ov.installmentsThisMonth)}</div></div>
           <div><div className="tiny">Próximo mês</div><div className="mono-num" style={{ fontWeight: 700 }}>{fmtBRL(ov.installmentsNextMonth)}</div></div>
-          <div><div className="tiny">Dívida parcelada</div><div className="mono-num amount-neg" style={{ fontWeight: 700 }}>{fmtBRL(ov.totalDebt)}</div></div>
+          <div><div className="tiny">{driverMode ? 'Dívida parcelada' : 'Ainda falta pagar'}</div><div className="mono-num amount-neg" style={{ fontWeight: 700 }}>{fmtBRL(ov.totalDebt)}</div></div>
         </div>
       </div>
 
       {/* PARCELAMENTOS ATIVOS — resumo rápido (seção 8.1) */}
       <div className="card tappable" onClick={onSeePlans}>
         <div className="spread">
-          <h3>Parcelamentos ativos</h3>
+          <h3>{driverMode ? 'Parcelamentos ativos' : 'Compras parceladas'}</h3>
           <span className="muted">›</span>
         </div>
         {ov.activePlanCount === 0 ? (
@@ -159,9 +168,9 @@ function Overview({ ov, onAddCard, onAddPurchase, onAddFinanced, onAddPlan, onSe
       {/* COMPROMETIMENTO DA RENDA (seção 14) */}
       {thisMonth && thisMonth.incomes > 0 && (
         <div className="card">
-          <h3 className="muted">Comprometimento previsto do mês</h3>
+          <h3 className="muted">{driverMode ? 'Comprometimento previsto do mês' : 'Já comprometido este mês'}</h3>
           <div className="big-number" style={{ fontSize: '1.7rem' }}>{thisMonth.commitmentPct}%</div>
-          <div className="tiny">das entradas previstas deste mês</div>
+          <div className="tiny">{driverMode ? 'das entradas previstas deste mês' : 'do dinheiro que deve entrar este mês vai para contas, parcelas e assinaturas'}</div>
           <button className="link tiny" style={{ marginTop: 8 }} onClick={() => setShowMath(m => !m)}>
             {showMath ? 'Ocultar cálculo' : 'Como foi calculado?'}
           </button>
@@ -184,9 +193,9 @@ function Overview({ ov, onAddCard, onAddPurchase, onAddFinanced, onAddPlan, onSe
       <div className="section-title"><h2>Registrar</h2></div>
       <div className="stack">
         <button className="btn btn-soft btn-block" onClick={onAddPurchase}>Compra no crédito</button>
-        <button className="btn btn-soft btn-block" onClick={onAddPlan}>Parcelamento sem cartão</button>
+        <button className="btn btn-soft btn-block" onClick={onAddPlan}>{driverMode ? 'Parcelamento sem cartão' : 'Compra parcelada no boleto ou carnê'}</button>
         <button className="btn btn-soft btn-block" onClick={onAddCard}>Novo cartão</button>
-        <button className="btn btn-soft btn-block" onClick={onAddFinanced}>Entrada financiada pelo cartão</button>
+        <button className="btn btn-soft btn-block" onClick={onAddFinanced}>{driverMode ? 'Entrada financiada pelo cartão' : 'Dinheiro que peguei no cartão'}</button>
       </div>
       <p className="tiny" style={{ marginTop: 12 }}>
         {driverMode
@@ -408,6 +417,7 @@ const SORTS: { id: PlanSort; label: string }[] = [
 
 function PlansTab({ ov, onAddPurchase, onAddPlan }: { ov: ReturnType<typeof cardsOverview>; onAddPurchase: () => void; onAddPlan: () => void }) {
   const { state } = useStore()
+  const simples = !isDriver(state.settings)
   const [filter, setFilter] = useState<PlanFilter>('active')
   const [sort, setSort] = useState<PlanSort>('next-due')
   const [openPlan, setOpenPlan] = useState<string | null>(null)
@@ -438,8 +448,8 @@ function PlansTab({ ov, onAddPurchase, onAddPlan }: { ov: ReturnType<typeof card
   if ((state.installmentPlans || []).length === 0) {
     return (
       <div className="card">
-        <EmptyState scene="cartoes" text="Você ainda não possui parcelamentos ativos." cta="Registrar compra parcelada" onCta={onAddPurchase} />
-        <button className="btn btn-soft btn-block" onClick={onAddPlan}>Parcelamento sem cartão</button>
+        <EmptyState scene="cartoes" text={simples ? 'Nenhuma compra parcelada por enquanto.' : 'Você ainda não possui parcelamentos ativos.'} cta="Registrar compra parcelada" onCta={onAddPurchase} />
+        <button className="btn btn-soft btn-block" onClick={onAddPlan}>{simples ? 'Compra parcelada no boleto ou carnê' : 'Parcelamento sem cartão'}</button>
       </div>
     )
   }
@@ -449,8 +459,8 @@ function PlansTab({ ov, onAddPurchase, onAddPlan }: { ov: ReturnType<typeof card
       {/* RESUMO DO TOPO (seção 8.1) */}
       <div className="card">
         <div className="stack small" style={{ gap: 4 }}>
-          <div className="spread"><span className="muted">Parcelamentos ativos</span><span style={{ fontWeight: 700 }}>{ov.activePlanCount}</span></div>
-          <div className="spread"><span className="muted">Dívida parcelada restante</span><span className="mono-num amount-neg" style={{ fontWeight: 700 }}>{fmtBRL(ov.totalDebt)}</span></div>
+          <div className="spread"><span className="muted">{simples ? 'Compras parceladas' : 'Parcelamentos ativos'}</span><span style={{ fontWeight: 700 }}>{ov.activePlanCount}</span></div>
+          <div className="spread"><span className="muted">{simples ? 'Ainda falta pagar' : 'Dívida parcelada restante'}</span><span className="mono-num amount-neg" style={{ fontWeight: 700 }}>{fmtBRL(ov.totalDebt)}</span></div>
           <div className="spread"><span className="muted">Parcelas deste mês</span><span className="mono-num">{fmtBRL(ov.installmentsThisMonth)}</span></div>
           <div className="spread"><span className="muted">Previsto para o próximo mês</span><span className="mono-num">{fmtBRL(ov.installmentsNextMonth)}</span></div>
           {ov.overdueCount > 0 && (

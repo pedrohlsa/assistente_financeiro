@@ -8475,3 +8475,18 @@ Rascunho clicável aprovado pelo usuário ("curti muito, pode ir"): https://clau
 - No navegador (5202, dados fictícios, 375 px): pai — saldo, "entra R$ 1.750,00 (Aluguel Casa 2) e vence R$ 120,00 (IPTU Casa 1)", "Sim, caiu" tira o aluguel da frase, "Ver mais" com Casa 1 R$ 5.400 e Casa 2 R$ 2.850; mãe — "Terminei e recebi" marca "Recebido e somado ao saldo" e o mês vai a 4 atendimentos, prejuízo dito como "Prejuízo"; motorista — tela, "Movim." e + iguais.
 - Visto e não mexido: o formulário aberto por "Entrou dinheiro" ainda mostra o seletor Entrou/Saiu no topo (deixa trocar se tocou no botão errado). As outras telas (Extrato, Mais, Planejamento, Cartões) ainda usam o vocabulário antigo — próxima rodada da reformulação.
 
+### Todas as telas com palavras simples (01/12, Claude)
+
+Pedido: "simplifique TODAS as telas". Mesma regra da tela inicial: só fora do motorista (`simples = !isDriver`), que continua com os textos de antes em todas as telas (conferido no navegador: Movimentações, Planejamento, Análises, Cartões e parcelamentos, Dívidas e empréstimos, Metas).
+
+- **Extrato** (`Transactions.tsx`): título "Extrato", abre em "Este mês", períodos "Este mês / Mês passado / 7 dias / Hoje / Escolher datas"; a fileira de categorias só aparece em "Filtrar por categoria" (e quebra em linhas); resumo "Entrou / Saiu / Sobrou"; no detalhe, "Entrou/Saiu", "De onde veio / Para quem ou para onde", "Registrado pelo", "Perfil quando foi registrado" (a regra 17 continua: perfil na criação está lá), "Apagar este lançamento".
+- **Mais**: "Contas e entradas de todo mês", "Cartões e compras parceladas", "Quem eu devo e quem me deve", "Cópia de segurança", "Sobrou/Faltou", "Detalhes".
+- **Planejamento**: título "Contas e entradas de todo mês", dois botões grandes no topo, "Hoje na conta / Vai entrar / Vai sair / Deve ficar na conta", "O que vence e o que entra", abas "Contas / Entradas", "Apagar"; o orçamento virou "Limite de gasto por categoria", fechado até a pessoa pedir ou já ter um. O formulário explica em uma frase que cadastrar não muda o saldo.
+- **Metas**: "Suas metas" primeiro; sem "Ritmo exibido" (fica mensal); o cartão da meta mensal vem depois, "Quanto quero guardar por mês", "Entrou/Saiu este mês", "Sobrou/Faltou". Os textos da regra 21 continuam ("há valor disponível…", "% do valor necessário está disponível").
+- **Análises**: título "Detalhes", abas "Hoje / Semana / Mês / Ano", "Entrou e saiu", "Comparado com", "Dia a dia", "Onde o dinheiro foi".
+- **Configurações**: "Seu mês"; margem de segurança em "Ajustes avançados"; sem "Ritmo exibido no app"; "Avisos na tela inicial"; privacidade e aprendizado com um resumo de uma linha e o texto completo em "Saiba mais"; "Assistente pela internet"; "Cópia de segurança e arquivos".
+- **Cartões**: "Cartões e compras parceladas", abas "Resumo / Cartões / Compras parceladas / Próximos meses", "Faturas para pagar", "Ainda falta pagar", "Já comprometido este mês", "Compra parcelada no boleto ou carnê", "Dinheiro que peguei no cartão".
+- **Dívidas**: título "Quem eu devo e quem me deve".
+- Sem caso novo: só textos e ordem de blocos, nenhuma conta mudou. Conferido no navegador (5202, dados fictícios) tela por tela, nos dois perfis.
+- Visto e não mexido: dentro de Cartões (detalhe de fatura e de parcelamento, filtros "Quitados/Com cartão/Sem cartão", ordenação) e nos formulários de cartão o vocabulário continua o técnico; o Veículo e o analisador de corrida são só do motorista.
+

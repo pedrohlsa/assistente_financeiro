@@ -461,7 +461,11 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
         </div>
       )}
       <p className="tiny">
-        {kind === 'income'
+        {!isDriver(state.settings)
+          ? kind === 'income'
+            ? 'Salário, aluguel que você recebe ou outro dinheiro que cai todo mês. Cadastrar não muda o saldo: no dia, eu pergunto se caiu.'
+            : 'Aluguel, luz, internet ou outra conta que vence todo mês. Cadastrar não tira do saldo: no dia, eu pergunto se você pagou.'
+          : kind === 'income'
           ? 'Entrada recorrente é um dinheiro que costuma entrar de novo, como salário ou aluguel recebido. Aqui ele fica previsto; o saldo só muda quando você confirmar o recebimento.'
           : 'Conta a pagar é uma despesa que se repete, como aluguel, internet ou assinatura. Cadastrar não desconta o saldo até você confirmar o pagamento.'}
       </p>

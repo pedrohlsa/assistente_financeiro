@@ -201,6 +201,36 @@ export default function Goals() {
   const goalFactor = cadence === 'daily' ? 1 : cadence === 'weekly' ? Math.max(state.settings.workDays.length, 1) : monthlyWorkDays
   const cadenceTitle = cadence === 'daily' ? 'diária' : cadence === 'weekly' ? 'semanal' : 'mensal'
 
+  const metasDeCompra = (
+    <>
+      {/* METAS DE COMPRA */}
+      <div className="section-title"><h2>{driverMode ? 'Objetivos de compra' : 'Suas metas'}</h2></div>
+      {/* O ritmo por dia ou semana é do motorista; os outros pensam por mês. */}
+      {driverMode && state.goals.length > 0 && (
+        <div className="field" style={{ marginBottom: 12 }}>
+          <label>Ritmo exibido</label>
+          <div className="chips">
+            {(['daily', 'weekly', 'monthly'] as GoalCadence[]).map(c => (
+              <button key={c} className={`chip ${goalCadenceOf(state.settings) === c ? 'active' : ''}`}
+                onClick={() => dispatch({ type: 'settings', patch: { goalCadence: c } })}>
+                {GOAL_CADENCE_LABEL[c]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {state.goals.length === 0 ? (
+        <div className="card">
+          <EmptyState scene="metas" text={driverMode?'Quanto quer guardar para a próxima troca de pneus?':isBusiness(state.settings)?'Quer guardar para uma cadeira nova no salão?':'O que você gostaria de comprar com a sua reserva?'} cta={driverMode ? 'Planejar um objetivo' : 'Criar uma meta'} onCta={() => setCreating(true)} />
+        </div>
+      ) : (
+        <div className="stack">
+          {state.goals.map(g => <GoalCard key={g.id} g={g} />)}
+        </div>
+      )}
+    </>
+  )
+
   return (
     <div className="fade-slide">
       <div className="spread" style={{ marginBottom: 14 }}>
@@ -208,7 +238,10 @@ export default function Goals() {
         <button className="btn btn-soft btn-sm" onClick={() => setCreating(true)}>+ Nova meta</button>
       </div>
 
-      {(state.settings.monthlyProfitTarget<=0 || (driverMode&&!state.settings.workDays.length)) && <Link className="btn btn-soft btn-block" to="/config">{state.settings.monthlyProfitTarget>0?'Defina seus dias de trabalho':'Defina seu objetivo'}</Link>}
+      {/* Fora do motorista, as metas de compra vêm primeiro: é o que a pessoa
+          veio ver. A meta mensal fica embaixo, com palavras do dia a dia. */}
+      {!driverMode && metasDeCompra}
+      {driverMode && (state.settings.monthlyProfitTarget<=0 || !state.settings.workDays.length) && <Link className="btn btn-soft btn-block" to="/config">{state.settings.monthlyProfitTarget>0?'Defina seus dias de trabalho':'Defina seu objetivo'}</Link>}
       {/* META DIÁRIA (seção 16) — só motorista */}
       {driverMode && state.settings.workDays.length>0 && state.settings.monthlyProfitTarget > 0 && (
         <div className="card">
@@ -234,14 +267,15 @@ export default function Goals() {
       {/* META MENSAL PARA GUARDAR — perfis não motoristas */}
       {!driverMode && !msg.profitGoal && (
         <div className={`card ${msg.reached ? 'celebrate' : ''}`}>
-          <h3 className="muted">Meta mensal para guardar</h3>
-          <div className="big-number" style={{ margin: '4px 0 10px' }}>{msg.target > 0 ? fmtBRL(msg.target) : 'Não definida'}</div>
+          <h3 className="muted">Quanto quero guardar por mês</h3>
+          <div className="big-number" style={{ margin: '4px 0 10px' }}>{msg.target > 0 ? fmtBRL(msg.target) : 'Não definido'}</div>
+          {msg.target <= 0 && <Link className="btn btn-soft btn-block" style={{ marginBottom: 12 }} to="/config">Definir quanto guardar por mês</Link>}
           <div className="stack" style={{ fontSize: '0.9rem' }}>
-            <div className="spread"><span className="muted">Entradas recebidas</span><span className="mono-num amount-pos">{fmtBRL(msg.income)}</span></div>
-            <div className="spread"><span className="muted">Despesas realizadas</span><span className="mono-num amount-neg">− {fmtBRL(msg.expense)}</span></div>
+            <div className="spread"><span className="muted">Entrou este mês</span><span className="mono-num amount-pos">{fmtBRL(msg.income)}</span></div>
+            <div className="spread"><span className="muted">Saiu este mês</span><span className="mono-num amount-neg">− {fmtBRL(msg.expense)}</span></div>
             <div className="divider" />
             <div className="spread" style={{ fontWeight: 750 }}>
-              <span>{msg.net >= 0 ? 'Sobra do mês' : 'Déficit do mês'}</span>
+              <span>{msg.net >= 0 ? 'Sobrou' : 'Faltou'}</span>
               <span className={`mono-num ${msg.net >= 0 ? 'amount-pos' : 'amount-neg'}`}>{fmtBRL(Math.abs(msg.net))}</span>
             </div>
           </div>
@@ -257,14 +291,14 @@ export default function Goals() {
           )}
           <p className="tiny" style={{ marginTop: 10 }}>
             {msg.target <= 0
-              ? 'Defina em Mais → Configurações quanto pretende guardar por mês.'
+              ? 'Diga quanto quer guardar por mês, e eu acompanho aqui.'
               : msg.negative
-                ? `Neste mês, suas despesas confirmadas estão ${fmtBRL(-msg.net)} acima das entradas recebidas. Antes de guardar, será necessário equilibrar esse valor.`
+                ? `Neste mês saiu ${fmtBRL(-msg.net)} a mais do que entrou. Antes de guardar, é preciso equilibrar.`
                 : msg.reached
                   ? 'Meta mensal alcançada! Você transferiu para a reserva o valor que pretendia guardar.'
                   : msg.canReach
-                    ? `Você já tem valor disponível para cumprir sua meta de ${fmtBRL(msg.target)} — ${msg.availablePct}% do valor necessário está disponível. Faltam ${fmtBRL(msg.missing)} para guardar de verdade.`
-                    : `Faltam ${fmtBRL(msg.missing)} para alcançar sua meta mensal. Ajuste em Mais → Configurações.`}
+                    ? `Há valor disponível para cumprir sua meta de ${fmtBRL(msg.target)}: ${msg.availablePct}% do valor necessário está disponível. Faltam ${fmtBRL(msg.missing)} para guardar de verdade.`
+                    : `Faltam ${fmtBRL(msg.missing)} para alcançar sua meta mensal.`}
           </p>
         </div>
       )}
@@ -287,30 +321,7 @@ export default function Goals() {
         </>
       )}
 
-      {/* METAS DE COMPRA */}
-      <div className="section-title"><h2>Objetivos de compra</h2></div>
-      {state.goals.length > 0 && (
-        <div className="field" style={{ marginBottom: 12 }}>
-          <label>Ritmo exibido</label>
-          <div className="chips">
-            {(['daily', 'weekly', 'monthly'] as GoalCadence[]).map(c => (
-              <button key={c} className={`chip ${goalCadenceOf(state.settings) === c ? 'active' : ''}`}
-                onClick={() => dispatch({ type: 'settings', patch: { goalCadence: c } })}>
-                {GOAL_CADENCE_LABEL[c]}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      {state.goals.length === 0 ? (
-        <div className="card">
-          <EmptyState scene="metas" text={driverMode?'Quanto quer guardar para a próxima troca de pneus?':isBusiness(state.settings)?'Quer guardar para uma cadeira nova no salão?':'O que você gostaria de comprar com a sua reserva?'} cta="Planejar um objetivo" onCta={() => setCreating(true)} />
-        </div>
-      ) : (
-        <div className="stack">
-          {state.goals.map(g => <GoalCard key={g.id} g={g} />)}
-        </div>
-      )}
+      {driverMode && metasDeCompra}
 
       <OwnBenefitsCard onPick={setPreset} />
 
