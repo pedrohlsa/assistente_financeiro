@@ -10,7 +10,7 @@ import { addDays, fmtBRL, fromISO, parseMoney, todayISO } from '../utils/format'
 import { ConfirmDialog, EmptyState, MoneyInput, Progress, Sheet, useToast } from '../components/ui'
 import { BusinessProfitGoal } from '../components/BusinessHome'
 import { GoalForm } from '../components/forms'
-import { hasGoalNamed, OWN_13TH, OWN_VACATION, own13thDeadline, ownBenefitBasis, suggestsOwnBenefits } from '../services/ownBenefits'
+import { has13thGoal, hasGoalNamed, OWN_13TH_PARTS, OWN_VACATION, own13thPartDeadlines, ownBenefitBasis, suggestsOwnBenefits } from '../services/ownBenefits'
 import { Link } from 'react-router-dom'
 import { isBusiness } from '../services/profile'
 import { FinancialGoal } from '../models/types'
@@ -157,20 +157,23 @@ type GoalPreset = { name: string; target?: number; deadline?: string } | undefin
 function OwnBenefitsCard({ onPick }: { onPick: (p: GoalPreset) => void }) {
   const { state } = useStore()
   if (!suggestsOwnBenefits(state)) return null
-  const missing13 = !hasGoalNamed(state, OWN_13TH)
+  const parts13 = has13thGoal(state) ? [] : OWN_13TH_PARTS.map((name, i) => ({ name, deadline: own13thPartDeadlines()[i] }))
+    .filter(p => !hasGoalNamed(state, p.name))
   const missingVacation = !hasGoalNamed(state, OWN_VACATION)
-  if (!missing13 && !missingVacation) return null
+  if (!parts13.length && !missingVacation) return null
   const basis = ownBenefitBasis(state)
   const target = basis?.monthlyAverage
+  const half = target ? Math.round(target * 50) / 100 : undefined
   return (
     <section className="card stack" style={{ marginTop: 12 }} aria-labelledby="own-benefits-title">
       <h3 id="own-benefits-title">Seu 13º e suas férias</h3>
       <p className="small muted">
         Quem trabalha por conta não recebe 13º nem férias pagas. Uma meta para cada um faz você separar um pouco por dia.
-        {basis ? ` Sugestão: ${fmtBRL(basis.monthlyAverage)}, a média do que sobrou por mês em ${listaPtBr(basis.months)}.` : ' Com dois meses de registros, eu sugiro o valor.'}
+        {parts13.length > 0 && ' O 13º de carteira assinada vem em duas partes, por isso o seu também: metade até o fim de junho e o resto até 20 de dezembro.'}
+        {basis ? ` Sugestão: ${fmtBRL(basis.monthlyAverage)}, a média do que sobrou por mês em ${listaPtBr(basis.months)}${parts13.length ? ` (${fmtBRL(half!)} em cada parte do 13º)` : ''}.` : ' Com dois meses de registros, eu sugiro o valor.'}
       </p>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        {missing13 && <button className="btn btn-soft btn-sm" onClick={() => onPick({ name: OWN_13TH, target, deadline: own13thDeadline() })}>Criar meta {OWN_13TH}</button>}
+        {parts13.map(p => <button key={p.name} className="btn btn-soft btn-sm" onClick={() => onPick({ name: p.name, target: half, deadline: p.deadline })}>Criar meta {p.name}</button>)}
         {missingVacation && <button className="btn btn-soft btn-sm" onClick={() => onPick({ name: OWN_VACATION, target })}>Criar meta {OWN_VACATION}</button>}
       </div>
     </section>

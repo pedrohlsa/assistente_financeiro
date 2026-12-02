@@ -94,6 +94,89 @@ export const baseSuggestionsFor = (profile: string): Suggestion[] =>
   BASE_POR_PERFIL[profile] || BASE_POR_PERFIL.other
 
 /**
+ * Mais exemplos para a fileira GIRAR. Com a mesma meia dúzia toda vez, o
+ * usuário para de ler os botões; girando, ele descobre o que mais dá para
+ * perguntar. Só entram perguntas que o motor local responde com certeza —
+ * o caso SUG-roda-sem-ajuda-generica passa cada uma pelo orquestrador.
+ */
+const EXTRAS_POR_PERFIL: Record<string, Suggestion[]> = {
+  driver: [
+    q('Quanto ganhei esta semana?', 'semana'),
+    q('Qual foi meu melhor dia?', 'melhor-dia'),
+    q('Quanto gastei este mês?', 'gasto-mes'),
+    q('Quais contas vencem nos próximos dias?', 'contas'),
+  ],
+  autonomo: [
+    q('Quanto gastei este mês?', 'gasto-mes'),
+    q('Qual foi minha maior despesa?', 'maior-gasto'),
+    q('Quais contas vencem nos próximos dias?', 'contas'),
+    q('Quanto entrou na semana passada?', 'semana'),
+    q('Para onde foi meu dinheiro este mês?', 'categorias'),
+  ],
+  clt: [
+    q('Como está meu mês?', 'mes'),
+    q('Quanto gastei este mês?', 'gasto-mes'),
+    q('Qual foi minha maior despesa?', 'maior-gasto'),
+    q('Quais contas vencem nos próximos dias?', 'contas'),
+    q('Para onde foi meu dinheiro este mês?', 'categorias'),
+  ],
+  negocio: [
+    q('Como está meu mês?', 'mes'),
+    q('Qual foi minha maior despesa?', 'maior-gasto'),
+    q('Quais contas vencem nos próximos dias?', 'contas'),
+    q('Quanto entrou na semana passada?', 'semana'),
+  ],
+  other: [
+    q('Quanto gastei este mês?', 'gasto-mes'),
+    q('Quais contas vencem nos próximos dias?', 'contas'),
+    q('Quanto entrou na semana passada?', 'semana'),
+    q('Para onde foi meu dinheiro este mês?', 'categorias'),
+  ],
+}
+
+/** Tudo o que pode aparecer como exemplo para o perfil, na ordem de partida. */
+export const suggestionPoolFor = (profile: string): Suggestion[] =>
+  [...baseSuggestionsFor(profile), ...(EXTRAS_POR_PERFIL[profile] || EXTRAS_POR_PERFIL.other)]
+
+/** Começa a lista em outro ponto a cada semente; sem semente, não gira. */
+function girar<T>(xs: T[], seed?: number): T[] {
+  if (!seed || !Number.isFinite(seed) || xs.length < 2) return xs
+  const k = Math.abs(Math.floor(seed)) % xs.length
+  return [...xs.slice(k), ...xs.slice(0, k)]
+}
+
+/**
+ * O que ele mais usa, DERIVADO da conversa salva (regra 37: nada de campo
+ * novo — apagar a conversa apaga junto). Conta como uso cada mensagem dele
+ * igual a uma sugestão; pergunta que ele mesmo digita três vezes ou mais
+ * também volta como botão, mas só sem número (regra 45: atalho não carrega
+ * valor), curta, limpa e terminando em "?" — nunca um registro.
+ */
+export function mostUsedSuggestions(state: AppState, pool: Suggestion[], max = 2): Suggestion[] {
+  const usos = new Map<string, { n: number; texto: string }>()
+  for (const m of state.chat || []) {
+    if (!m || m.role !== 'user' || typeof m.text !== 'string') continue
+    const texto = m.text.trim()
+    const k = normalizeName(texto)
+    if (!k) continue
+    const atual = usos.get(k)
+    usos.set(k, { n: (atual?.n || 0) + 1, texto: atual?.texto || texto })
+  }
+  const candidatas: { sug: Suggestion; n: number }[] = []
+  for (const sug of pool) {
+    const n = usos.get(normalizeName(sug.text))?.n || 0
+    if (n >= 2) candidatas.push({ sug, n })
+  }
+  for (const [k, { n, texto }] of usos) {
+    if (n < 3 || pool.some(sg => normalizeName(sg.text) === k)) continue
+    if (!texto.endsWith('?') || /\d/.test(texto) || texto.length < 8 || texto.length > 40) continue
+    if (OFENSIVAS.test(texto) || INVISIVEIS.test(texto) || !/[a-zà-ú]{3}/i.test(texto)) continue
+    candidatas.push({ sug: q(sentenceCase(texto), `usada:${k}`), n })
+  }
+  return candidatas.sort((a, b) => b.n - a.n).slice(0, max).map(c => c.sug)
+}
+
+/**
  * Palavras que o app não repete de volta, mesmo tendo sido o usuário quem
  * escreveu. Ele pode chamar um lugar do que quiser no histórico dele; a tela
  * inicial do assistente é outra coisa, e devolver isso em letra grande num
@@ -134,6 +217,8 @@ export interface SuggestionContext {
   today?: string
   /** Injetável: sugestão por horário não pode depender do relógio nos testes. */
   now?: Date
+  /** Gira os exemplos: a tela passa um valor novo a cada abertura; sem ele, a ordem é a de sempre. */
+  seed?: number
 }
 
 /**
@@ -145,9 +230,12 @@ export interface SuggestionContext {
  */
 export function assistantSuggestions(state: AppState, ctx: SuggestionContext = {}): Suggestion[] {
   const today = ctx.today || todayISO()
-  const base = baseSuggestionsFor(state.settings.profile)
+  const pool = suggestionPoolFor(state.settings.profile)
+  const base = ctx.seed ? girar(pool, ctx.seed) : baseSuggestionsFor(state.settings.profile)
   const driver = isDriver(state.settings)
   const minhas: Suggestion[] = []
+  // O que ele mais usa vem de começo, antes até da conta chegando.
+  const usadas = adaptiveEnabled(state) ? mostUsedSuggestions(state, pool) : []
 
   if (adaptiveEnabled(state)) {
     const model = buildPersonalModel(state, today)
@@ -198,7 +286,7 @@ export function assistantSuggestions(state: AppState, ctx: SuggestionContext = {
     }
   }
 
-  return diversificar([...minhas, ...base])
+  return diversificar([...usadas, ...minhas, ...base])
 }
 
 /**

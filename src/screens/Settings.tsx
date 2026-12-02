@@ -56,6 +56,9 @@ export default function SettingsScreen() {
   const [confirmReplace, setConfirmReplace] = useState(false)
   const [confirmClearActivity, setConfirmClearActivity] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
+  // Apagar sem cópia não tem volta. A cópia salva NESTE diálogo é o que libera
+  // o botão destrutivo; um backup antigo não protege o que entrou depois dele.
+  const [copiaAntesDeApagar, setCopiaAntesDeApagar] = useState(false)
   // Último arquivo exportado, para o botão de enviar aparecer só depois de
   // existir arquivo — oferecer "compartilhar" antes disso é oferecer nada.
   const [lastExport, setLastExport] = useState<{ filename: string; mime: string; content: string } | null>(null)
@@ -68,20 +71,36 @@ export default function SettingsScreen() {
    * app dizia "exportado" para um arquivo que nunca existiu. Agora a mensagem
    * só aparece quando o arquivo foi realmente escrito, e diz onde ele ficou.
    */
-  const download = async (content: string, filename: string, mime: string, rotulo: string, onSaved?: () => void) => {
+  const download = async (content: string, filename: string, mime: string, rotulo: string, onSaved?: () => void): Promise<boolean> => {
     const out = await saveTextFile(filename, mime, content)
     if (!out.ok) {
       toast({ text: `Não consegui salvar o arquivo. ${out.error || ''}`.trim() })
-      return
+      return false
     }
     onSaved?.()
     setLastExport(canShareFile() ? { filename, mime, content } : null)
     toast({ text: out.where ? `${rotulo} salvo em ${out.where}.` : `${rotulo} exportado.` })
+    return true
   }
 
   const exportBackup = () =>
     download(backupJson(state), `assistfin-backup-${todayISO()}.json`, 'application/json', 'Backup',
       () => dispatch({ type: 'settings', patch: { lastBackupAt: todayISO(), backupReminderSnoozedUntil: undefined } }))
+
+  const temDados = state.transactions.length > 0 || state.goals.length > 0 || state.recurring.length > 0
+    || (state.cards || []).length > 0 || (state.installmentPlans || []).length > 0
+  const pedirApagar = (qual: 'tudo' | 'registros') => {
+    setCopiaAntesDeApagar(!temDados)
+    if (qual === 'tudo') setConfirmReset(true)
+    else setConfirmClearActivity(true)
+  }
+  const salvarCopiaAntes = async () => {
+    if (await exportBackup()) setCopiaAntesDeApagar(true)
+  }
+  const passoDaCopia = copiaAntesDeApagar
+    ? <span className="tiny" style={{ display: 'block', marginTop: 10, color: 'var(--positive)' }}>Cópia de segurança salva. Agora você já pode apagar.</span>
+    : <span className="tiny" style={{ display: 'block', marginTop: 10 }}>Antes, salve uma cópia de segurança. Se mudar de ideia, é ela que traz tudo de volta.</span>
+  const acaoDaCopia = { label: 'Salvar cópia de segurança', tone: 'primary' as const, onClick: () => { void salvarCopiaAntes() } }
 
   const exportCsv = () =>
     download(transactionsCsv(state), `assistfin-movimentacoes-${todayISO()}.csv`, 'text/csv;charset=utf-8', 'CSV')
@@ -394,8 +413,8 @@ export default function SettingsScreen() {
         {import.meta.env.DEV && !state.settings.demo && state.transactions.length === 0 && (
           <button className="btn btn-soft btn-sm" onClick={() => { dispatch({ type: 'loadDemo' }); toast({ text: 'Dados de demonstração carregados.' }) }}>Carregar dados de demonstração (dev)</button>
         )}
-        <button className="btn btn-danger-soft btn-sm" onClick={() => setConfirmClearActivity(true)}>Limpar lançamentos e trabalho</button>
-        <button className="btn btn-danger-soft btn-sm" onClick={() => setConfirmReset(true)}>Apagar tudo e refazer cadastro</button>
+        <button className="btn btn-danger-soft btn-sm" onClick={() => pedirApagar('registros')}>Limpar lançamentos e trabalho</button>
+        <button className="btn btn-danger-soft btn-sm" onClick={() => pedirApagar('tudo')}>Apagar tudo e refazer cadastro</button>
       </div>
 
       {/* Confirmação própria da interface: window.confirm é bloqueado ou ignorado
@@ -422,8 +441,8 @@ export default function SettingsScreen() {
         open={confirmClearActivity}
         onClose={() => setConfirmClearActivity(false)}
         title="Limpar lançamentos e trabalho?"
-        text={businessMode ? "Isso apaga os lançamentos, a conversa e os registros de atividade de todos os perfis. Perfil, contas, orçamentos, metas e cartões são mantidos." : "Isso apaga movimentações, abastecimentos, manutenções, km, viagens, horas e conversa. Seu perfil, veículo, contas, orçamentos, metas e cartões continuam cadastrados."}
-        actions={[{
+        text={<>{businessMode ? "Isso apaga os lançamentos, a conversa e os registros de atividade de todos os perfis. Perfil, contas, orçamentos, metas e cartões são mantidos." : "Isso apaga movimentações, abastecimentos, manutenções, km, viagens, horas e conversa. Seu perfil, veículo, contas, orçamentos, metas e cartões continuam cadastrados."}{passoDaCopia}</>}
+        actions={copiaAntesDeApagar ? [{
           label: 'Limpar registros',
           tone: 'danger',
           onClick: () => {
@@ -431,18 +450,18 @@ export default function SettingsScreen() {
             setConfirmClearActivity(false)
             toast({ text: 'Registros limpos. Você pode recomeçar.' })
           },
-        }]}
+        }] : [acaoDaCopia]}
       />
       <ConfirmDialog
         open={confirmReset}
         onClose={() => setConfirmReset(false)}
         title="Apagar todos os dados?"
-        text="Isso apagará permanentemente movimentações, metas, contas, cartões, parcelas e configurações deste aparelho. Essa ação não pode ser desfeita."
-        actions={[{
+        text={<>Isso apagará permanentemente movimentações, metas, contas, cartões, parcelas e configurações deste aparelho. Essa ação não pode ser desfeita.{passoDaCopia}</>}
+        actions={copiaAntesDeApagar ? [{
           label: 'Apagar definitivamente',
           tone: 'danger',
           onClick: () => { setConfirmReset(false); resetAllData(dispatch) },
-        }]}
+        }] : [acaoDaCopia]}
       />
     </div>
   )

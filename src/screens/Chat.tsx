@@ -33,6 +33,8 @@ export default function Chat() {
   const toast = useToast()
   const location = useLocation() as any
   const [input, setInput] = useState('')
+  // A cada abertura do assistente os exemplos começam de outro ponto.
+  const [giro] = useState(() => 1 + Math.floor(Math.random() * 1000))
   const [recording, setRecording] = useState(false)
   const voiceSession = useRef(0)
   // Botão de microfone que não faz nada é pior do que botão nenhum: some quando
@@ -399,7 +401,7 @@ export default function Chat() {
             toque não ser lido como correção do que está na tela. */}
         {!thinking && !esperandoResposta && (
           <ChipRow label="Sugestões do perfil">
-            {(businessMode?[{text:'Fiz uma extensão de cílios por 180',kind:'shortcut'},{text:'Comprei cola por 45',kind:'shortcut'},...assistantSuggestions(state,{now:new Date()}).filter(s=>s.kind!=='shortcut')]:assistantSuggestions(state, { now: new Date() })).map(sg => (
+            {(businessMode?[{text:'Fiz uma extensão de cílios por 180',kind:'shortcut'},{text:'Comprei cola por 45',kind:'shortcut'},...assistantSuggestions(state,{now:new Date(),seed:giro}).filter(s=>s.kind!=='shortcut')]:assistantSuggestions(state, { now: new Date(), seed: giro })).map(sg => (
               // O usuário precisa saber o que o toque vai fazer antes de tocar:
               // atalho começa um registro (e termina num Confirmar), pergunta
               // só consulta e nunca mexe em nada.

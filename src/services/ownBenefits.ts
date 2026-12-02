@@ -51,6 +51,27 @@ export function own13thDeadline(today = todayISO()): string {
   return days >= 60 ? thisYear : `${year + 1}-12-20`
 }
 
+/**
+ * O 13º de carteira assinada vem em duas partes: a primeira até 30/11 (muita
+ * gente recebe no meio do ano, junto com as férias) e a segunda até 20/12.
+ * Quem se paga o próprio 13º separa do mesmo jeito: metade até o fim de junho
+ * e o resto até 20/12 do mesmo ano. Com menos de 60 dias até junho, as duas
+ * partes vão para o ano seguinte, como o prazo único fazia.
+ */
+export const OWN_13TH_PARTS = ['Meu 13º — 1ª parte', 'Meu 13º — 2ª parte'] as const
+
+export function own13thPartDeadlines(today = todayISO()): [string, string] {
+  const year = Number(today.slice(0, 4))
+  const ate = (iso: string) => (fromISO(iso).getTime() - fromISO(today).getTime()) / 86400000
+  const firstYear = ate(`${year}-06-30`) >= 60 ? year : year + 1
+  return [`${firstYear}-06-30`, `${firstYear}-12-20`]
+}
+
+/** O 13º já tem meta: a antiga, de prazo único, ou as duas partes. */
+export function has13thGoal(state: AppState): boolean {
+  return hasGoalNamed(state, OWN_13TH) || OWN_13TH_PARTS.every(n => hasGoalNamed(state, n))
+}
+
 export function hasGoalNamed(state: AppState, name: string): boolean {
   const n = normalizeName(name)
   return state.goals.some(g => normalizeName(g.name) === n)
