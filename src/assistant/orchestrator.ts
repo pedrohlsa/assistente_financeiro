@@ -1372,6 +1372,39 @@ function pendingWorkAnswer(message: string, pending: OrchestratorInput['pending'
   return values.length ? `Na proposta, você informou ${detail}.` : `${missing} na proposta.`
 }
 
+function pendingInvoiceDetails(input: OrchestratorInput, caps: AssistantCapabilities, today: string): string | undefined {
+  if (input.pendingClarification || input.draft || !input.pending?.length) return undefined
+  const payments = input.pending.filter(item => item.action.kind === 'card-payment')
+  if (!payments.length) return undefined
+
+  const text = normalizeQuery(input.message).replace(/^(?:e\s+)?/, '').replace(/[?!.]+$/, '').trim()
+  const named = text.match(/^qual\s+(?:o\s+)?valor\s+d[ao]\s+(.+?)\s+(?:que\s+(?:voce\s+)?propos|na\s+proposta)$/)
+  const card = named && caps.cardNames.find(name => normalizeName(name) === named[1])
+  const simple = text.match(/^(?:qual\s+(?:(?:era|foi|e)\s+)?(?:(?:o|a)\s+)?|que\s+)(valor|data|dia|cartao)(?:\s+(?:esta|ficou|(?:voce\s+)?colocou))?(?:\s+(?:na|nessa|nesta)\s+proposta)?$/)
+  const mentionsPayment = /^(?:quanto\s+da\s+fatura\s+(?:eu\s+)?coloquei|quanto\s+de\s+pagamento\s+ficou\s+pendente\s+de\s+confirmacao|confere\s+o\s+valor\s+do\s+pagamento\s+da\s+fatura)$/.test(text)
+  const field = card || mentionsPayment ? 'valor' : simple?.[1]
+  if (!field) return undefined
+  const items = card ? payments.filter(({ action }) => action.kind === 'card-payment' && normalizeName(action.cardName) === normalizeName(card))
+    : mentionsPayment || field === 'cartao' ? payments : input.pending
+  if (!items.length) return 'Não há nenhum pagamento do ' + card + ' na proposta.'
+  if (items.length > 1) {
+    return 'Qual item da proposta quer conferir? ' + items.map(({ action }) => describeAction(action)).join(' ou ') + '?'
+  }
+  const [{ action }] = items
+  if (action.kind !== 'card-payment') return undefined
+  const bill = action.cardName ? 'do ' + action.cardName : 'da fatura'
+  if (field === 'cartao') return action.cardName
+    ? 'O cartão do pagamento na proposta é ' + action.cardName + '. O registro aguarda confirmação.'
+    : 'O cartão do pagamento ainda precisa ser informado na proposta.'
+  if (field === 'dia' || field === 'data') {
+    return 'Na proposta, a data do pagamento ' + bill + ' é ' + brDate(action.date || today) + '. O registro aguarda confirmação.'
+  }
+  const amount = action.amount ?? action.expectedPending
+  return amount !== undefined
+    ? 'Na proposta, o pagamento ' + bill + ' é de ' + fmtBRL(amount) + '. O registro aguarda confirmação.'
+    : 'O valor do pagamento ' + bill + ' ainda precisa ser informado na proposta.'
+}
+
 async function previewPendingQuery(input: OrchestratorInput, today: string): Promise<OrchestratorOutput | undefined> {
   if (input.pendingClarification || input.draft) return undefined
   const answer = (reply: string, focus = input.focus): OrchestratorOutput => ({ draft: null, keepPending: true, focus,
@@ -4217,6 +4250,10 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   const declined = caps.profile === 'autonomo' ? handleDeclinedCardFollowUp(input) : undefined
   if (declined) return declined
   if (caps.profile === 'autonomo') {
+    const invoiceDetails = pendingInvoiceDetails(input, caps, today)
+    if (invoiceDetails) return { draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: invoiceDetails },
+    }
     // Perguntar quais aluguéis ficaram em aberto não responde à escolha de
     // baixar ou registrar uma parte de um recebimento que está na tela.
     if (planPendingRent(input.message, today)) {

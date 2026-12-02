@@ -22281,6 +22281,105 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       !reported.response.actions.length))
   }
 
+  // NPI — conferir um pagamento na proposta preserva o cartão, a data e os itens ao lado.
+  {
+    const today = '2026-12-02'
+    const yesterday = '2026-12-01'
+    const twoDaysAgo = '2026-11-30'
+    const state = autonomoRico(today)
+    const run = async (messages: string[], snapshot = state) => {
+      const turns: Awaited<ReturnType<typeof orchestrate>>[] = []
+      let pending: Parameters<typeof orchestrate>[0]['pending']
+      let pendingClarification: Parameters<typeof orchestrate>[0]['pendingClarification']
+      let draft: Parameters<typeof orchestrate>[0]['draft']
+      let focus: Parameters<typeof orchestrate>[0]['focus']
+      for (const message of messages) {
+        const turn = await orchestrate({ state: snapshot, message, today, remoteEnabled: false, pending, pendingClarification, draft, focus })
+        pending = turn.correctedPending ?? (turn.response.actions.length ? turn.response.actions : turn.keepPending ? pending : undefined)
+        pendingClarification = turn.response.mode === 'clarify' ? turn.response.clarification : undefined
+        draft = turn.draft ?? undefined
+        focus = turn.focus ?? focus
+        turns.push(turn)
+      }
+      return turns
+    }
+    const firstMessage = 'paguei ontem cento e vinte e oito reais e trinta centavos da fatura do Inter'
+    const originalPayments = state.cardPayments?.length || 0
+    for (const [i, [message, value]] of ([
+      ['qual era o valor?', fmtBRL(128.3)],
+      ['qual valor ta na proposta?', fmtBRL(128.3)],
+      ['quanto da fatura eu coloquei?', fmtBRL(128.3)],
+      ['quanto de pagamento ficou pendente de confirmação?', fmtBRL(128.3)],
+      ['confere o valor do pagamento da fatura', fmtBRL(128.3)],
+      ['qual a data?', '01/12/2026'],
+      ['q dia vc colocou na proposta?', '01/12/2026'],
+      ['qual era o cartão?', 'Inter'],
+    ] as const).entries()) {
+      const [first, checked, corrected] = await run([firstMessage, message, 'não foi ontem foi anteontem'])
+      const original = first.response.actions[0]
+      const action = corrected.response.actions[0]?.action
+      out.push(result('NPI-confere-sem-aplicar-' + i, { message, first, checked, corrected }, { value, date: twoDaysAgo },
+        original?.action.kind === 'card-payment' && original.action.date === yesterday
+        && checked.response.mode === 'answer' && checked.response.actions.length === 0 && checked.keepPending === true
+        && checked.response.reply.includes(value) && /proposta|aguarda confirmação/i.test(checked.response.reply)
+        && corrected.response.mode === 'propose_actions' && corrected.response.actions.length === 1
+        && action?.kind === 'card-payment' && action.cardName === 'Inter' && action.amount === 128.3 && action.date === twoDaysAgo
+        && action.referenceMonth === original.action.referenceMonth
+        && (state.cardPayments?.length || 0) === originalPayments))
+    }
+    const combined = 'paguei 120 da fatura do inter ontem e 22 de mercado hoje'
+    const [batch, readInter, changeDate] = await run([combined, 'qual o valor do inter que propôs?', 'o pagamento do inter foi anteontem'])
+    const changed = changeDate.response.actions.map(c => c.action)
+    const expense = changed.find(action => action.kind === 'expense')
+    const bill = changed.find(action => action.kind === 'card-payment')
+    out.push(result('NPI-consulta-de-um-item-e-correcao-da-data', { batch, readInter, changeDate }, 'Lê R$ 120 propostos do Inter e preserva os R$ 22 do mercado ao corrigir a data',
+      batch.response.actions.length === 2 && readInter.response.mode === 'answer' && readInter.response.actions.length === 0
+      && readInter.keepPending === true && readInter.response.reply.includes(fmtBRL(120)) && !readInter.response.reply.includes(fmtBRL(22))
+      && changeDate.response.mode === 'propose_actions' && changeDate.response.actions.length === 2
+      && bill?.kind === 'card-payment' && bill.cardName === 'Inter' && bill.amount === 120 && bill.date === twoDaysAgo
+      && expense?.kind === 'expense' && expense.amount === 22 && expense.date === today))
+    const [, shortDate] = await run([combined, 'anteontem o inter'])
+    const shortActions = shortDate.response.actions.map(c => c.action)
+    const shortBill = shortActions.find(action => action.kind === 'card-payment')
+    const shortExpense = shortActions.find(action => action.kind === 'expense')
+    out.push(result('NPI-data-curta-com-nome-do-cartao', shortDate, 'Só o pagamento citado muda de dia',
+      shortDate.response.mode === 'propose_actions' && shortDate.response.actions.length === 2
+      && shortBill?.kind === 'card-payment' && shortBill.date === twoDaysAgo
+      && shortExpense?.kind === 'expense' && shortExpense.date === today))
+    const [, ambiguous] = await run([combined, 'qual era o valor?'])
+    out.push(result('NPI-dois-itens-pedem-qual', ambiguous, 'Pergunta qual item o usuário quer ver e mantém a proposta',
+      ambiguous.response.mode === 'answer' && ambiguous.response.actions.length === 0 && ambiguous.keepPending === true
+      && /qual item/i.test(ambiguous.response.reply) && /Inter/.test(ambiguous.response.reply) && /Mercado/.test(ambiguous.response.reply)))
+    const [, , whichDate, chooseMarket] = await run([combined, 'qual era o valor?', 'foi anteontem', '2'])
+    const marketActions = chooseMarket.response.actions.map(c => c.action)
+    const keptCard = marketActions.find(action => action.kind === 'card-payment')
+    const changedMarket = marketActions.find(action => action.kind === 'expense')
+    out.push(result('NPI-data-sozinha-nao-muda-os-dois-itens', { whichDate, chooseMarket }, 'Pergunta qual item muda e altera só o mercado ao escolher a segunda opção',
+      whichDate.response.mode === 'clarify' && whichDate.response.clarification.field === 'pending-correction'
+      && whichDate.response.clarification.options?.length === 2 && whichDate.response.actions.length === 0
+      && /fatura.*Inter/i.test(whichDate.response.clarification.options[0].label)
+      && chooseMarket.response.mode === 'propose_actions' && chooseMarket.response.actions.length === 2
+      && keptCard?.kind === 'card-payment' && keptCard.date === yesterday
+      && changedMarket?.kind === 'expense' && changedMarket.date === twoDaysAgo))
+    const [, readOther] = await run([combined, 'qual o valor do nubank que propôs?'])
+    out.push(result('NPI-cartao-da-pergunta-nao-e-inter', readOther, 'Avisa que a proposta não contém pagamento de Nubank',
+      readOther.response.mode === 'answer' && readOther.response.actions.length === 0 && readOther.keepPending === true
+      && /nenhum pagamento.*Nubank/i.test(readOther.response.reply) && !readOther.response.reply.includes(fmtBRL(120))))
+    const [, correction] = await run([firstMessage, 'não foi ontem foi anteontem'])
+    const correctedDate = correction.response.actions[0]?.action
+    out.push(result('NPI-data-contrastada-com-proposta-visivel', correction, 'Corrige a data sem rejeitar o pagamento',
+      correction.response.actions.length === 1 && correctedDate?.kind === 'card-payment' && correctedDate.amount === 128.3 && correctedDate.date === twoDaysAgo))
+    const [, historical] = await run([firstMessage, 'qual foi o valor que paguei ontem?'])
+    out.push(result('NPI-historico-nao-conta-pagamento-na-tela', historical, 'Pergunta sobre o que já pagou não trata a proposta como dado real',
+      historical.response.mode === 'answer' && historical.response.actions.length === 0 && !historical.response.reply.includes(fmtBRL(128.3))))
+    const [absent] = await run(['qual era o valor?'], buildState({ profile: 'autonomo' }))
+    out.push(result('NPI-sem-proposta-nao-inventa-valor', absent, 'Sem dados na tela, valor do pagamento permanece indeterminado',
+      absent.response.actions.length === 0 && !absent.response.reply.includes(fmtBRL(128.3))))
+    const [, denied] = await run([firstMessage, 'não paguei a fatura do Inter'])
+    out.push(result('NPI-negacao-sem-outra-data-nao-e-correcao', denied, 'Negação do pagamento inteiro continua sem propor saída',
+      denied.response.actions.length === 0 && !denied.response.reply.includes('Confirmar?')))
+  }
+
   return out
 }
 
