@@ -293,6 +293,7 @@ export const ACTION_CATALOG: ActionSpec[] = [
     fields: [
       { name: 'recurringId', type: 'text', required: true, editable: false, maxLength: 40, describe: 'id da conta fixa' },
       { name: 'occurrenceDate', type: 'date', required: true, editable: false, notFuture: true, describe: 'vencimento da ocorrência confirmada, YYYY-MM-DD' },
+      { name: 'advancedRent', type: 'flag', editable: false, localOnly: true, describe: 'recebimento de aluguel para uma competência futura' },
       { name: 'amount', type: 'money', required: false, min: 0.01, max: 99_999_999, describe: 'valor pago, se diferente do cadastrado' },
       { ...textField('description', 'nome da conta fixa, só para exibição'), editable: false },
       { ...textField('transactionId', 'lançamento existente escolhido pelo usuário', 128), editable: false },
@@ -684,7 +685,9 @@ export function validateAction(
         if (!isPlausibleDate(v, todayIso)) return { ok: false, code: 'invalid-date', detail: String(v).slice(0, 20) }
         // Última barreira: se uma data futura chegou até aqui, ela é RECUSADA
         // com motivo — nunca silenciosamente trocada por hoje.
-        if (f.notFuture && v > todayIso) return { ok: false, code: 'future-date', detail: String(v).slice(0, 10) }
+        const advancedRentDue = spec.kind === 'recurring-confirm' && f.name === 'occurrenceDate'
+          && caps.profile === 'autonomo' && raw.advancedRent === true
+        if (f.notFuture && v > todayIso && !advancedRentDue) return { ok: false, code: 'future-date', detail: String(v).slice(0, 10) }
         out[f.name] = v
         break
       }

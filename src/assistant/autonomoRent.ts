@@ -1,11 +1,11 @@
 import type { AppState, ParsedAction } from '../models/types'
-import { occurrencesBetween } from '../services/calc'
+import { occurrencesBetween, recurringOccurrenceState } from '../services/calc'
 import { addDays, dateForDayOfMonth, fmtBRL, fromISO, parseMoney, toISO } from '../utils/format'
 import { normalizeName, sentenceCase } from '../utils/text'
 import { brDate, findDate } from './dates'
 import type { IncompleteIntent } from './drafts'
 import { normalizeNumberWords } from './numbers'
-import { parsePeriod } from './query/period'
+import { monthPeriod, parsePeriod } from './query/period'
 
 const PROPERTY = String.raw`(?:casa|kitnet|apartamento|apto|apart|loja|sala|quarto)\s+\d{1,4}(?![\d.,]\d)`
 const MONEY = String.raw`(?:r\$\s*)?(\d+(?:[.,]\d+)*)(?:\s+reais)?(?![\d.,]\d)`
@@ -318,6 +318,33 @@ function rentPayer(state: AppState, text: string): { origin?: string } | undefin
     || state.transactions.find(item => item.type === 'income' && item.category === 'aluguel' && normalizeName(item.origin) === subject)?.origin
   if (!tenant && !named) return undefined
   return { origin: named || (tenant?.[1] ? sentenceCase(tenant[1]) : undefined) }
+}
+
+const ADVANCE_PAID = /^(?<origin>.+?)\s+(?:ja\s+)?(?:me\s+)?pagou\s+(?:o\s+)?aluguel\s+d[eo]\s+(?:mes\s+que\s+vem|proximo\s+mes)(?<when>\s+(?:hoje|ontem|anteontem))?$/u
+const ADVANCE_RECEIVED = new RegExp(String.raw`^(?:(?<when>hoje|ontem|anteontem)\s+)?recebi\s+(?<amount>${MONEY})\s+adiantad[oa]\s+d[ao]\s+(?<origin>${RENT_NAME})$`, 'u')
+
+export function readAdvancedRent(state: AppState, text: string, today: string) {
+  if (text.includes('?')) return undefined
+  const said = normalizeName(normalizeNumberWords(text).text).replace(/[.!]+$/, '')
+  const advance = (said.match(ADVANCE_PAID) || said.match(ADVANCE_RECEIVED))?.groups
+  if (!advance) return undefined
+  const label = rentPayer(state, advance.origin)?.origin
+  if (!label) return undefined
+  const next = monthPeriod(today, -1, today)
+  const rent = state.recurring.filter(r => r.kind === 'income' && r.category === 'aluguel' && normalizeName(r.origin) === normalizeName(label))
+    .flatMap(rec => occurrencesBetween(rec, next.from, next.to, today).map(due => ({ rec, due })))
+  if (rent.length !== 1) return { note: 'Qual é o vencimento do aluguel do mês que vem? Confira a previsão no Planejamento.' }
+  const [{ rec, due }] = rent
+  const status = recurringOccurrenceState(state, rec, due, today)
+  if (status.futurePaymentDate) return { note: 'Esse vencimento já tem um recebimento com data futura. Confira em Movimentações.' }
+  if (status.resolved) return { note: `O aluguel de ${label} com vencimento em ${brDate(due)} já tem baixa.` }
+  const amount = advance.amount ? parseMoney(advance.amount) : rec.amount
+  if (amount !== rec.amount || !(amount > 0)) return { note: `O aluguel de ${label} que vence em ${brDate(due)} está cadastrado em ${fmtBRL(rec.amount)}. Quanto entrou para esse vencimento?` }
+  const paid = advance.when ? findDate(advance.when.trim(), today) : undefined
+  const date = paid?.kind === 'date' ? paid.date : today
+  const action = { kind: 'recurring-confirm' as const, recurringId: rec.id, occurrenceDate: due, amount, date,
+    description: rec.name, advancedRent: true }
+  return { action }
 }
 
 const PROMISED_AMOUNT = new RegExp(String.raw`^${MONEY}\s+(.+)$`, 'iu')

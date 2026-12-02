@@ -21749,6 +21749,36 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && !pendingRecurrings(final.state, today).length))
   }
 
+  // NOM: o crédito entra na data real e quita o mês futuro indicado.
+  {
+    const today = '2026-12-02'
+    for (const [i, [message, origin, amount, date]] of ([
+      ['o inquilino da Casa 1 já pagou o aluguel do mês que vem', 'Casa 1', 1550, today],
+      ['recebi 1800 adiantado da Casa 2', 'Casa 2', 1800, today],
+      ['ontem recebi 1200 adiantado do Apartamento', 'Apartamento', 1200, '2026-12-01'],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-30T00:00:00'
+      state.recurring = [{ id: 'rent', name: 'Aluguel ' + origin, origin, amount, kind: 'income', category: 'aluguel',
+        frequency: 'monthly', dueDay: 10, startDate: '2026-11-10', active: true }]
+      const send = async (data: AppState) => (await orchestrate({ state: data, today, message, remoteEnabled: false })).response
+      const response = await send(state)
+      const [action] = response.actions.map(x => x.action)
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const transactions = applied.state.transactions
+      const future = monthlyProjections(applied.state, 2, today)
+      const repeat = await send(applied.state)
+      out.push(result('NOM-aluguel-adiantado-' + i, { message, response, transactions, future, repeat },
+        'Confirma janeiro, deixa dezembro previsto e credita o aluguel na data real uma vez',
+        !state.transactions.length && currentBalance(state, today) === 500 && response.actions.length === 1
+        && action?.kind === 'recurring-confirm' && action.recurringId === 'rent' && action.occurrenceDate === '2027-01-10'
+        && action.amount === amount && applied.applied && transactions.length === 1 && transactions[0].date === date
+        && transactions[0].occurrenceDate === '2027-01-10' && currentBalance(applied.state, today) === 500 + amount
+        && future[0].incomes === amount && future[1].incomes === 0
+        && repeat.actions.length === 0 && /já/i.test(repeat.reply)))
+    }
+  }
+
   return out
 }
 

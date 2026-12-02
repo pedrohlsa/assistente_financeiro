@@ -49,7 +49,7 @@ import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOf
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
-import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
+import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAdvancedRent, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
 import { respostaDeChegada } from './arrival'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
@@ -4228,6 +4228,19 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   if (caps.profile === 'autonomo' && !input.draft && !input.pendingClarification) {
     // A resposta de chegada (regra 69) já sabe de pagamento parcial; a do
     // aluguel por origem fica para o que ela não cobre.
+    const advanced = readAdvancedRent(input.state, input.message, today)
+    if (advanced?.action) {
+      const link = recurringLinkChoice(input.state, advanced.action, today)
+      if (link) {
+        const options = link.options?.map(option => ({ ...option,
+          actions: option.actions?.map(action => ({ ...action, advancedRent: true })),
+        }))
+        return keepPendingClarification(input, { ...link, options })
+      }
+      return proposeDatedActions(input, [advanced.action], caps, today)
+    }
+    if (advanced?.note) return { draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: advanced.note } }
     const read = (state: AppState) => respostaDeChegada(state, input.message, today) || answerAutonomoRent(state, input.message, today)
       || answerRemainingRent(state, input.message, today) || answerNamedCardDue(state, input.message, today)
     const answer = read(input.state)

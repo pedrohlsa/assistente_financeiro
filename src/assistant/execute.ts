@@ -488,6 +488,9 @@ export function applyActionPure(
       const rec = (state.recurring || []).find(r => r.id === action.recurringId)
       if (!rec) return { state, result: fail(actionId, 'recurring-not-found', action.description, false) }
       const occ = action.occurrenceDate
+      const advanced = 'advancedRent' in action && action.advancedRent === true
+        && state.settings.profile === 'autonomo' && rec.kind === 'income' && rec.category === 'aluguel'
+        && typeof occ === 'string' && occ.slice(0, 7) > date.slice(0, 7)
       // A chave recurringId + data é a mesma da Home: confirmar duas vezes o
       // mesmo vencimento é recusado, nunca duplicado.
       const occurrence = recurringOccurrenceState(state, rec, occ, date)
@@ -496,7 +499,7 @@ export function applyActionPure(
       if (occurrence.resolved) {
         return { state, result: fail(actionId, 'occurrence-resolved', rec.name, false) }
       }
-      if (!isPlausibleDate(occ, date) || occ > date || !occurrencesBetween(rec, occ, occ, date).length) {
+      if (!isPlausibleDate(occ, date) || (occ > date && !advanced) || !occurrencesBetween(rec, occ, occ, date).length) {
         return { state, result: fail(actionId, 'occurrence-invalid', rec.name, false) }
       }
       if (action.date && (!isPlausibleDate(action.date, date) || action.date > date)) {
@@ -511,6 +514,7 @@ export function applyActionPure(
       if ((rec.kind ?? 'expense') === 'expense' && remaining < rec.amount && amount !== remaining) {
         return { state, result: fail(actionId, 'recurring-conflict', rec.name, false) }
       }
+      if (advanced && amount !== remaining) return { state, result: fail(actionId, 'recurring-conflict', rec.name, false) }
       const matching = possibleRecurringTransactions(state, rec, occ, date, {
         date: action.date, amount: action.transactionId ? action.amount : amount,
       })
