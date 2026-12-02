@@ -243,6 +243,8 @@ const OWED_TO_ME = /(?<![\p{L}\p{M}])(?:(?:ficou|fic[oa]u|t[áa]|est[áa]|contin
 // "Fiquei devendo 60 pro mecânico": também não saiu dinheiro nenhum ainda.
 const I_OWE = /(?<![\p{L}\p{M}])(?:fiquei|t[ôo]|estou|vou\s+ficar)\s+devendo(?![\p{L}\p{M}])/iu
 const PAID_INVOICE_PART = new RegExp(String.raw`\b(?:paguei|quitei)\s+(?:s[oó]\s+)?${CASH_PAIR_VALUE}\s+(?:d[ae]|na)\s+(?:minha\s+)?fatura\b`, 'i')
+const RENTAL_DEPOSIT = new RegExp(String.raw`\b(?:recebi|entrou|caiu|deixou|depositou|me\s+deu)\s+(?:${CASH_PAIR_VALUE}\s+(?:d[ae]|como)\s+cau[çc][ãa]o\b|(?:a\s+)?cau[çc][ãa]o\s+de\s+${CASH_PAIR_VALUE})`, 'i')
+const RENTAL_DEPOSIT_CONTEXT = /\b(?:inquilin[oa]|locat[áa]ri[oa]|apartamento|apto|kitnet|im[óo]vel|casa|alugu[eé]l)\b/i
 const PAYMENT_DENIED = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:n[ãa]o|nem|[nñ]|ningu[eé]m)\s+(?:me|nos)\s+(?:pagou|pagaram|${PIX_INCOMING}|${GAVE_TO_ME})\b`, 'iu')
 const OWN_ACCOUNTS = /\bentre\s+(?:as\s+)?(?:(?:minhas|nossas)\s+(?:duas\s+)?contas|contas\s+pr[óo]prias)\b|\b(?:da|de)\s+(?:minha|nossa)\s+conta\b[^.;!?]{0,55}\b(?:para|pra)\s+(?:a\s+)?(?:minha|nossa)\s+conta\b|\bde\s+uma\s+conta\s+(?:minha|nossa)\s+(?:pra|para)\s+(?:a\s+)?outra\b/i
 const TO_OWN_ACCOUNT = new RegExp(String.raw`^(?:(?:eu|hoje|hj|ontem|anteontem|j[áa])\s+){0,4}(?:(?:transferi|mandei|enviei)\s+(?:(?:um\s+)?pix(?:\s+de)?\s+)?|fiz\s+(?:um\s+)?pix(?:\s+de)?\s+)${RECORD_NUMBER}(?:\s+d[aeo]\s+(?:nubank|inter|ita[uú]|bradesco|santander|caixa|picpay|banco\s+do\s+brasil|(?:meu|minha)\s+[\p{L}][\p{L}\s]{1,25}?))?\s+(?:pra|para)\s+(?:mim(?:\s+mesm[oa])?|(?:a\s+)?(?:minha|nossa)\s+(?:(?:outra|pr[óo]pria)\s+)?conta(?:\s+d[aeo]\s+[\p{L}][\p{L}\s]{1,25}?)?)(?!\s+(?:e|ou)\s+(?:pra|para)\b)(?=\s*(?:[,;.!]|$|e\s*$|(?:hoje|ontem|anteontem)\b))`, 'iu')
@@ -2178,7 +2180,11 @@ export function analyzeMessage(
       && /\b(?:(?:via|por|no|pelo)\s+pix|em\s+dinheiro)\b/i.test(part.text)
     const businessCount = opts?.business && !isQuestion && !negated
       && BUSINESS_COUNT_ONLY.test(normalizeName(normalizeNumberWords(part.text).text))
-    const localExplanation = specializedInflow || (internalTransfer ? INTERNAL_TRANSFER_REPLY
+    const rentalDeposit = !opts?.driver && !isQuestion && !negated
+      && RENTAL_DEPOSIT_CONTEXT.test(part.text) && RENTAL_DEPOSIT.test(normalizeNumberWords(part.text).text)
+    const localExplanation = rentalDeposit
+      ? 'A caução do imóvel é um depósito que pode precisar ser devolvido. Nenhum lançamento de aluguel foi preparado para esse valor.'
+      : specializedInflow || (internalTransfer ? INTERNAL_TRANSFER_REPLY
       : quotedOrExample(part.text) || (!isQuestion && !negated && NEGATIVE_MONEY_STATEMENT.test(part.text)
         ? 'O valor informado é negativo. Diga se foi uma taxa, uma devolução ou outro débito e qual foi o valor.'
         : declinedRide && !part.text.includes('?') ? 'A corrida não aconteceu. Nenhum lançamento foi preparado.'

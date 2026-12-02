@@ -21627,6 +21627,34 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOJ: caução devolvível e aluguel recebido são fatos distintos.
+  {
+    const today = hoje
+    const due = addDays(today, -1)
+    for (const [i, [message, rent]] of ([
+      ['recebi 600,50 de caução do Apartamento', 0],
+      ['o inquilino do Apartamento deixou 600 de caução', 0],
+      ['entrou 700 de caução do apartamento que vou devolver', 0],
+      ['recebi 600 de caução da Casa 2 e recebi 1200 do aluguel do Apartamento', 1200],
+      ['recebi a caução de 600 do Apartamento', 0],
+      ['o inquilino me deu 600 de caução', 0],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = due + 'T00:00:00'
+      state.recurring = [{ id: 'apartment-rent', name: 'Aluguel do Apartamento', origin: 'Apartamento', amount: 1200,
+        kind: 'income', frequency: 'monthly', dueDay: Number(due.slice(-2)), startDate: due, category: 'aluguel', active: true }]
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [action] = response.actions.map(x => x.action)
+      const { state: saved, applied } = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      out.push(result('NOJ-caucao-fora-da-receita-' + i, { message, response }, 'Identifica caução devolvível e oferece confirmação só do aluguel recebido separadamente',
+        /caução/i.test(response.reply) && /devo[lç]/i.test(response.reply) && !response.unresolved.length
+        && response.actions.length === Number(!!rent) && currentBalance(state, today) === 500
+        && (rent ? action?.kind === 'recurring-confirm' && action.recurringId === 'apartment-rent'
+          && action.occurrenceDate === due && action.amount === rent && applied && saved.transactions.length === 1
+          && currentBalance(saved, today) === 500 + rent : response.mode === 'answer' && !state.transactions.length)))
+    }
+  }
+
   return out
 }
 
