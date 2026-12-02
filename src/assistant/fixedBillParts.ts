@@ -25,7 +25,7 @@ export function fixedBillPartAction(rec: RecurringExpense, due: string, amount: 
 
 const AMOUNT = String.raw`(?:r\$\s*)?(\d+(?:[.,]\d+)*)(?:\s+reais?)?`
 const PAID = /^(?:(?:eu|ja)\s+)*(?:paguei|quitei)\s+/
-const LEFTOVER = new RegExp(String.raw`(?:,\s*(?:e\s+)?|\s+(?:e|mas)\s+)(?:(?:ainda\s+)?faltam?\s+${AMOUNT}|o\s+(?:resto|restante)\s+(?:eu\s+)?pago\s+.+)$`)
+const LEFTOVER = new RegExp(String.raw`(?:,\s*(?:e\s+)?|\s+(?:e|mas)\s+|\s+(?=o\s+(?:resto|restante)\s))(?:(?:ainda\s+)?faltam?\s+${AMOUNT}|o\s+(?:resto|restante)\s+(?:eu\s+)?(?:pago|vou\s+pagar)\s+.+)$`)
 const PART_OF = new RegExp(String.raw`^${AMOUNT}\s+(?:de|dos)\s+${AMOUNT}\s+d[aeo]\s+(.+)$`)
 const PAID_ONLY = new RegExp(String.raw`^(?:so|apenas)\s+${AMOUNT}\s+d[aeo]\s+(.+)$`)
 const PAID_AMOUNT = new RegExp(String.raw`^(?:(?:so|apenas)\s+)?${AMOUNT}\s+d[aeo]\s+(.+)$`)

@@ -21982,6 +21982,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOU: o ditado costuma colar a promessa ao pagamento sem pontuação.
+  {
+    const today = '2026-11-16'
+    const due = '2026-11-10'
+    for (const [i, [message, name, amount]] of ([
+      ['paguei 60 da luz que venceu dia 10 o resto pago dia 20', 'Luz', 60],
+      ['paguei metade do condominio o resto pago dia 20', 'Condomínio', 60],
+      ['paguei 65 de 120 da luz o resto eu pago dia 20', 'Luz', 65],
+      ['paguei 43 de 120 da agua e o restante vou pagar dia 20', 'Água', 43],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-09T00:00:00'
+      state.recurring = [{ id: 'bill', name, amount: 120, kind: 'expense', category: 'casa',
+        frequency: 'monthly', dueDay: 10, startDate: due }]
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const [part] = saved.state.transactions
+      out.push(result('NOU-parte-e-resto-em-ditado-' + i, { message, response, part }, 'Só o desembolso real na data de hoje, com vencimento em aberto',
+        saved.applied && response.actions.length === 1 && part?.date === today && part.amount === amount
+        && part.description === 'Parte de ' + name && currentBalance(saved.state, today) === 500 - amount
+        && pendingRecurrings(saved.state, today)[0]?.dueDate === due && response.reply.includes(fmtBRL(120 - amount))))
+    }
+  }
+
   return out
 }
 
