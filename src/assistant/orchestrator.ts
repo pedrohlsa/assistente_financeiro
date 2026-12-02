@@ -23,7 +23,7 @@ import { answerWorldFact } from './worldFacts'
 import { answerSimpleArithmetic } from './arithmetic'
 import { answerFuelForDistance } from './fuelTrip'
 import { editBlockReason, findGoalByExactName } from './execute'
-import { matchInvoiceChoice, prepareInvoicePayments } from './invoicePayment'
+import { matchInvoiceChoice, normalizeQuotedInvoicePayment, prepareInvoicePayments } from './invoicePayment'
 import type {
   AssistantCandidateAction, AssistantCapabilities, AssistantClarification,
   AssistantDiagnostics, AssistantErrorCode, AssistantResponse, AssistantUnresolvedClause, PendingRideOffer,
@@ -3807,6 +3807,8 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     if (message !== input.message) input = { ...input, message }
   }
   if (input.state.settings.profile === 'autonomo') {
+    const payment = normalizeQuotedInvoicePayment(input.state, input.message, input.today || todayISO())
+    if (payment !== input.message) input = { ...input, message: payment }
     // "Casa dois e mil e duzentos" são um identificador e um valor.
     const homes = input.message.replace(/(\bd[ao]\s+casa\s+)(dois|tr[eê]s|quatro|cinco|seis|sete|oito|nove)(?=\s*(?:[.,;!?]|$)|\s+(?:e|hoje|hj|ontem|anteontem|no|via)\b)/gi,
       (match, origin: string, spoken: string) => {

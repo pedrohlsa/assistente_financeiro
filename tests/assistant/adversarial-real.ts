@@ -21812,6 +21812,68 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && expected.response.actions[0].action.amount === 12))
   }
 
+  // NPE — o total da fatura não é o valor do pagamento informado depois.
+  {
+    const today = '2026-12-02'
+    const yesterday = '2026-12-01'
+    const state = autonomoRico(today)
+    const current = state.installments.find(part => part.planId === 'p1' && part.dueDate.startsWith('2026-12'))!
+    current.amount = 1000
+    const say = (message: string, snapshot = state) => orchestrate({ state: snapshot, message, today, remoteEnabled: false })
+    for (const [i, [message, card, amount, date, cash]] of ([
+      ['a fatura do nubank de mil paguei quatrocentos ontem', 'Nubank', 400, yesterday, undefined],
+      ['a fatura de mil do nubank eu paguei quatrocentos reais e vinte e cinco centavos ontem', 'Nubank', 400.25, yesterday, undefined],
+      ['fatura do inter de 400 paguei 120 hj', 'Inter', 120, today, undefined],
+      ['fatura de dezembro do inter 400 paguei 120 hj', 'Inter', 120, today, undefined],
+      ['fatura do inter de 400 paguei 120 no pix hj e gastei 30 no mercado', 'Inter', 120, today, 30],
+      ['da fatura do inter de 400 paguei 120 hj e ainda faltam 280', 'Inter', 120, today, undefined],
+      ['paguei apenas 120 da fatura do inter de 400 hoje', 'Inter', 120, today, undefined],
+      ['a fatura do inter de quinhentos paguei cento e vinte e três vírgula cinquenta hoje', 'Inter', 123.5, today, undefined],
+      ['paguei só 120 dos 400 da fatura do inter ontem', 'Inter', 120, yesterday, undefined],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const actions = turn.response.actions.map(c => c.action)
+      const payment = actions.find(a => a.kind === 'card-payment')
+      const extra = actions.find(a => a.kind === 'expense')
+      out.push(result('NPE-fatura-valor-pago-' + i, { message, turn }, { card, amount, date, cash },
+        turn.response.mode === 'propose_actions' && actions.length === (cash ? 2 : 1) && !turn.response.unresolved.length
+        && payment?.cardName === card && payment.amount === amount && payment.date === date
+        && payment.referenceMonth === '2026-12' && (!cash || (extra?.amount === cash && extra.category === 'alimentacao'))
+        && !state.cardPayments?.length))
+    }
+    const negated = await say('a fatura do nubank de mil n paguei quatrocentos ontem, paguei 25 de agua')
+    const action = negated.response.actions[0]?.action
+    out.push(result('NPE-fatura-negada-e-agua-separada', negated, 'Só a saída real de R$ 25',
+      negated.response.actions.length === 1 && action?.kind === 'expense' && action.amount === 25 && action.category === 'casa'))
+    const unknown = await say('a fatura do banco inventado de 400 paguei 120 hj')
+    const above = await say('fatura do inter de 400 paguei 450 hj')
+    out.push(result('NPE-fatura-desconhecida-ou-valor-em-conflito', { unknown, above }, 'Pede conferência e não propõe despesa avulsa',
+      unknown.response.actions.length === 0 && /cartão|Cartões/.test(unknown.response.reply)
+      && above.response.actions.length === 0 && /supera os.*pendentes/i.test(above.response.reply)))
+    // A consulta de histórico usa o relógio real do aplicativo (regra 35).
+    const asOf = todayISO()
+    const history = autonomoRico(asOf)
+    const nubank = history.cards.find(c => c.name === 'Nubank')!
+    history.installments.find(part => part.planId === 'p1' && part.dueDate.startsWith(asOf.slice(0, 7)))!.amount = 1000
+    const askHistory = (message: string, snapshot = history) => orchestrate({ state: snapshot, message, today: asOf, remoteEnabled: false })
+    const statement = await askHistory('a fatura deste mês do nubank de mil paguei quatrocentos ontem')
+    const saved = applyBatchPure(history, statement.response.actions, { now: { date: asOf, time: '12:00' } })
+    const question = 'a fatura do nubank deu mil paguei quatrocentos ontem?'
+    const absent = await askHistory(question)
+    const present = await askHistory(question, saved.state)
+    const payment = saved.state.cardPayments?.find(p => p.cardId === nubank.id)
+    out.push(result('NPE-pergunta-consulta-pagamento-real', { absent, present, results: saved.results },
+      'Sem ação na pergunta, consulta o pagamento do cartão na data após confirmar',
+      saved.applied && payment?.amount === 400 && payment.paymentDate === addDays(asOf, -1)
+      && absent.response.mode === 'answer' && absent.response.actions.length === 0 && /não (?:tenho|encontrei)/i.test(absent.response.reply)
+      && present.response.mode === 'answer' && present.response.actions.length === 0 && present.response.reply.includes(fmtBRL(400))))
+    const mixed = await say('a fatura do inter de 400 paguei 120 e quanto falta?')
+    out.push(result('NPE-pergunta-do-restante-da-mesma-fatura', mixed, 'Só R$ 120 propostos. Se confirmar, faltam R$ 280 na fatura do Inter',
+      mixed.response.mode === 'answer_and_actions' && mixed.response.actions.length === 1
+      && mixed.response.actions[0].action.kind === 'card-payment' && /se você confirmar/i.test(mixed.response.reply)
+      && mixed.response.reply.includes(fmtBRL(280)) && !mixed.response.reply.includes(fmtBRL(5200))))
+  }
+
   return out
 }
 
