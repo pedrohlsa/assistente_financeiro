@@ -285,6 +285,7 @@ export default function Chat() {
     const current = clarificationRef.current
     if (current?.msgId !== msgId) return
     const useValue = current.value.field === 'invoice-reference' || current.value.field === 'date-choice'
+      || current.value.field === 'card-purchase-declined'
     send(useValue ? value : label || value, label || value)
   }
 

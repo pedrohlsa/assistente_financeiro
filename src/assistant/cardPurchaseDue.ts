@@ -4,11 +4,12 @@ import { dateAnswerCorrection, dateInAnswer, findDate } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
 
 const MARKER = /(?<![\p{L}\p{M}])(?:com\s+)?(?:(?:o\s+)?(?:primeiro|1[ºo°])\s+vencimento|(?:a\s+)?(?:primeira|1[ªa°])\s*(?:parcela\s+(?:(?:vai\s+)?vence[r]?|(?:tem|com)\s+vencimento)|parcela\s+fica\s+para))(?![\p{L}\p{M}])\s*(?:[:=]\s*|(?:[ée]|ser[áa]|para)\s+)?/iu
+const SPOKEN_DUE = /(?<![\p{L}\p{M}])(?:(?:com\s+|o\s+)?vencimento|vence)(?![\p{L}\p{M}])\s*(?:[:=]\s*|(?:[ée]|ser[áa]|para)\s+)?(?:todo\s+(?=dia\b))?(?=(?:(?:em|no|na)\s+)?(?:dia\b|\d|amanh[ãa](?![\p{L}\p{M}])|pr[óo]xim[oa]\b|(?:domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[áa]bado)\b))/iu
 const PREP_DATE = /^(?:(?:foi|era|e|para)(?:\s+|$))?(?:em|no|na)?$/i
 
 /** Separa o vencimento expresso da data em que a compra aconteceu. */
-export function readCardPurchaseDue(text: string, today: string) {
-  const marker = text.match(MARKER)
+export function readCardPurchaseDue(text: string, today: string, spoken = false) {
+  const marker = text.match(MARKER) || (spoken && !text.trim().endsWith('?') ? text.match(SPOKEN_DUE) : null)
   if (!marker) return undefined
   const tail = text.slice(marker.index + marker[0].length)
   const date = findDate(tail, today)
@@ -24,7 +25,9 @@ export function readCardPurchaseDue(text: string, today: string) {
   return { before, after, message: [before, after].filter(Boolean).join(' '), answer: tail.slice(0, end).trim() }
 }
 
-export function resolveCardPurchaseDue(answer: string, purchaseDate: string, today: string): string | undefined {
+const DUE_WEEKDAY = /^(?:(?:na|no|em)\s+)?(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:-feira)?[.!]*$/
+
+export function resolveCardPurchaseDue(answer: string, purchaseDate: string, today: string, spokenWeekday = false): string | undefined {
   const affirmed = dateAnswerCorrection(answer, today)?.text ?? answer
   const normalized = normalizeName(normalizeNumberWords(affirmed).text)
   const bare = normalized.match(/^(?:(?:foi|era|e|para)\s+)?(?:no\s+)?(?:dia\s+)?(\d{1,2})[.!]*$/)
@@ -38,6 +41,11 @@ export function resolveCardPurchaseDue(answer: string, purchaseDate: string, tod
       if (candidate.getDate() === day && iso >= purchaseDate) return iso
     }
     return undefined
+  }
+  const weekday = spokenWeekday ? normalized.match(DUE_WEEKDAY)?.[1] : undefined
+  if (weekday) {
+    const next = findDate(weekday + ' que vem', purchaseDate)
+    return next?.kind === 'future' ? next.date : undefined
   }
   const date = dateInAnswer(answer, today) || dateInAnswer(normalized, today)
   if (date && !(date.kind === 'future' && date.imprecise) && date.date >= purchaseDate) return date.date

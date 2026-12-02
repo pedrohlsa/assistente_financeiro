@@ -47,6 +47,8 @@ import { elapsedMinutes, readDatedShiftWork, readShiftPause, spokenClock } from 
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
+import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
+import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
@@ -650,6 +652,19 @@ function runLocal(
       // usuário gastou o dinheiro de verdade), ele vira despesa da categoria
       // correspondente. `work` e `odometer` não têm equivalente e são recusados.
       action = actionForProfile(action, caps, clause.text)
+      if (caps.profile === 'autonomo' && action.kind === 'card-purchase') {
+        const cardName = spokenPurchaseCardName(clause.text, caps.cardNames)
+        const market = spokenMarketName(clause.text)
+        action = { ...action, ...(cardName ? { cardName } : {}),
+          ...(market && !action.description ? { description: sentenceCase(market), category: 'alimentacao' } : {}) }
+      }
+      if (caps.profile === 'autonomo' && action.kind === 'expense' && clause.actions.length === 1) {
+        const market = spokenMarketName(clause.text)
+        if (market && (!action.description || normalizeName(action.description) === normalizeName(market))) {
+          action = { ...action, description: sentenceCase(market),
+            category: !action.category || action.category === 'outros-out' ? 'alimentacao' : action.category }
+        }
+      }
 
       // O vocabulário do usuário entra ANTES da validação: a categoria que ele
       // mesmo usa precisa passar pelas mesmas regras de qualquer outra.
@@ -1651,12 +1666,13 @@ const SIGNED_RIDE_APP = new RegExp(String.raw`\b${RIDE_APP_NAME}\s+(?:r\$\s*)?[�
 const MONEY_NEXT_RIDE_FACT = new RegExp(String.raw`\s+e\s+(?=(?:(?:a|o)\s+)?${RIDE_APP_NAME}\s+(?:me\s+)?(?:pagou|depositou|repassou)\b|(?:r\$\s*)?\d[\d.,]*\s+de\s+(?:gasolina|etanol|diesel|gnv|combust[íi]vel)\b)`, 'i')
 const MONEY_RIDE_PAYMENT = new RegExp(String.raw`^(?:(?:a|o)\s+)?(${RIDE_APP_NAME})\s+(?:me\s+)?(?:pagou|depositou|repassou)\s+((?:r\$\s*)?\d[\d.,]*(?:\s+reais?)?)$`, 'i')
 
-function inspectMoneyNotation(text: string, driver: boolean, expectsAmount = false) {
+function inspectMoneyNotation(text: string, driver: boolean, expectsAmount = false, weights = false) {
   const notes: string[] = []
   const tokens: string[] = []
   for (const token of text.matchAll(MONEY_NOTATION)) {
     const after = text.slice(token.index + token[0].length)
-    if (MEASURE_AFTER_VALUE.test(after) && !/e/i.test(token[0])) continue
+    const isWeight = weights && /^\s*(?:kg|g|quilos?|gramas?)\b/i.test(after)
+    if ((MEASURE_AFTER_VALUE.test(after) || isWeight) && !/e/i.test(token[0])) continue
     if (!expectsAmount && !MONEY_NOTATION_CONTEXT.test(text.slice(0, token.index).slice(-80)) && !MONEY_NOTATION_TAIL.test(after)) continue
     tokens.push(token[0])
     notes.push(`Qual foi o valor de “${token[0]}” em reais e centavos?`)
@@ -1679,7 +1695,8 @@ async function readAfterMoneyClarification(input: OrchestratorInput, message: st
 async function prepareUnsafeMoney(input: OrchestratorInput, today: string): Promise<OrchestratorOutput | undefined> {
   const driver = isDriver(input.state.settings)
   const awaiting = input.pendingClarification?.field === 'money-notation' ? input.pendingClarification : undefined
-  const { notes } = inspectMoneyNotation(input.message, driver, !!awaiting)
+  const weights = input.state.settings.profile === 'autonomo'
+  const { notes } = inspectMoneyNotation(input.message, driver, !!awaiting, weights)
   if (!notes.length) {
     if (!awaiting) return undefined
     const amount = exactMoneyAnswer(input.message, true)
@@ -1702,7 +1719,7 @@ async function prepareUnsafeMoney(input: OrchestratorInput, today: string): Prom
     const ownDay = sharedDate?.kind === 'date' && dates.length === 1 ? findDate(part, today) : undefined
     const temporalText = inheritedDate && !ownDay ? `em ${inheritedDate} ` : ''
     if (ownDay?.kind === 'date') inheritedDate = ownDay.date
-    const inspection = inspectMoneyNotation(text, driver, !!awaiting)
+    const inspection = inspectMoneyNotation(text, driver, !!awaiting, weights)
     if (inspection.notes.length) {
       if (notes.length === 1 && inspection.tokens.length === 1) moneyNotation = { statement: temporalText + text, token: inspection.tokens[0] }
       continue
@@ -2933,6 +2950,58 @@ async function prepareCombinedRent(input: OrchestratorInput, caps: AssistantCapa
   return proposeDatedActions(input, actions, caps, today)
 }
 
+const COUNTED_RENT = new RegExp(String.raw`^(?:eu\s+)?recebi\s+(\d{1,3}|duas|dois)\s+parcelas?\s+d[eo]\s+aluguel\s+de\s+(${RENT_AMOUNT})(?:\s+(cada(?:\s+uma)?|no\s+total|ao\s+todo))?(?:\s*,?\s+d[ao]s?\s+(${RENT_HOMES}))?$`)
+
+function clarifyCountedRent(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
+  const prior = input.pendingClarification
+  const waiting = prior?.field === 'rent-counted-amount' && prior.rentSplit
+  if (!waiting && (prior || !/\bparcelas?\b/i.test(input.message))) return undefined
+  if (looksNegated(input.message) || input.message.includes('?')) return undefined
+  const said = normalizeName(normalizeNumberWords(input.message).text).replace(/[.!]+$/, '')
+  const dates = waiting ? [] : findAllDates(said, today)
+  const [when] = dates
+  const body = dates.reduceRight((s, d) => s.slice(0, d.start) + ' ' + s.slice(d.end), said)
+    .replace(/\s+/g, ' ').trim()
+  const match = waiting ? null : body.match(COUNTED_RENT)
+  const context = waiting || (match && {
+    count: /^\d+$/.test(match[1]) ? Number(match[1]) : 2,
+    total: exactMoneyAnswer(match[2]),
+    homes: match[4] ? listedHomes(match[4]) : [],
+    date: dates.length ? dates.length === 1 && when.kind === 'date' ? when.date : undefined : today,
+  })
+  if (!context || !(context.total > 0) || context.count < 2) return undefined
+  if (context.homes.length && context.homes.length !== context.count) {
+    return keepPendingClarification(input, { question: 'A quantidade de parcelas difere da lista de casas. Diga quanto entrou de cada casa.' })
+  }
+  if (context.count + (input.pending?.length || 0) > MAX_ACTIONS_PER_BATCH) {
+    return keepPendingClarification(input, { question: `A proposta aceita até ${MAX_ACTIONS_PER_BATCH} itens. Informe as casas em grupos menores.` })
+  }
+  const choice = waiting ? said.replace(/^(?:foi\s+)?(?:de\s+)?/, '') : match?.[3] || ''
+  if (/^(?:no\s+)?total$|^ao\s+todo$/.test(choice)) {
+    const names = context.homes.length ? ' (' + context.homes.join(' e ') + ')' : ''
+    const question = `Quanto dos ${fmtBRL(context.total)} entrou de cada casa${names}?`
+    return keepPendingClarification(input, { field: 'rent-split', question, rentSplit: context })
+  }
+  if (/^cada(?:\s+(?:uma|casa))?$/.test(choice)) {
+    const base = { kind: 'income' as const, category: 'aluguel', amount: context.total, date: context.date }
+    if (!context.homes.length) {
+      return keepPendingClarification(input, {
+        field: context.date ? 'rent-origins' : 'rent-origins-date',
+        question: `Quais casas pagaram ${fmtBRL(context.total)} cada? Informe o número de cada imóvel.`,
+        pendingActions: [base],
+      })
+    }
+    const actions = context.homes.map(origin => ({ ...base, origin }))
+    return context.date ? proposeDatedActions(input, actions, caps, today)
+      : keepPendingClarification(input, { field: 'date', question: 'Em que dia entraram esses aluguéis?', pendingActions: actions })
+  }
+  if (waiting && looksPast(input.message)) return undefined
+  const question = `Os ${fmtBRL(context.total)} foram de cada casa ou o total das ${context.count} parcelas?`
+  return keepPendingClarification(input, { field: 'rent-counted-amount', question, rentSplit: context, options: [
+    { label: 'De cada casa', value: 'cada' }, { label: 'No total', value: 'total' },
+  ] })
+}
+
 /** Um valor por imóvel precisa de uma lista explícita, mesmo com imóveis no histórico. */
 function prepareRepeatedRent(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
   const clarification = input.pendingClarification
@@ -3090,7 +3159,7 @@ function proposeDatedActions(input: OrchestratorInput, actions: ParsedAction[], 
     }
     const action = validated.action
     if (action.kind === 'card-purchase' && dueText !== undefined) {
-      const firstDueDate = resolveCardPurchaseDue(dueText, action.date || today, today)
+      const firstDueDate = resolveCardPurchaseDue(dueText, action.date || today, today, caps.profile === 'autonomo')
       if (firstDueDate) return [candidate({ ...action, firstDueDate }, 'local')]
       dueDraft = newDraft({ partial: action, missing: ['firstDueDate'] }, input.message, caps)
       return []
@@ -3135,6 +3204,42 @@ function preparedActionResponse(
     response: prepared.clarification ? { ...response, mode: 'clarify', clarification: prepared.clarification }
       : candidates.length ? { ...response, mode: 'propose_actions' } : { ...response, mode: 'answer', actions: [] },
   }
+}
+
+function handleDeclinedCardFollowUp(input: OrchestratorInput): OrchestratorOutput | undefined {
+  const choosing = input.pendingClarification?.field === 'card-purchase-declined'
+  if (!choosing && !isCardDeclineFollowUp(input.message)) return undefined
+  const pending = input.pending || []
+  const draft = isDraftFresh(input.draft) && input.draft?.partial.kind === 'card-purchase' ? input.draft : null
+  const choices = pending.flatMap(({ id, action }) => action.kind === 'card-purchase'
+    ? [{ id, total: action.total, card: action.cardName, label: describeAction(action) }] : [])
+  if (draft?.partial.kind === 'card-purchase') {
+    choices.push({ id: draft.id, total: draft.partial.total, card: draft.partial.cardName,
+      label: draft.partial.total ? `Compra em rascunho de ${fmtBRL(draft.partial.total)}` : 'Compra em rascunho' })
+  }
+  if (!choices.length) return undefined
+  const said = normalizeName(input.message).replace(/[.!]+$/, '')
+  const answer = said.replace(/^(?:[ao]\s+)?(?:d[aeo]\s+)?/, '')
+  const amount = choosing ? exactMoneyAnswer(answer) : undefined
+  const matches = choosing ? choices.filter(choice => {
+    const name = normalizeName(choice.card)
+    const short = name.replace(/^cartao\s+(?:d[aoe]\s+)?/, '')
+    return choice.id === said || normalizeName(choice.label) === said || (amount !== undefined && amount === choice.total)
+      || (!!answer && !!name && (answer === name || answer === short))
+  }) : choices
+  if (matches.length !== 1) {
+    if (choosing && !matches.length && amount === undefined && looksPast(input.message)) return undefined
+    const clarification = keepPendingClarification(input, {
+      field: 'card-purchase-declined', question: 'Qual compra no cartão foi recusada? Diga o valor ou o cartão.',
+      options: choices.map(choice => ({ label: choice.label, value: choice.id })),
+    })
+    return { ...clarification, draft }
+  }
+  const [selected] = matches
+  const remaining = pending.filter(candidate => candidate.id !== selected.id)
+  return { ...preparedActionResponse(input.state, { actions: remaining, notes: [], clarification: undefined }, [],
+    'Entendi que o cartão recusou a tentativa. Tirei essa compra da proposta.'),
+    draft: draft && selected.id !== draft.id ? draft : null, focus: input.focus }
 }
 
 // ---------------------------------------------------------------------------
@@ -3205,9 +3310,40 @@ function compraNoCartao(mensagem: string, candidates: AssistantCandidateAction[]
   return { partial, missing, purchaseDateQuestion: said.question }
 }
 
+const INDEPENDENT_CARD_PURCHASE = /(?:[.;]\s+|\s+e\s+)(?=(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*(?:comprei|passei|paguei|gastei|parcelei)\s)/i
+
+/** Cada trecho com os próprios termos passa pelo mesmo fluxo de uma compra. */
+async function purchasesWithOwnFirstDue(input: OrchestratorInput, today: string): Promise<OrchestratorOutput | undefined> {
+  if (input.draft || input.pendingClarification || input.message.includes('?')) return undefined
+  const pieces = input.message.split(INDEPENDENT_CARD_PURCHASE)
+  if (pieces.length < 2 || !pieces.every(text => readCardPurchaseDue(text, today, true))) return undefined
+  const previous = input.pending || []
+  if (pieces.length + previous.length > MAX_ACTIONS_PER_BATCH) {
+    return keepPendingClarification(input, { question: `A proposta aceita até ${MAX_ACTIONS_PER_BATCH} itens. Envie as compras em grupos menores.` })
+  }
+  const outputs = await Promise.all(pieces.map(message => orchestrate({ ...input, message, pending: undefined, remoteEnabled: false })))
+  const settled = outputs.map(({ response }) => response.mode === 'propose_actions' && !response.unresolved.length
+    && response.actions.length === 1 && response.actions[0].action.kind === 'card-purchase'
+    && response.actions[0].action.firstDueDate ? [response.actions[0]] : [])
+  const waiting = settled.flatMap((actions, index) => actions.length ? [] : [index])
+  if (!waiting.length) return preparedActionResponse(input.state, {
+    actions: settled.flat(), notes: [], clarification: undefined,
+  }, previous)
+  if (waiting.length !== 1) return undefined
+  const [at] = waiting
+  const { response, draft } = outputs[at]
+  if (response.mode !== 'clarify' || response.actions.length || draft?.partial.kind !== 'card-purchase') return undefined
+  const before = settled.slice(0, at).flat()
+  const after = settled.slice(at + 1).flat()
+  return {
+    ...preparedActionResponse(input.state, { actions: [...before, ...after], notes: [], clarification: response.clarification }, previous),
+    draft: { ...draft, companion: { before: [...previous, ...before].map(item => item.id), after: after.map(item => item.id) } },
+  }
+}
+
 /** Um vencimento explicitamente dito pertence ao parcelamento, não ao registro de caixa. */
 async function purchaseWithFirstDue(input: OrchestratorInput, caps: AssistantCapabilities, today: string): Promise<OrchestratorOutput | undefined> {
-  const mention = readCardPurchaseDue(input.message, today)
+  const mention = readCardPurchaseDue(input.message, today, caps.profile === 'autonomo')
   if (!mention) return undefined
   const prev = segment(mention.before, today).slice(-1)[0]?.text || ''
   const normalized = normalizeName(prev)
@@ -3229,7 +3365,7 @@ async function purchaseWithFirstDue(input: OrchestratorInput, caps: AssistantCap
   const openDraft = pureDue ? activeDraft : result.draft
   if (openDraft?.partial.kind === 'card-purchase') {
     const datePending = openDraft.missingFields.some(f => f.field === 'date')
-    const firstDueDate = datePending ? undefined : resolveCardPurchaseDue(mention.answer, openDraft.partial.date || today, today)
+    const firstDueDate = datePending ? undefined : resolveCardPurchaseDue(mention.answer, openDraft.partial.date || today, today, caps.profile === 'autonomo')
     const fields = openDraft.missingFields.filter(f => f.field !== 'firstDueDate')
     const dueField = questionFor('card-purchase', 'firstDueDate', caps)
     const draft = { ...openDraft, partial: { ...openDraft.partial, firstDueDate },
@@ -3263,7 +3399,7 @@ async function purchaseWithFirstDue(input: OrchestratorInput, caps: AssistantCap
   const [target] = purchases
   const ambiguous = purchases.length + held > 1
   if (target?.action.kind === 'card-purchase' && !ambiguous) {
-    const firstDueDate = resolveCardPurchaseDue(mention.answer, target.action.date || today, today)
+    const firstDueDate = resolveCardPurchaseDue(mention.answer, target.action.date || today, today, caps.profile === 'autonomo')
     const updated = firstDueDate && validateAction({ ...target.action, firstDueDate }, caps, today)
     if (updated && !isValidationFailure(updated) && result.response.mode !== 'answer') {
       const actions = candidates.map(c => c.id === target.id ? { ...c, action: updated.action } : c)
@@ -3972,6 +4108,85 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply },
     }
   }
+  const countedRent = caps.profile === 'autonomo' && !input.draft ? clarifyCountedRent(input, caps, today) : undefined
+  if (countedRent) return countedRent
+  const declined = caps.profile === 'autonomo' ? handleDeclinedCardFollowUp(input) : undefined
+  if (declined) return declined
+  if (caps.profile === 'autonomo') {
+    let nonEvent = readUnexecutedCardSpend(input.message, caps.cardNames, today)
+    if (!nonEvent && answerUnreceivedRent(input.message)) {
+      const [first] = segment(input.message, today)
+      const note = first && answerUnreceivedRent(first.text)
+      if (note) nonEvent = { note, end: first.end }
+    }
+    if (nonEvent) {
+      const { note, end, before } = nonEvent
+      const after = input.message.slice(end).replace(/^[\s,;.!]+/, '').replace(/^e\s+(?=\w)/i, '').trim()
+      const rest = [before, after].filter(Boolean).join('; ')
+      if (rest) {
+        const output = await orchestrate({ ...input, message: rest })
+        return { ...output, response: { ...output.response, reply: note + '\n\n' + output.response.reply } }
+      }
+      const prior = input.pendingClarification
+      const reply = prior ? note + '\n\n' + prior.question : note
+      const base = { version: ASSISTANT_CONTRACT_VERSION, engine: 'local' as const, actions: [] as [], unresolved: [], reply }
+      return { draft: isDraftFresh(input.draft) ? input.draft : null, keepPending: true, focus: input.focus,
+        response: prior ? { ...base, mode: 'clarify', clarification: prior } : { ...base, mode: 'answer' } }
+    }
+  }
+  if (caps.profile === 'autonomo' && !input.draft && !input.pendingClarification) {
+    const read = (state: AppState) => answerAutonomoRent(state, input.message, today)
+      || answerRemainingRent(state, input.message, today) || answerNamedCardDue(state, input.message, today)
+    const answer = read(input.state)
+    if (answer) return withPendingAnswer(input, { draft: null, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: answer },
+    }, today, read)
+    const actualReceipt = normalizeReceiptAfterDelay(input.state, input.message, today)
+    if (actualReceipt) return orchestrate({ ...input, message: actualReceipt })
+    const promise = answerTenantPromise(input.state, input.message, today)
+    if (promise) return { draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: promise } }
+    const receipt = incompleteRentArrival(input.message, today)
+    if (receipt) {
+      const draft = newDraft(receipt, input.message, caps)
+      const [field] = draft.missingFields
+      return { draft, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: [], unresolved: [],
+          reply: field.question, clarification: { field: field.field, question: field.question, options: field.options } } }
+    }
+    const deposit = readRefundableRentDeposit(input.message)
+    if (deposit) {
+      const note = `Você informou ${fmtBRL(deposit.amount)} de caução reembolsável. Esse valor fica fora da receita de aluguel.`
+      if (deposit.rent) {
+        const output = await orchestrate({ ...input, message: deposit.rent })
+        return { ...output, response: { ...output.response, reply: note + '\n\n' + output.response.reply } }
+      }
+      return { draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: note } }
+    }
+    const market = readNumberedMarketExpense(input.state, input.message, today)
+    if (market) return proposeDatedActions(input, [market], caps, today)
+    const rentPair = readDatedRentPair(input.state, input.message, today)
+    if (rentPair) return proposeDatedActions(input, rentPair, caps, today)
+    const rent = readAutonomoRentStatement(input.state, input.message, today)
+    if (rent?.kind === 'receipt') {
+      const output = await orchestrate({ ...input, message: rent.message })
+      if (!rent.note || !Array.from<AssistantCandidateAction>(output.response.actions).some(candidate => candidate.action.kind === 'income')) return output
+      return { ...output, response: { ...output.response, reply: rent.note + '\n\n' + output.response.reply } }
+    }
+    if (rent?.kind === 'invalid') return keepPendingClarification(input, { field: 'amount', question: rent.note })
+    if (rent?.kind === 'unpaid') return {
+      draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: rent.note },
+    }
+    if (rent?.kind === 'question') {
+      const readAmount = (state: AppState) => answerRentAmountQuestion(state, rent, today)
+      const reply = readAmount(input.state)
+      return withPendingAnswer(input, { draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply } },
+      today, readAmount)
+    }
+  }
   if (!caps.isDriver && !input.draft && !input.pendingClarification) {
     const partialPayment = await preparePaymentWithRemainder(input, caps, today)
     if (partialPayment) return partialPayment
@@ -4116,6 +4331,13 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
         reply: 'Quando o pagamento do aluguel do veículo acontecer, diga o valor pago e o dia para preparar o lançamento.' } }
   }
+  if (caps.profile === 'autonomo') {
+    const split = separateMarketCashFromCredit(input.message, caps.cardNames)
+    const shortCard = normalizeTelegraphicCardSpend(split, caps.cardNames, today)
+    const purchase = normalizeShortInstallments(normalizeTelegraphicGroceryCard(shortCard, caps.cardNames), caps.cardNames)
+    const installmentSpend = normalizeInstallmentSpend(purchase, caps.cardNames)
+    if (installmentSpend !== input.message) input = { ...input, message: installmentSpend }
+  }
   if (!input.draft && (!input.pendingClarification || input.pendingClarification.field === 'reported-total')) {
     const payout = readPlatformPayout(input.message, caps.isDriver)
     const reconciled = payout || reconcileSpokenTotals(input.message, today, isDriver(input.state.settings), caps.cardNames, isBusiness(caps))
@@ -4166,7 +4388,13 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     }
     if (reconciled && 'text' in reconciled && reconciled.text) input = { ...input, message: reconciled.text }
   }
+  if (caps.profile === 'autonomo') {
+    const grocery = normalizeGrocerySpend(input.message)
+    if (grocery !== input.message) input = { ...input, message: normalizeInstallmentSpend(grocery, caps.cardNames) }
+  }
   const command = input.message
+  const separateDue = caps.profile === 'autonomo' ? await purchasesWithOwnFirstDue(input, today) : undefined
+  if (separateDue) return separateDue
   const due = await purchaseWithFirstDue(input, caps, today)
   if (due) return due
 
