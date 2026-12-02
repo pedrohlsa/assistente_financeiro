@@ -21547,6 +21547,64 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       !expired.response.reply.includes(fmtBRL(930)) && expired.response.actions.length === 0))
   }
 
+  // NPB — quanto falta receber de aluguel é uma consulta ao Planejamento.
+  {
+    const today = todayISO()
+    const due = today.slice(0, 8) + '01'
+    const state = buildState({ profile: 'autonomo', transactions: [
+      { type: 'income', amount: 600, category: 'aluguel', date: due, origin: 'Casa 2', description: 'Parte de Aluguel Casa 2' },
+      { type: 'income', amount: 95, category: 'freelance', date: due, origin: 'Apartamento' },
+    ] })
+    state.recurring = [
+      { id: 'npb-casa-1', name: 'Aluguel Casa 1', origin: 'Casa 1', amount: 1800, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: 1, startDate: due, active: true,
+        occurrences: [{ date: due, status: 'confirmed', amount: 1500 }] },
+      { id: 'npb-casa-2', name: 'Aluguel Casa 2', origin: 'Casa 2', amount: 1200, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: 1, startDate: due, active: true },
+      { id: 'npb-apto', name: 'Aluguel Apartamento', origin: 'Apartamento', amount: 930, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: 1, startDate: due, active: true },
+      { id: 'npb-servico', name: 'Projeto elétrico', origin: 'Agência', amount: 400, category: 'freelance',
+        kind: 'income', frequency: 'monthly', dueDay: 1, startDate: due, active: true },
+    ]
+    const say = (message: string, snapshot = state) => orchestrate({ state: snapshot, message, today, remoteEnabled: false })
+    const named = [
+      ['quanto falta do aluguel da casa dois?', 'Casa 2', 600],
+      ['qnto que falta da casa 2 de aluguel?', 'Casa 2', 600],
+      ['faltam quantos reais do aluguel da casa 2?', 'Casa 2', 600],
+      ['quanto falta a casa 2 me pagar de aluguel?', 'Casa 2', 600],
+      ['quanto ainda falta receber do aluguel do apartamento?', 'Apartamento', 930],
+    ] as const
+    for (const [i, [message, property, amount]] of named.entries()) {
+      const turn = await say(message)
+      out.push(result(`NPB-falta-receber-imovel-${i}`, { message, turn }, { property, amount },
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && turn.response.reply.includes(property)
+        && turn.response.reply.includes(`Falta receber ${fmtBRL(amount)}`) && !/parcelamentos/i.test(turn.response.reply)))
+    }
+    for (const message of ['quanto falta receber de aluguel esse mes?', 'quanto ainda falta receber dos alugueis neste mês?']) {
+      const turn = await say(message)
+      out.push(result(`NPB-falta-receber-total-${message}`, turn, 'Restam R$ 1.530 de aluguel e o serviço fica fora',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0
+        && turn.response.reply.includes(`Falta receber ${fmtBRL(1530)}`) && !/parcelamentos|janeiro|Projeto elétrico/i.test(turn.response.reply)))
+    }
+    const closed = await say('quanto falta do aluguel da casa um?')
+    out.push(result('NPB-baixado-por-menos', closed, 'Vencimento já fechado pelo valor recebido',
+      closed.response.actions.length === 0 && closed.response.reply.includes('Casa 1')
+      && /sem valor em aberto/i.test(closed.response.reply) && !/falta receber/i.test(closed.response.reply)))
+    const unknown = await say('quanto falta do aluguel da casa 3?')
+    out.push(result('NPB-nao-inventa-previsao', unknown, 'Sem previsão cadastrada para a Casa 3',
+      unknown.response.actions.length === 0 && /não tenho previsão cadastrada para Casa 3/i.test(unknown.response.reply)))
+    const ambiguous = await say('quanto falta do aluguel?')
+    out.push(result('NPB-pede-imovel-e-direcao', ambiguous, 'Pergunta qual aluguel e de que lado',
+      ambiguous.response.actions.length === 0 && /a receber ou a pagar/i.test(ambiguous.response.reply) && !/parcelamentos/i.test(ambiguous.response.reply)))
+    const lastMonth = await say('quanto falta do aluguel da casa 2 no mês passado?')
+    out.push(result('NPB-nao-mistura-meses', lastMonth, 'Sem vencimento no mês passado',
+      lastMonth.response.actions.length === 0 && /sem vencimento previsto no mês passado/i.test(lastMonth.response.reply)
+      && !lastMonth.response.reply.includes(fmtBRL(600))))
+    const next = await say('quanto falta pro aluguel da casa 2 cair?')
+    out.push(result('NPB-pergunta-de-tempo', next, 'Continua sendo uma pergunta sobre quando entra',
+      next.response.actions.length === 0 && /tem previsão para/i.test(next.response.reply)))
+  }
+
   return out
 }
 

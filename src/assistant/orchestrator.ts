@@ -4153,8 +4153,8 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     const retomaAluguel = input.focus?.last === 'rent-arrival' && isFocusFresh(input.focus)
     const readRent = (state: AppState) => respostaDeChegadaDeAluguel(state, input.message, today, retomaAluguel)
     const rentArrival = readRent(input.state)
-    const read = rentArrival ? readRent : (state: AppState) => respostaDeChegada(state, input.message, today)
-      || answerAutonomoRent(state, input.message, today) || answerRemainingRent(state, input.message, today)
+    const read = rentArrival ? readRent : (state: AppState) => answerRemainingRent(state, input.message, today)
+      || respostaDeChegada(state, input.message, today) || answerAutonomoRent(state, input.message, today)
       || answerNamedCardDue(state, input.message, today)
     const answer = rentArrival || read(input.state)
     const focus: ConversationFocus | undefined = rentArrival || retomaAluguel
