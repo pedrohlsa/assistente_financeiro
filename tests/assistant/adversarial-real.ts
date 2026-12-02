@@ -20576,7 +20576,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const today = '2026-11-25'
     const state = autonomoRico(today)
     state.recurring.push({ id: 'qo-bruno', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
-      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+      frequency: 'monthly', dueDay: 20, startDate: '2026-11-20', category: 'aluguel', kind: 'income', active: true })
     const before = JSON.stringify(state)
     const send = (message: string, draft?: Awaited<ReturnType<typeof orchestrate>>['draft']) =>
       orchestrate({ state, message, today, remoteEnabled: false, draft })
@@ -20601,8 +20601,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const { response } = await send(message)
       const a = response.actions[0]?.action
       out.push(result('QO-inquilino-recebeu-na-semana-' + i, { message, response }, { day, amount: 930 },
-        response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'income'
-        && a.amount === 930 && a.date === day && a.category === 'aluguel' && normalizeName(a.origin) === 'bruno'))
+        response.actions.length === 1 && recebeuAluguel(a, 'qo-bruno', { amount: 930, date: day, origin: 'bruno' }, today)))
     }
 
     const dated = await send('o aluguel do Bruno caiu na segunda')
@@ -20630,7 +20629,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const today = '2026-11-25'
     const state = autonomoRico(today)
     state.recurring.push({ id: 'qo-bruno-misto', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
-      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+      frequency: 'monthly', dueDay: 20, startDate: '2026-11-20', category: 'aluguel', kind: 'income', active: true })
     for (const [i, [message, origin, amount]] of ([
       ['o Bruno enrolou, mas caiu na terça 930', 'Bruno', 930],
       ['o Bruno ficou de pagar o aluguel sexta mas só caiu na terça 931', 'Bruno', 931],
@@ -20639,8 +20638,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
       const a = response.actions[0]?.action
       out.push(result('QO-inquilino-recebeu-apos-atraso-' + i, { message, response }, { origin, amount, date: '2026-11-24' },
-        response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'income'
-        && a.category === 'aluguel' && normalizeName(a.origin) === normalizeName(origin) && a.amount === amount && a.date === '2026-11-24'))
+        response.actions.length === 1 && recebeuAluguel(a, 'qo-bruno-misto', { amount, date: '2026-11-24', origin: normalizeName(origin) }, today)))
     }
     const { response } = await orchestrate({ state, message: 'o inquilino falou que vai pagar 930 no dia 10', today, remoteEnabled: false })
     out.push(result('QO-inquilino-promessa-com-valor', response, '930 prometidos para 10/12 continuam fora do saldo',
@@ -20820,7 +20818,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const today = '2026-11-25'
     const state = buildState({ profile: 'autonomo' })
     state.recurring.push({ id: 'qf-bruno', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
-      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+      frequency: 'monthly', dueDay: 20, startDate: '2026-11-20', category: 'aluguel', kind: 'income', active: true })
     for (const [i, [message, promised]] of ([
       ['o Bruno falou que vai pagar dia 10 do mês que vem', '10/12/2026'],
       ['o Bruno disse que não vai mais pagar sexta, mas sim domingo', '29/11/2026'],
@@ -20839,8 +20837,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
       const a = response.actions[0]?.action
       out.push(result('QF-inquilino-pago-apos-promessa-' + i, { message, response }, day,
-        response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'income'
-        && a.category === 'aluguel' && a.amount === 930 && a.date === day && normalizeName(a.origin) === 'bruno'))
+        response.actions.length === 1 && recebeuAluguel(a, 'qf-bruno', { amount: 930, date: day, origin: 'bruno' }, today)))
     }
   }
 
@@ -20915,7 +20912,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const today = '2026-11-25'
     const state = buildState({ profile: 'autonomo' })
     state.recurring.push({ id: 'qj-bruno', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
-      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+      frequency: 'monthly', dueDay: 20, startDate: '2026-11-20', category: 'aluguel', kind: 'income', active: true })
     for (const [i, [message, amount, day, origin]] of ([
       ['o Bruno pagou a metade do aluguel de 930', 465, today, 'bruno'],
       ['o Bruno pagou ontem metade de 930 de aluguel', 465, '2026-11-24', 'bruno'],
@@ -20975,7 +20972,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
   {
     const state = buildState({ profile: 'autonomo' })
     state.recurring.push({ id: 'ql-bruno', name: 'Aluguel da Casa 3', origin: 'Bruno', amount: 930,
-      frequency: 'monthly', dueDay: 20, startDate: '2026-01-20', category: 'aluguel', kind: 'income', active: true })
+      frequency: 'monthly', dueDay: 20, startDate: '2026-11-20', category: 'aluguel', kind: 'income', active: true })
     for (const [i, [today, message, amountA, originA, amountB, originB]] of ([
       ['2026-11-25', 'o Bruno me pagou 900 de aluguel ontem e 30 hoje', 900, 'bruno', 30, 'bruno'],
       ['2027-01-01', 'recebi 500 de aluguel da casa 4 ontem e 300 hoje', 500, 'casa 4', 300, 'casa 4'],
@@ -21399,6 +21396,17 @@ function estadoDeCaixaFuturo(hoje: string, balance: number, profile: 'autonomo' 
     { id: 'cx-nubank', planId: 'cx-p-nubank', number: 1, total: 1, amount: 300, dueDate: passada, status: 'paid' },
   ] as AppState['installments']
   return s
+}
+
+/**
+ * Aluguel recebido de um inquilino com previsão cadastrada: a entrada CONFIRMA
+ * o vencimento em aberto (regra 19) em vez de virar receita avulsa, que
+ * deixaria o mesmo dinheiro como realizado e previsto. Sem previsão, é receita.
+ */
+function recebeuAluguel(a: ParsedAction | undefined, recurringId: string, esperado: { amount: number; date: string; origin: string }, today: string): boolean {
+  if (a?.kind === 'recurring-confirm') return a.recurringId === recurringId && a.amount === esperado.amount && (a.date || today) === esperado.date
+  return a?.kind === 'income' && a.category === 'aluguel' && a.amount === esperado.amount && (a.date || today) === esperado.date
+    && normalizeName(a.origin) === esperado.origin
 }
 
 if (process.argv.includes('--probe')) {

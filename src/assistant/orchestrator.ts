@@ -49,6 +49,7 @@ import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
 import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
+import { respostaDeChegada } from './arrival'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
@@ -3146,11 +3147,14 @@ function proposalWarnings(state: AppState, candidates: AssistantCandidateAction[
   })
 }
 
+const PARTES_NOTA = 'Cada valor entra como uma parte do aluguel. Quando o total estiver completo, confirme o vencimento no aviso de contas e entradas.'
+
 function proposeDatedActions(input: OrchestratorInput, actions: ParsedAction[], caps: AssistantCapabilities, today: string, newFirst = false): OrchestratorOutput {
   const notes: string[] = []
   const choices: AssistantClarification[] = []
   const dueText = input.pendingClarification?.purchaseDueText
   let dueDraft: AssistantDraft | undefined
+  const partesNoRelato = actions.filter(a => a.kind === 'income').length
   const candidates = actions.flatMap(raw => {
     const validated = validateAction(actionForProfile(raw, caps, input.message), caps, today)
     if (isValidationFailure(validated)) {
@@ -3171,6 +3175,15 @@ function proposeDatedActions(input: OrchestratorInput, actions: ParsedAction[], 
     }
     const fixed = action.kind === 'expense' || action.kind === 'income' ? resolveRecurringStatement(input.state, action, '', caps, today) : null
     if (!fixed) return [candidate(action, 'local')]
+    // Dois recebimentos do mesmo aluguel no mesmo relato ("900 ontem e 30
+    // hoje"): cada um é uma parte. Perguntar duas vezes descartava os dois.
+    const pergunta = 'clarification' in fixed ? fixed.clarification : undefined
+    const parte = pergunta?.field === 'recurring-partial' && partesNoRelato > 1
+      ? pergunta.options?.find(o => o.value === 'parte')?.actions : undefined
+    if (parte?.length) {
+      if (!notes.includes(PARTES_NOTA)) notes.push(PARTES_NOTA)
+      return parte.map(a => candidate(a, 'local'))
+    }
     if ('clarification' in fixed) choices.push(fixed.clarification)
     else notes.push(fixed.note)
     return 'action' in fixed ? [candidate(fixed.action, 'local')] : []
@@ -4135,7 +4148,9 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     }
   }
   if (caps.profile === 'autonomo' && !input.draft && !input.pendingClarification) {
-    const read = (state: AppState) => answerAutonomoRent(state, input.message, today)
+    // A resposta de chegada (regra 69) já sabe de pagamento parcial; a do
+    // aluguel por origem fica para o que ela não cobre.
+    const read = (state: AppState) => respostaDeChegada(state, input.message, today) || answerAutonomoRent(state, input.message, today)
       || answerRemainingRent(state, input.message, today) || answerNamedCardDue(state, input.message, today)
     const answer = read(input.state)
     if (answer) return withPendingAnswer(input, { draft: null, focus: input.focus,
@@ -4170,7 +4185,13 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     if (rentPair) return proposeDatedActions(input, rentPair, caps, today)
     const rent = readAutonomoRentStatement(input.state, input.message, today)
     if (rent?.kind === 'receipt') {
-      const output = await orchestrate({ ...input, message: rent.message })
+      let output = await orchestrate({ ...input, message: rent.message })
+      // "Pagou a metade" já respondeu se foi só uma parte: a reescrita leva o
+      // valor, não a palavra, e a pergunta voltaria.
+      const ask = output.response.mode === 'clarify' ? output.response.clarification : undefined
+      const parte = ask?.field === 'recurring-partial' && /\bmetade\b/i.test(input.message)
+        ? ask.options?.find(o => o.value === 'parte')?.actions : undefined
+      if (parte?.length) output = proposeDatedActions(input, parte, caps, today)
       if (!rent.note || !Array.from<AssistantCandidateAction>(output.response.actions).some(candidate => candidate.action.kind === 'income')) return output
       return { ...output, response: { ...output.response, reply: rent.note + '\n\n' + output.response.reply } }
     }
