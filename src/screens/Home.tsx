@@ -136,23 +136,8 @@ export default function Home() {
     setEditingBalance(false)
   }
 
-  return (
-    <div className="fade-slide home-page">
-      <div className="home-date"><CalendarDays size={15}/>{new Date(todayISO()+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})}</div>
-      <div className="spread" style={{ marginBottom: 4 }}>
-        <h1>{greeting()}{state.settings.name ? `, ${state.settings.name}` : ''}</h1>
-        {state.settings.demo && <span className="badge warn">demo</span>}
-      </div>
-      <section className="home-hero">
-        {isDriver ? <><StatTile label={'Meta '+cadenceLabel} value={hasTarget?<CountedMoney amount={cadenceGoal}/>:state.settings.monthlyProfitTarget>0?'Defina seus dias de trabalho':'Defina seu objetivo'}/>{hasTarget && <p>Faltam <strong>{fmtBRL(Math.max(0,cadenceGoal-cadenceStats.profit))}</strong> em lucro realizado.</p>}</> :
-          msg.profitGoal ? <><StatTile label="Lucro do salão no mês" value={<CountedMoney amount={msg.profitGoal.realized}/>}/><Link to="/agenda"><CalendarDays size={17}/>{appointments.length} atendimento{appointments.length===1?'':'s'} hoje</Link></>:
-          <StatTile label={sobra>=0?'Sobra do mês':'Déficit do mês'} value={<CountedMoney amount={Math.abs(sobra)}/>} change={hasTarget?'Meta mensal para guardar · '+fmtBRL(msg.target):undefined}/>}
-        {!hasTarget && <Link to="/config"><Target size={16}/>{isDriver?(state.settings.monthlyProfitTarget>0?'Marcar dias de trabalho':'Configurar objetivo'):'Defina seu objetivo'}</Link>}
-      </section>
-      <BackupReminder />
-      {priorityLink && <Link className="priority-link" to={priorityLink[0]}><CreditCard size={18}/><span>{priorityLink[1]}</span>→</Link>}
-      <Link className="assistant-shortcut" to="/assistente"><Sparkles size={18}/><span><strong>Falar com o assistente</strong><small>{msg.profitGoal?'“Fiz uma extensão de cílios por 180”':isDriver?'“Fiz 320 de corridas hoje”':'“Quanto sobrou este mês?”'}</small></span></Link>
-      {/* MODO BANCO — saldo em conta */}
+  // MODO BANCO — saldo em conta
+  const saldoEmConta = (
       <div className="card" style={{ padding: '13px 16px' }}>
         <div className="spread">
           <div>
@@ -184,6 +169,29 @@ export default function Home() {
           </p>
         )}
       </div>
+  )
+
+  return (
+    <div className="fade-slide home-page">
+      <div className="home-date"><CalendarDays size={15}/>{new Date(todayISO()+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})}</div>
+      <div className="spread" style={{ marginBottom: 4 }}>
+        <h1>{greeting()}{state.settings.name ? `, ${state.settings.name}` : ''}</h1>
+        {state.settings.demo && <span className="badge warn">demo</span>}
+      </div>
+      {/* Gestor de dinheiro: fora do motorista, o saldo da conta é a primeira
+          coisa da tela. Ficava abaixo do lucro e do atalho do assistente, e quem
+          procurava "quanto eu tenho" não achava (regra 2: o motorista segue igual). */}
+      {!isDriver && saldoEmConta}
+      <section className="home-hero">
+        {isDriver ? <><StatTile label={'Meta '+cadenceLabel} value={hasTarget?<CountedMoney amount={cadenceGoal}/>:state.settings.monthlyProfitTarget>0?'Defina seus dias de trabalho':'Defina seu objetivo'}/>{hasTarget && <p>Faltam <strong>{fmtBRL(Math.max(0,cadenceGoal-cadenceStats.profit))}</strong> em lucro realizado.</p>}</> :
+          msg.profitGoal ? <><StatTile label="Lucro do salão no mês" value={<CountedMoney amount={msg.profitGoal.realized}/>}/><Link to="/agenda"><CalendarDays size={17}/>{appointments.length} atendimento{appointments.length===1?'':'s'} hoje</Link></>:
+          <StatTile label={sobra>=0?'Sobra do mês':'Déficit do mês'} value={<CountedMoney amount={Math.abs(sobra)}/>} change={hasTarget?'Meta mensal para guardar · '+fmtBRL(msg.target):undefined}/>}
+        {!hasTarget && <Link to="/config"><Target size={16}/>{isDriver?(state.settings.monthlyProfitTarget>0?'Marcar dias de trabalho':'Configurar objetivo'):'Defina seu objetivo'}</Link>}
+      </section>
+      <BackupReminder />
+      {priorityLink && <Link className="priority-link" to={priorityLink[0]}><CreditCard size={18}/><span>{priorityLink[1]}</span>→</Link>}
+      <Link className="assistant-shortcut" to="/assistente"><Sparkles size={18}/><span><strong>Falar com o assistente</strong><small>{msg.profitGoal?'“Fiz uma extensão de cílios por 180”':isDriver?'“Fiz 320 de corridas hoje”':'“Quanto sobrou este mês?”'}</small></span></Link>
+      {isDriver && saldoEmConta}
 
       {/* CONFIRMAÇÃO DE RECORRENTES — nada é lançado sozinho (14.2) */}
       <PendingRecurrings />

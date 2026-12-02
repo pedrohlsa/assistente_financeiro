@@ -60,14 +60,31 @@ export function isEntryCategoryVisible(category: Category, settings: Settings): 
 export function isProfileChoice(category: Category, settings: Settings): boolean {
   if (category.archived) return false
   if (category.custom) return true
-  if (isBusiness(settings)) return Object.values(BUSINESS_CATEGORIES).some(id => id === category.id)
+  if (isBusiness(settings)) {
+    if (Object.values(BUSINESS_CATEGORIES).some(id => id === category.id)) return true
+    // Gasto pessoal também acontece: o mercado no cartão virava "Despesas do
+    // salão". O lucro do salão segue somando só as categorias dele
+    // (`businessMovementBucket`). Entrada pessoal fica em Outros.
+    return category.type === 'expense' ? isEntryCategoryVisible(category, settings) : category.id === 'outros-in'
+  }
   return isEntryCategoryVisible(category, settings) &&
     (isDriver(settings) || (!isDrivingExpense(category.id) && !RIDE_INCOME_CATEGORIES.includes(category.id)))
 }
 
+/** As opções de um seletor, na ordem do perfil: no Negócio próprio, as do salão primeiro. */
+export function profileCategories(cats: Category[], settings: Settings, type: Category['type']): Category[] {
+  const list = cats.filter(c => c.type === type && !c.archived && isProfileChoice(c, settings))
+  if (!isBusiness(settings)) return list
+  const doSalao = (c: Category) => Object.values(BUSINESS_CATEGORIES).some(id => id === c.id) ? 0 : 1
+  return [...list].sort((a, b) => doSalao(a) - doSalao(b))
+}
+
 /** Mantém o valor inicial do seletor entre as opções disponíveis deste perfil. */
 export function initialCategory(cats: Category[], settings:Settings, type:Category['type'], preferred:string):string {
-  const choices=cats.filter(c=>c.type===type && isProfileChoice(c,settings))
+  const choices=profileCategories(cats,settings,type)
+  // No salão o padrão continua sendo do salão: com as categorias pessoais
+  // abertas, "compras" ganharia de "Material e produtos".
+  if (isBusiness(settings) && !Object.values(BUSINESS_CATEGORIES).some(id=>id===preferred)) return choices[0]?.id ?? ''
   return choices.find(c=>c.id===preferred)?.id ?? choices[0]?.id ?? ''
 }
 

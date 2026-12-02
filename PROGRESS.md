@@ -8450,3 +8450,12 @@ Relato: a meta Celular (R$ 4.000) foi estendida para abril, como o aviso sugeria
 - Acima de 30%: dois botões lado a lado, "Até abril de 2027 · R$ 800 por mês · apertado" e "Até junho de 2027 · R$ 571 por mês · seguro", mais "Manter assim". Entre 20% e 30%: nota calma "Cabe, mas no limite… Para folgar, dá para estender", com o botão seguro e "Manter assim". Abaixo de 20%, nada. Quem escolheu "Manter assim" não recebe mais oferta. O assistente e os níveis (`ok`/`tight`/`far`) não mudaram; motorista fora (regra 2).
 - Bloco `MPZ-` (3 casos), sem a função o arquivo nem carregava. No navegador (5202, renda informada R$ 3.000, meta R$ 4.000 em 35 dias, 375 px): os dois botões; "abril" → nota calma com "junho · seguro"; "junho" → sem aviso, "Guardando R$ 571,43 por mês".
 
+### Categorias pessoais no salão, sugestões no chat, saldo no topo (01/12, Claude)
+
+Relato com prints: a compra no crédito só oferecia "Material e produtos" e "Despesas do salão"; as sugestões do chat sumiam depois da primeira mensagem; e "o app é para ser um gestor de dinheiro, faltou o saldo na conta".
+
+- **Categorias** (`isProfileChoice`/`profileCategories` em `data/categories.ts`): no Negócio próprio, os formulários oferecem as do salão PRIMEIRO e depois as pessoais (Alimentação, Casa, Compras, Autocuidado…), nunca as do veículo. O lucro do salão continua somando só as categorias dele (`businessMovementBucket`). O padrão dos seletores segue numa categoria do salão (`initialCategory`). Na nova despesa, as categorias quebram em linhas em vez de rolar de lado (motorista igual). Bloco `CAT-` (2 casos), sem a função o arquivo nem carregava.
+- **Sugestões do chat** (`Chat.tsx`): continuam aparecendo depois da conversa começar. Saem só enquanto há proposta, pergunta com opções ou preferência esperando resposta — um toque ali seria lido como correção.
+- **Saldo em conta**: o cadastro pergunta "Quanto você tem na conta hoje (R$)?" (opcional, no passo da prioridade, grava `balance` + `balanceAsOf`). Fora do motorista, o cartão do saldo é a primeira coisa da tela inicial; antes ficava abaixo do lucro e do atalho do assistente.
+- No navegador (5202, 375 px): cadastro como Negócio próprio com R$ 1.200 → tela inicial começa por "Saldo em conta R$ 1.200,00"; no chat, a sugestão some com a proposta e volta depois de "Ok, descartei"; a nova despesa mostra as 10 categorias, as do salão primeiro.
+

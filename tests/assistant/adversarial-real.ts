@@ -21,7 +21,7 @@ import { buildState } from './harness'
 import { nextMaintenance } from '../../src/services/businessCalendar'
 import { goalExtensionOptions, goalFeasibility as viabilidadeDaMeta, goalPaceMessage as avisoDaMeta } from '../../src/services/goalFeasibility'
 import { PALAVRAS_REAIS_PROTEGIDAS, repairStructuralTypos } from '../../src/assistant/semantic/normalize'
-import { guessCategory } from '../../src/data/categories'
+import { guessCategory, profileCategories } from '../../src/data/categories'
 import { normalizeName } from '../../src/utils/text'
 import { defaultIncomeCategory, shouldAsk99Fee } from '../../src/services/profile'
 
@@ -17660,6 +17660,24 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const depoisDoSeguro = opcoes[1] ? meta(opcoes[1].deadline) : null
     out.push(result('MPZ-seguro-nao-avisa-mais', { aviso: avisoDaMeta(depoisDoSeguro), opcoes: goalExtensionOptions(depoisDoSeguro) },
       'nenhum aviso e nenhuma opção', !avisoDaMeta(depoisDoSeguro) && !goalExtensionOptions(depoisDoSeguro).length))
+  }
+
+  // CAT — no Negócio próprio os formulários só ofereciam as quatro categorias
+  // do salão: a compra do mercado no cartão da Riachuelo tinha de virar
+  // "Despesas do salão" (01/12, print da dona do salão). Gasto pessoal também
+  // acontece, e o lucro do salão continua somando só as categorias dele.
+  {
+    const salao = buildState({ profile: 'negocio' })
+    const gastos = profileCategories(salao.categories, salao.settings, 'expense').map(c => c.id)
+    out.push(result('CAT-negocio-tem-gasto-pessoal', gastos, 'salão primeiro, depois Alimentação, Casa, Compras…; nada do veículo',
+      gastos[0] === 'material-produtos' && gastos[1] === 'despesas-salao' && ['alimentacao', 'casa', 'compras', 'outros-out'].every(id => gastos.includes(id))
+      && !['combustivel', 'manutencao', 'pedagio', 'reserva'].some(id => gastos.includes(id))))
+    const autonomo = buildState({ profile: 'autonomo' })
+    const doAutonomo = profileCategories(autonomo.categories, autonomo.settings, 'expense').map(c => c.id)
+    const motorista = buildState({ profile: 'driver' })
+    const doMotorista = profileCategories(motorista.categories, motorista.settings, 'expense').map(c => c.id)
+    out.push(result('CAT-outros-perfis-iguais', { doAutonomo, doMotorista }, 'sem categoria do salão; motorista com as do veículo',
+      !doAutonomo.includes('despesas-salao') && !doAutonomo.includes('combustivel') && doMotorista.includes('combustivel') && !doMotorista.includes('despesas-salao')))
   }
 
   return out

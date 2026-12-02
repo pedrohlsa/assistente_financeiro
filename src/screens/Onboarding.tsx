@@ -1,7 +1,7 @@
 // Onboarding em 4 telas (seção 33)
 import React, { useState } from 'react'
 import { useStore } from '../store/store'
-import { parseMoney, todayISO, uid } from '../utils/format'
+import { nowStamp, parseMoney, todayISO, uid } from '../utils/format'
 import { MoneyInput } from '../components/ui'
 import { DEFAULT_WORK_DAYS, isBusiness, isDriver, PROFILE_OPTIONS, type ProfileId } from '../services/profile'
 import { Button, Chip, ChipRow, Field, Illustration, Picker, ProfileCard } from '../components/design'
@@ -33,6 +33,9 @@ export default function Onboarding() {
   // Quanto entra por mês (não motorista). Sem isso o app não sabe se uma meta
   // cabe no mês de quem ainda não tem histórico.
   const [income, setIncome] = useState('')
+  // O saldo da conta é o ponto de partida de um gestor de dinheiro: sem ele, a
+  // tela inicial dizia "Não informado" e nada do que vence podia ser comparado.
+  const [balance, setBalance] = useState('')
   // Segunda a sábado já vêm MARCADOS na tela, à vista para ajustar. Começar
   // vazio deixava quem pulava a pergunta sem meta diária e com um aviso na Home.
   const [days, setDays] = useState<number[]>([...DEFAULT_WORK_DAYS])
@@ -42,6 +45,7 @@ export default function Onboarding() {
   const choices = (values: string[]) => values.map((v) => ({ value: v, label: v }))
   const targetValid = !target.trim() || parseMoney(target) > 0
   const incomeValid = !income.trim() || parseMoney(income) > 0
+  const balanceValid = !balance.trim() || Number.isFinite(parseMoney(balance))
   const hasName = !!goalName.trim()
   const hasValue = parseMoney(goalValue) > 0
   // Vazio dos dois lados = pular. Só um preenchido = incompleto, não conclui em silêncio.
@@ -49,7 +53,7 @@ export default function Onboarding() {
     !hasName && !goalValue.trim() && !goalDeadline ? 'empty' : hasName && hasValue ? 'complete' : 'partial'
 
   const finish = () => {
-    if (goalState === 'partial' || invalidDeadline || !targetValid || !incomeValid) return
+    if (goalState === 'partial' || invalidDeadline || !targetValid || !incomeValid || !balanceValid) return
     const driverMode = isDriver({ profile })
     dispatch({
       type: 'settings',
@@ -65,6 +69,7 @@ export default function Onboarding() {
         ...(!driverMode && parseMoney(income) > 0 ? { monthlyIncomeEstimate: parseMoney(income) } : {}),
         // Motorista pensa por dia; os outros perfis, por mês (item 36).
         goalCadence: driverMode ? 'daily' : 'monthly',
+        ...(balance.trim() && Number.isFinite(parseMoney(balance)) ? { balance: parseMoney(balance), balanceAsOf: nowStamp() } : {}),
       },
     })
     if (goalState === 'complete') {
@@ -252,11 +257,19 @@ export default function Onboarding() {
         )}
         {step === 3 && (
           <div className="stack fade-slide">
-            <h1>Qual é sua principal prioridade?</h1>
+            <Field
+              label="Quanto você tem na conta hoje (R$)?"
+              help="Pode ser aproximado e dá para mudar depois. É a partir dele que eu acompanho o seu saldo."
+              error={balanceValid ? undefined : 'Informe um valor ou deixe em branco.'}
+            >
+              <MoneyInput aria-label="Quanto você tem na conta hoje" value={balance} onChange={setBalance} />
+            </Field>
+            <h2>Qual é sua principal prioridade?</h2>
             {PRIORITIES.map((p) => (
               <button
                 key={p}
                 className={`btn btn-block ${priority === p ? 'btn-primary' : 'btn-soft'}`}
+                disabled={!balanceValid}
                 onClick={() => {
                   setPriority(p)
                   setStep(4)

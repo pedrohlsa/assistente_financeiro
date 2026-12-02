@@ -313,6 +313,10 @@ export default function Chat() {
     }
   }
 
+  const ultimaMensagem = state.chat[state.chat.length - 1]
+  const esperandoResposta = !!ultimaMensagem && ultimaMensagem.role === 'assistant'
+    && (!!ultimaMensagem.proposal?.some(p => !p.outcome?.ok) || !!ultimaMensagem.clarification?.options?.length || !!ultimaMensagem.preferenceProposal)
+
   return (
     <div className="chat-screen fade-slide">
       <div className="spread" style={{ marginBottom: 12 }}>
@@ -387,7 +391,11 @@ export default function Chat() {
             <span className="thinking-dots"><span>●</span><span>●</span><span>●</span></span>
           </div>
         )}
-        {state.chat.length === 0 && (
+        {/* As sugestões continuam depois da primeira mensagem: sumiam ali, e
+            quem não sabe o que perguntar ficava diante de um campo vazio. Só
+            saem enquanto há proposta ou pergunta esperando resposta, para um
+            toque não ser lido como correção do que está na tela. */}
+        {!thinking && !esperandoResposta && (
           <ChipRow label="Sugestões do perfil">
             {(businessMode?[{text:'Fiz uma extensão de cílios por 180',kind:'shortcut'},{text:'Comprei cola por 45',kind:'shortcut'},...assistantSuggestions(state,{now:new Date()}).filter(s=>s.kind!=='shortcut')]:assistantSuggestions(state, { now: new Date() })).map(sg => (
               // O usuário precisa saber o que o toque vai fazer antes de tocar:

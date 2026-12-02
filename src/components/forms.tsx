@@ -10,7 +10,7 @@ import { addDays, formatMoneyInput, fromISO, nowPaymentTime, parseMoney, todayIS
 import { describeRecurrence, occurrencesBetween } from '../services/calc'
 import { validPaymentDate } from '../services/cards'
 import { sentenceCase } from '../utils/text'
-import { guessCategory, isProfileChoice, initialCategory } from '../data/categories'
+import { guessCategory, initialCategory, profileCategories } from '../data/categories'
 import { defaultIncomeCategory, isBusiness, isDriver } from '../services/profile'
 import { goalFeasibility } from '../services/goalFeasibility'
 import { GoalPaceNotice } from './GoalPaceNotice'
@@ -32,7 +32,7 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
   const [note, setNote] = useState('')
   const [showMore, setShowMore] = useState(false)
 
-  const cats = state.categories.filter(c => c.type === type && !c.archived && isProfileChoice(c, state.settings))
+  const cats = profileCategories(state.categories, state.settings, type)
   const guess = description ? guessCategory(description, type) : undefined
   const suggested = cats.some(c => c.id === guess) ? guess : undefined
   const today = todayISO()
@@ -71,7 +71,9 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
       </div>
       <div className="field">
         <label>Categoria</label>
-        <div className="chips">
+        {/* Em fila que rola para o lado, só duas categorias apareciam e o resto
+            ficava escondido de quem não sabe arrastar. Motorista segue igual. */}
+        <div className={driverMode ? 'chips' : 'chips chips-wrap'}>
           {cats.map(c => (
             <button key={c.id} className={`chip ${(category || suggested) === c.id ? 'active' : ''}`} onClick={() => setCategory(c.id)}>
               <CategoryIcon id={c.id} name={c.name}/> {c.name}
@@ -354,7 +356,7 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
   const [category, setCategory] = useState(()=>initialCategory(state.categories,state.settings,defaultKind || 'expense',defaultKind==='income'?'salario':'casa'))
   const [askReceived, setAskReceived] = useState(false)
 
-  const catList = state.categories.filter(c => c.type === kind && !c.archived && isProfileChoice(c, state.settings))
+  const catList = profileCategories(state.categories, state.settings, kind)
   const switchKind = (k: 'income' | 'expense') => {
     setKind(k)
     setCategory(initialCategory(state.categories,state.settings,k,k==='income'?'salario':'casa'))
@@ -538,7 +540,7 @@ export function BudgetForm({ onDone }: { onDone: () => void }) {
   return (
     <div className="stack">
       <div className="field"><label>Categoria</label>
-        <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...state.categories.filter(c => c.type === 'expense' && !c.archived && isProfileChoice(c, state.settings)).map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
+        <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...profileCategories(state.categories, state.settings, 'expense').map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
       </div>
       <div className="field"><label>Limite mensal (R$)</label><MoneyInput aria-label="Limite mensal (R$)" autoFocus value={limit} onChange={setLimit} /></div>
       <button className="btn btn-primary btn-block" disabled={!parseMoney(limit)} onClick={save}>Salvar</button>

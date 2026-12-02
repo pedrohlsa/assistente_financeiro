@@ -21,7 +21,7 @@ import { currentBalance } from '../services/calc'
 import { isBusiness } from '../services/profile'
 import { sentenceCase } from '../utils/text'
 
-import { isProfileChoice, initialCategory } from '../data/categories'
+import { initialCategory, profileCategories } from '../data/categories'
 
 const CARD_COLORS = ['#6C5CE7', '#0984E3', '#00B894', '#E17055', '#D63031', '#2D3436']
 
@@ -280,7 +280,7 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
   const preview = dateValid && financedV > 0 && n ? simulatePurchase(financedV, n, firstDue) : null
   const amounts = financedV > 0 && n ? splitInstallmentAmounts(financedV, n) : []
 
-  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isProfileChoice(c, state.settings))
+  const cats = profileCategories(state.categories, state.settings, 'expense')
   const valid = principalV > 0 && n !== null && dateValid && !!firstDue && !invalidDue
 
   const save = () => {
@@ -530,7 +530,7 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
   const n = countOk ?? 1
   const paidCount = Math.min(Math.max(parseInt(alreadyPaid, 10) || 0, 0), n)
   const amounts = financedV > 0 && countOk ? splitInstallmentAmounts(financedV, n) : []
-  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isProfileChoice(c, state.settings))
+  const cats = profileCategories(state.categories, state.settings, 'expense')
   const valid = principalV > 0 && !!description.trim() && countOk !== null && validPaymentDate(firstDue, firstDue)
 
   const save = () => {
@@ -711,7 +711,7 @@ export function CardChargeForm({ onDone, charge, defaultCardId }: {
   const [invalidEnd,setInvalidEnd]=useState(false)
   const datesValid=!!nextDate && !invalidEnd && (!endDate || endDate>=nextDate)
   const v = parseMoney(amount) || 0
-  const cats = state.categories.filter(c => c.type === 'expense' && !c.archived && isProfileChoice(c, state.settings))
+  const cats = profileCategories(state.categories, state.settings, 'expense')
 
   const save = () => {
     if (!datesValid || !(v > 0) || !description.trim() || !cardId) return
