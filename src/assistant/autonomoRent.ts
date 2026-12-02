@@ -186,22 +186,23 @@ export function answerRentAmountQuestion(state: AppState, rent: RentAmountQuesti
     : `Não encontrei recebimento de ${fmtBRL(rent.amount)} de ${label} ${when}.`
 }
 
-const RENT_BALANCE_HEAD = /^(?:quanto\s+(?:que\s+)?(?:ainda\s+)?falta|faltam?\s+quantos\s+reais)\s+/u
+const RENT_BALANCE_HEAD = /^(?:e\s+)?(?:quanto\s+(?:que\s+)?(?:ainda\s+)?falta|faltam?\s+quantos\s+reais|falta\s+quanto)\s+/u
 const RENT_BALANCE_MONTH = /\s+([nd]?(?:este|esse)\s+mes|(?:no\s+)?mes\s+(?:passado|anterior))$/u
 const RENT_BALANCE_PAYER = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:me\s+)?pagar\s+(?:(?:d[eo]|o)\s+)?aluguel$`, 'u')
 const RENT_BALANCE_FROM_PROPERTY = new RegExp(String.raw`^(?:receber\s+)?d[ao]\s+(${RENT_NAME})\s+de\s+aluguel$`, 'u')
 const RENT_BALANCE_VALUE = new RegExp(String.raw`^(receber\s+)?(?:d[eo]s?\s+)?(?:aluguel|alugueis)(?:\s+d[ao]\s+(${RENT_NAME}))?$`, 'u')
 
 /** Separa o valor que segue em aberto dos ajustes nas ocorrências já baixadas. */
-export function answerRemainingRent(state: AppState, text: string, today: string): string | undefined {
-  if (!/^\s*(?:(?:me\s+)?(?:lembra|diz|fala|conta|mostra)\s+)?(?:quanto|qnt[oa]?|qto|faltam?)\b/i.test(text)) return undefined
+export function answerRemainingRent(state: AppState, text: string, today: string, propertyInProposal?: string): string | undefined {
+  if (!/^\s*(?:e\s+)?(?:(?:me\s+)?(?:lembra|diz|fala|conta|mostra)\s+)?(?:quanto|qnt[oa]?|qto|faltam?)\b/i.test(text)) return undefined
   const normalized = normalizeQuery(text)
   if (!RENT_BALANCE_HEAD.test(normalized)) return undefined
   const said = normalized.replace(/[?!.]+$/, '').replace(RENT_BALANCE_HEAD, '')
   const month = said.match(RENT_BALANCE_MONTH)
   const subject = month ? said.slice(0, month.index).trim() : said
   const value = subject.match(RENT_BALANCE_VALUE)
-  const property = subject.match(RENT_BALANCE_PAYER)?.[1] || subject.match(RENT_BALANCE_FROM_PROPERTY)?.[1] || value?.[2]
+  const property = subject.match(RENT_BALANCE_PAYER)?.[1] || subject.match(RENT_BALANCE_FROM_PROPERTY)?.[1]
+    || value?.[2] || (value && !value[1] ? normalizeName(propertyInProposal) : undefined)
   if (!property && !value) return undefined
   // «Cair» e «vencer» perguntam sobre tempo. O nome do imóvel não inclui esses verbos.
   if (property && /\b(?:cair|vencer|entrar|chegar|pagar)\b/.test(property)) return undefined

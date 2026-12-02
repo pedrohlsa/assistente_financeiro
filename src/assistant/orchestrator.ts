@@ -872,6 +872,13 @@ function answerQuestions(
   const answered: AnalyzedClause[] = []
   let focus: ConversationFocus | undefined
   let rideClarification: AssistantClarification | undefined
+  const rentalOrigins = new Set(state.settings.profile === 'autonomo' ? candidates.flatMap(({ action }) => {
+    if (action.kind === 'income' && action.category === 'aluguel' && action.origin) return [action.origin]
+    if (action.kind !== 'recurring-confirm') return []
+    const rent = state.recurring.find(item => item.id === action.recurringId && item.kind === 'income' && item.category === 'aluguel')
+    return rent ? [rent.origin || rent.name.replace(/^aluguel\s+(?:d[ao]\s+)?/i, '')] : []
+  }) : [])
+  const rentalOrigin = rentalOrigins.size === 1 ? [...rentalOrigins][0] : undefined
   for (const q of questions) {
     const nextRide = candidates.some(c => c.action.kind === 'income' && c.action.description === 'Corrida')
       ? q.text.replace(NEXT_RIDE_DISTANCE, 'outra corrida') : q.text
@@ -917,8 +924,8 @@ function answerQuestions(
     // registro, quem responde é o turno normal, que lê a mensagem toda; e um
     // fragmento ("minha reserva tá em | quanto") virava "Total gasto este mês".
     const usaConsulta = candidates.length > 0 && pergunta.trim().split(/\s+/).length >= 3
-    const real = respostaLocal(state, pergunta, today, usaConsulta, message)
-    const comRegistro = candidates.length ? respostaLocal(projected, pergunta, today, usaConsulta, message) : real
+    const real = respostaLocal(state, pergunta, today, usaConsulta, message, rentalOrigin)
+    const comRegistro = candidates.length ? respostaLocal(projected, pergunta, today, usaConsulta, message, rentalOrigin) : real
     if (!comRegistro) continue
     // Regra 27: o número que conta com o registro ainda não confirmado é
     // hipotético. "Qual meu saldo" mostrava o saldo já descontado como se fosse
@@ -1278,8 +1285,12 @@ function answerPairedHistory(state: AppState, question: string, today: string): 
  * sobrou esse mês?" respondia só "se você confirmar, saem R$ 50".
  */
 function respostaLocal(
-  state: AppState, pergunta: string, today: string, usaConsulta: boolean, message = pergunta,
+  state: AppState, pergunta: string, today: string, usaConsulta: boolean, message = pergunta, rentalOrigin?: string,
 ): { text: string; focus?: ConversationFocus } | null {
+  if (state.settings.profile === 'autonomo') {
+    const rent = answerRemainingRent(state, message !== pergunta ? pergunta.replace(/\s+e\s*$/i, '') : pergunta, today, rentalOrigin)
+    if (rent) return { text: rent }
+  }
   const groupedDays = answerListedDays(state, pergunta, today)
   if (groupedDays) return { text: groupedDays }
   const conv = usaConsulta ? answerConversation(state, pergunta, { today }) : null
@@ -1425,7 +1436,8 @@ async function previewPendingQuery(input: OrchestratorInput, today: string): Pro
   // e a consulta escolhiam o caminho pela grafia ("quanto" × "qnto foi o
   // gasto") e a mesma pergunta saía com dois textos.
   const read = (state: AppState) => reuse ? composeAnswer(runQuery(state, queryPlan!, today))
-    : compareRideApps(state, scopedQuestion!, today) || (() => {
+    : (state.settings.profile === 'autonomo' ? answerRemainingRent(state, scopedQuestion!, today) : undefined)
+    || compareRideApps(state, scopedQuestion!, today) || (() => {
       const conv = answerConversation(state, scopedQuestion!, { today })
       return conv?.kind === 'query' && !conv.focus?.lastQuery?.empty ? conv.reply : undefined
     })() || respostaLocal(state, scopedQuestion!, today, true)?.text
@@ -4114,6 +4126,11 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   const semTotalDito = input.pendingClarification ? input.message : partesDoDia(totalComDoisPontos(input.message))
   if (semTotalDito !== input.message) input = { ...input, message: semTotalDito }
   const caps = buildCapabilities(input.state)
+  if (caps.profile === 'autonomo' && /\balugue(?:l|is)\b/i.test(input.message)) {
+    // Mantém a pergunta abreviada separada do registro que veio junto.
+    const message = input.message.replace(/\b(?:qnt[oa]?|qto)(?=\s+(?:que\s+)?(?:ainda\s+)?falta\b)/gi, 'quanto')
+    if (message !== input.message) input = { ...input, message }
+  }
   if (isBusiness(caps) && !input.pendingClarification && !input.draft) {
     const reply = readBusinessSchedule(input.state, input.message, today)
     if (reply) return {
@@ -4126,6 +4143,18 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   const declined = caps.profile === 'autonomo' ? handleDeclinedCardFollowUp(input) : undefined
   if (declined) return declined
   if (caps.profile === 'autonomo') {
+    const read = (state: AppState) => answerRemainingRent(state, input.message, today)
+    const remaining = read(input.state)
+    const parts = remaining ? segment(input.message, today) : []
+    // O segmentador pode cortar depois de «falta» em «falta quanto…».
+    if (remaining && (parts.length === 1 || (parts.length === 2 && /^faltam?$/i.test(parts[0].text.trim())))) {
+      const draft = input.draft && isDraftFresh(input.draft) ? input.draft : null
+      const clarification = input.pendingClarification
+      if (clarification) return { ...keepPendingClarification(input, clarification, `${remaining}\n\n${clarification.question}`), draft }
+      return withPendingAnswer(input, { draft, focus: input.focus, keepPending: true,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: remaining },
+      }, today, read)
+    }
     let nonEvent = readUnexecutedCardSpend(input.message, caps.cardNames, today)
     if (!nonEvent && answerUnreceivedRent(input.message)) {
       const [first] = segment(input.message, today)
@@ -4153,8 +4182,8 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     const retomaAluguel = input.focus?.last === 'rent-arrival' && isFocusFresh(input.focus)
     const readRent = (state: AppState) => respostaDeChegadaDeAluguel(state, input.message, today, retomaAluguel)
     const rentArrival = readRent(input.state)
-    const read = rentArrival ? readRent : (state: AppState) => answerRemainingRent(state, input.message, today)
-      || respostaDeChegada(state, input.message, today) || answerAutonomoRent(state, input.message, today)
+    const read = rentArrival ? readRent : (state: AppState) => respostaDeChegada(state, input.message, today)
+      || answerAutonomoRent(state, input.message, today)
       || answerNamedCardDue(state, input.message, today)
     const answer = rentArrival || read(input.state)
     const focus: ConversationFocus | undefined = rentArrival || retomaAluguel

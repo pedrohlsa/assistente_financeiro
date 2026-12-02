@@ -21605,6 +21605,73 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       next.response.actions.length === 0 && /tem previsão para/i.test(next.response.reply)))
   }
 
+  // NPC — a consulta de aluguel preserva escolhas e distingue a proposta do histórico.
+  {
+    const today = '2026-11-25'
+    const date = '2026-11-01'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring = [{
+      id: 'npc-casa-2', name: 'Aluguel Casa 2', origin: 'Casa 2', amount: 1200, category: 'aluguel',
+      kind: 'income', frequency: 'monthly', dueDay: 1, startDate: date, active: true,
+    }]
+    const say = (message: string, carried: Partial<Parameters<typeof orchestrate>[0]> = {}) =>
+      orchestrate({ state, today, message, remoteEnabled: false, ...carried })
+    const first = await say('recebi 600 da casa 2 hoje')
+    const clarification = first.response.mode === 'clarify' ? first.response.clarification : undefined
+    const carried = { pending: first.response.actions, pendingClarification: clarification,
+      focus: first.focus, draft: first.draft || undefined }
+    const question = 'quanto falta do aluguel da casa 2?'
+    const turn = await say(question, carried)
+    out.push(result('NPC-leitura-preserva-escolha', { first, turn }, 'Histórico R$ 1.200 em aberto e escolha de baixa intacta',
+      turn.response.mode === 'clarify' && turn.response.clarification.field === 'recurring-partial'
+      && turn.response.actions.length === 0 && turn.keepPending === true
+      && turn.response.reply.includes(`Falta receber ${fmtBRL(1200)}`) && !/parcelamentos/i.test(turn.response.reply)))
+    const inverted = await say('falta quanto do aluguel da casa 2?', carried)
+    out.push(result('NPC-pergunta-invertida-nao-escolhe-parte', inverted, 'Pergunta invertida preserva escolha sem propor nada',
+      inverted.response.mode === 'clarify' && inverted.response.clarification.field === 'recurring-partial'
+      && inverted.response.actions.length === 0 && inverted.response.reply.includes(`Falta receber ${fmtBRL(1200)}`)))
+    const selected = await say('parte', { pending: turn.response.actions, focus: turn.focus, draft: turn.draft || undefined,
+      pendingClarification: turn.response.mode === 'clarify' ? turn.response.clarification : undefined })
+    const action = selected.response.actions[0]?.action
+    out.push(result('NPC-escolhe-parte-depois-da-pergunta', selected, 'Proposta de R$ 600 para Casa 2, sem registrar antes de confirmar',
+      selected.response.mode === 'propose_actions' && selected.response.actions.length === 1 && action?.kind === 'income'
+      && action.amount === 600 && action.origin === 'Casa 2' && action.date === today && state.transactions.length === 0))
+    const pending = { pending: selected.response.actions, focus: selected.focus, draft: selected.draft || undefined }
+    const history = await say(question, pending)
+    const preview = await say('contando a proposta quanto falta do aluguel da casa 2?', pending)
+    out.push(result('NPC-historico-e-simulacao', { history, preview }, 'R$ 1.200 no histórico, R$ 600 só se confirmar a parte',
+      history.response.actions.length === 0 && history.keepPending === true && history.response.reply.includes(`Falta receber ${fmtBRL(1200)}`)
+      && /aguarda confirma/i.test(history.response.reply) && preview.response.actions.length === 0 && preview.keepPending === true
+      && /se você confirmar/i.test(preview.response.reply) && preview.response.reply.includes(`Falta receber ${fmtBRL(600)}`)))
+    const applied = applyBatchPure(state, selected.response.actions, { now: { date: today, time: '12:00' } })
+    const after = await say(question, { state: applied.state, focus: history.focus })
+    out.push(result('NPC-historico-so-baixa-apos-confirmar', { results: applied.results, after }, 'Uma receita e R$ 600 em aberto depois de confirmar',
+      applied.applied && applied.state.transactions.length === 1 && after.response.actions.length === 0
+      && after.response.reply.includes(`Falta receber ${fmtBRL(600)}`) && !/se você confirmar/i.test(after.response.reply)))
+    for (const [i, message] of [
+      'recebi 600 da casa 2 hoje e quanto falta do aluguel?',
+      'recebi 600 da casa 2 hoje, quanto falta a casa 2 me pagar de aluguel?',
+      'recebi seiscentos da casa 2 hoje e qnto falta do aluguel da casa 2',
+    ].entries()) {
+      const mixed = await say(message)
+      const a = mixed.response.actions[0]?.action
+      out.push(result('NPC-registro-e-pergunta-' + i, { message, mixed }, 'Só R$ 600 propostos e o restante é condicional',
+        mixed.response.mode === 'answer_and_actions' && mixed.response.actions.length === 1 && a?.kind === 'income'
+        && a.amount === 600 && a.origin === 'Casa 2' && a.date === today && state.transactions.length === 0
+        && /se você confirmar/i.test(mixed.response.reply) && !/parcelamentos/i.test(mixed.response.reply)
+        && mixed.response.reply.includes(`Falta receber ${fmtBRL(600)}`)))
+    }
+    const unrelated = await say('gastei 20 no mercado e quanto falta do aluguel?')
+    out.push(result('NPC-nao-confunde-despesa-com-origem', unrelated, 'Só o mercado é proposto e pergunta qual aluguel',
+      unrelated.response.actions.length === 1 && unrelated.response.actions[0].action.kind === 'expense'
+      && /a receber ou a pagar/i.test(unrelated.response.reply)))
+    const questionFirst = await say('quanto falta do aluguel da casa 2 e gastei 20 no mercado')
+    const expense = questionFirst.response.actions[0]?.action
+    out.push(result('NPC-pergunta-antes-do-registro', questionFirst, 'Consulta Casa 2 e só propõe o gasto separado de R$ 20',
+      questionFirst.response.mode === 'answer_and_actions' && questionFirst.response.actions.length === 1
+      && expense?.kind === 'expense' && expense.amount === 20 && questionFirst.response.reply.includes(`Falta receber ${fmtBRL(1200)}`)))
+  }
+
   return out
 }
 
