@@ -3806,14 +3806,16 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
         ? [{ kind: 'income', amount: 0, category: 'corridas', description: platform || receiptPlatform || workPlatform,
           ...(platform ? { reportedNet: true, feeAlreadyWithheld: true } : {}),
           ...(date?.kind === 'date' ? { date: date.date } : {}) }] : undefined
-      const work = workText && pendingActions
-        ? await orchestrate({ ...input, message: workText, pending: undefined, pendingClarification: undefined, remoteEnabled: false }) : undefined
-      const companions: AssistantCandidateAction[] = work?.response.mode === 'propose_actions' ? work.response.actions : []
-      const keepWork = companions.length > 0 && companions.every(item => item.action.kind === 'work')
+      const companionText = reconciled && 'companionText' in reconciled ? reconciled.companionText : undefined
+      const independentText = companionText || (pendingActions ? workText : undefined)
+      const independent = independentText
+        ? await orchestrate({ ...input, message: independentText, pending: undefined, pendingClarification: undefined, remoteEnabled: false }) : undefined
+      const companions: AssistantCandidateAction[] = independent?.response.mode === 'propose_actions' ? independent.response.actions : []
+      const keepCompanions = companions.length > 0 && (companionText || companions.every(item => item.action.kind === 'work'))
       const previous = input.pending || []
-      const actions = keepWork ? [...previous, ...companions] : []
+      const actions = keepCompanions ? [...previous, ...companions] : []
       return {
-        draft: null, keepPending: true, focus: input.focus, correctedPending: keepWork && previous.length ? actions : undefined,
+        draft: null, keepPending: true, focus: input.focus, correctedPending: keepCompanions && previous.length ? actions : undefined,
         response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions, unresolved: [],
           reply: actions.length ? `${proposalText(actions, input.state)}\n\n${issue}` : issue,
           clarification: { field: pendingActions ? 'exact-amount' : 'reported-total', question: issue, options: [], pendingActions } },

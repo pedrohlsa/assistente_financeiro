@@ -6,6 +6,7 @@ import { readRidePayoutApp } from './platformPayout'
 import { normalizeNumberWords } from './numbers'
 import { readDraftPurchaseDate, type IncompleteIntent } from './drafts'
 import { parseDriverDay } from './semantic/driverDay'
+import { findAllDates } from './dates'
 
 const MONEY = String.raw`(?:r\$\s*)?(\d+(?:[.,]\d+)*)(?!\d|[.,]\d)(?:\s+(?:reais?|contos?|pila))?`
 const INCLUDED_ITEM = String.raw`${MONEY}\s+(?:d[eo]\s+(?:frete|entrega|taxas?|juros|servi[cç]o|gorjetas?)|(?:no|via|por)\s+pix|em\s+dinheiro)\b`
@@ -38,7 +39,7 @@ const INVOICE_LIST_HEAD = /^(?<lead>(?:(?:eu|hoje|hj|ontem|anteontem|j[áa])\s+)
 const INVOICE_LIST_ITEM = new RegExp(String.raw`^(?:mais\s+)?(?:paguei\s+|quitei\s+)?${MONEY}\s+(?:(da\s+fatura|d[aeo]\s+faturas?)\s+)?d[ao]\s+(.+?)$`, 'i')
 const PAYSLIP_NET = new RegExp(String.raw`^(?<lead>(?:(?:eu|hoje|hj|ontem|anteontem)\s+){0,3})(?:(?:a\s+empresa|o\s+patr[ãa]o)\s+)?(?:me\s+)?descont(?:ou|aram)\s+${MONEY}\s+(?:(?:na|em)\s+folha|d[eo]\s+(?:meu\s+)?sal[áa]rio|de\s+(?:inss|irrf))(?:\s+de\s+pagamento)?(?:\s*[,;]\s*(?:e\s+)?|\s+e\s+)(?<when>(?:hoje|hj|ontem|anteontem)\s+)?(?:recebi|caiu|entrou)\s+(?<received>${MONEY})(?:\s+l[íi]quid[oa]s?)?(?:\s+de\s+sal[áa]rio)?(?<after>\s+(?:hoje|hj|ontem|anteontem))?(?<rest>[.!]*|\s+e\s+(?:paguei|gastei|comprei|abasteci)\b[^?]*?)$`, 'i')
 
-type ReconciledTotal = { text?: string; issue?: string; workText?: string; workPlatform?: string; receiptPlatform?: string; dateQuestion?: IncompleteIntent['purchaseDateQuestion'] }
+type ReconciledTotal = { text?: string; issue?: string; workText?: string; workPlatform?: string; receiptPlatform?: string; companionText?: string; dateQuestion?: IncompleteIntent['purchaseDateQuestion'] }
 
 type PaymentShare = { amount: number; card?: string; installments?: string }
 
@@ -234,9 +235,54 @@ function reconcileDriverResult(text: string, today: string): ReconciledTotal | u
   }
 }
 
+const CARD_SETTLEMENT = new RegExp(String.raw`^(?<lead>(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*)(?<verb>vendi|faturei|passei)\s+(?<gross>${MONEY})(?<subject>[^?;!]*?)\s+(?:e\s+)?(?:a\s+)?m[aá]quin(?:inha|a)\s+(?:reteve|descontou|tirou|cobrou)\s+(?<fee>${MONEY})(?:\s+d[ae]\s+taxa)?[\s,]+(?:e\s+)?(?<when>(?:(?:hoje|hj|ontem|anteontem)\s+)?)(?:caiu|ca[ií]ram|entrou|entraram|recebi|recebemos)\s+(?<net>${MONEY})(?<rest>.*)$`, 'i')
+const AFTER_CARD_SETTLEMENT = /(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?=(?:tamb[ée]m\s+)?(?:paguei|gastei|comprei|recebi|vendi|faturei|quanto|qual)\b)/i
+const SETTLEMENT_PLACE = /^(?:(?:l[ií]quidos?|na\s+(?:minha\s+)?conta|(?:no|por|via)\s+pix)\s*)*$/i
+
+function reconcileBusinessCardReceipt(text: string, today: string): ReconciledTotal | undefined {
+  const known = text.match(CARD_SETTLEMENT)?.groups
+  if (!known || [known.gross, known.fee, known.net].some(value => /,\d{3,}/.test(value))) return undefined
+  const [gross, fee, net] = [known.gross, known.fee, known.net].map(parseMoney)
+  if (!(gross > 0 && fee > 0 && net > 0)) return undefined
+
+  const account = normalizeName(known.lead + known.subject)
+  const soldDates = findAllDates(account, today)
+  const withoutDates = (said: string, dates: ReturnType<typeof findAllDates>) =>
+    dates.reduceRight((current, date) => current.slice(0, date.start) + ' ' + current.slice(date.end), said)
+  if (/\d|\b(?:nao|nem|ou|se|paguei|gastei|comprei|recebi|estorn\w*)\b/.test(withoutDates(account, soldDates))) return undefined
+  const products = /\b(?:produtos?|vendas?)\b/.test(account)
+  const services = /\b(?:atendimentos?|servicos?|cilios|sobrancelhas?)\b/.test(account)
+  if ((products && services) || (!products && !services && normalizeName(known.verb) !== 'vendi')) return undefined
+  const subject = services ? 'atendimentos' : 'produtos vendidos'
+
+  const separator = known.rest.search(AFTER_CARD_SETTLEMENT)
+  const end = separator < 0 ? known.rest.length : separator
+  const receiptDetails = (known.when + known.rest.slice(0, end)).trim().replace(/[,.!]+$/, '')
+  const receiptDates = findAllDates(receiptDetails, today)
+  const residue = withoutDates(receiptDetails, receiptDates).trim().replace(/\s+/g, ' ')
+  if (!SETTLEMENT_PLACE.test(residue)) return undefined
+  const tail = known.rest.slice(end)
+  const date = receiptDates.length === 1 ? receiptDates[0] : undefined
+  const amountDue = cents(gross) - cents(fee)
+  if (amountDue !== cents(net)) {
+    const companion = tail.replace(/^[\s,;]*(?:e\s+)?(?:tamb[ée]m\s+)?/i, '')
+    return {
+      issue: `O valor bruto de ${fmtBRL(gross)} menos a taxa de ${fmtBRL(fee)} dá ${fmtBRL(amountDue / 100)}, e você mencionou que entraram ${fmtBRL(net)}. Qual foi o valor efetivamente creditado e em que dia entrou?`,
+      companionText: companion ? `${date?.kind === 'date' && !findAllDates(companion, today).length ? date.date + ' ' : ''}${companion}` : undefined,
+    }
+  }
+  const payment = `recebi ${net.toFixed(2).replace('.', ',')} líquido de ${subject} já descontando ${fee.toFixed(2).replace('.', ',')} de taxa`
+  if ((receiptDates.length && date?.kind !== 'date') || (!date && soldDates.length)) {
+    return { text: payment + tail, dateQuestion: { question: 'Em que dia esse repasse entrou na sua conta?', options: [] } }
+  }
+  return { text: `${date?.kind === 'date' ? date.date + ' ' : ''}${payment}${tail}` }
+}
+
 /** Totais declarados e parcelas inclusas explicam os itens de um relato. */
 export function reconcileSpokenTotals(message: string, today: string, driver: boolean, cardNames: string[], business = false): ReconciledTotal | undefined {
   const text = normalizeNumberWords(message).text.trim()
+  const settlement = business ? reconcileBusinessCardReceipt(text, today) : undefined
+  if (settlement) return settlement
   const payslip = text.match(PAYSLIP_NET)?.groups
   if (payslip) {
     const date = (payslip.after || payslip.when || payslip.lead).trim()

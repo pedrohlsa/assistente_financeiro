@@ -64,7 +64,7 @@ export function parseBusinessServiceUnit(input: string): ParsedAction | undefine
   }
 }
 
-const SALON_CREDIT_START = new RegExp(String.raw`^(?:(?:eu|ja)\s+)*(?:recebi|recebemos|entrou|entraram|caiu|cairam|(?:a\s+)?maquininha\s+(?:depositou|repassou|creditou))\s+(?:r\$\s*)?${NUM}(?:\s+${MOEDA})?\s+`)
+const SALON_CREDIT_START = new RegExp(String.raw`^(?:em\s+)?(?:(?:eu|ja)\s+)*(?:recebi|recebemos|entrou|entraram|caiu|cairam|(?:a\s+)?maquininha\s+(?:depositou|repassou|creditou))\s+(?:r\$\s*)?${NUM}(?:\s+${MOEDA})?\s+`)
 const SALON_CREDIT_SUBJECT = /^(?:liquidos?\s+)?(?:de|do|da|dos|das|pel[ao]s?)\s+(atendimentos?|cilios|extensao\s+de\s+cilios|servicos?|vendas?(?:\s+de\s+produtos?)?|produtos?(?:\s+vendidos?)?)(?:\s+(?:liquidos?|na\s+(?:minha\s+)?conta|no\s+meu\s+caixa))*$/
 const FEE_AMOUNT = String.raw`(?:r\$\s*)?${NUM}(?:\s+${MOEDA})?`
 const MACHINE_DEDUCTION = String.raw`(?:liquidos?\s+d[aeo]|(?:ja\s+)?(?:descont(?:ad[oa]s?|ando|ou|aram)|tirando|retid[oa]s?))`

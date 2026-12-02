@@ -43,5 +43,7 @@
 | “Quais aluguéis estão atrasados amanhã” | Respondeu o total gasto deste mês. | A frase pede uma projeção com hipótese sobre o que pode ser recebido até amanhã. |
 | “E contando a proposta”, depois de consultar a proporção do salário gasta na feira com uma despesa na tela | Caiu na ajuda genérica. | A continuação deve usar o filtro em foco e apresentar a prévia sem gravar a proposta. |
 | “E quanto sobrou do salário ontem”, depois de consultar a participação do Mercado | Repetiu os 12% do Mercado. | Sobra é outra medida. O extrato pode mostrar a diferença aritmética entre salário e gastos confirmados, mas não a origem de cada pagamento. |
-| “Faturei 200 em atendimentos a maquininha reteve 12 caiu 188 na conta ontem” | Propôs R$ 200 e R$ 188 como duas receitas. | Os três números podem reconciliar um único repasse. A data do crédito é a data da entrada. |
 | “Vendi 200 de produtos no cartão ontem com taxa de 12 ainda não caiu” | Propôs despesa de R$ 200 e perguntou pela taxa. | A venda ainda pendente deve ficar fora do caixa. |
+| “Faturei 200 de atendimentos a maquininha reteve 12 ficou 188 líquido” | Propôs R$ 200 brutos e perguntou pelos outros dois valores. | “Ficou líquido” não basta para saber se o repasse entrou. |
+| “Na verdade entrou 189 e cinquenta”, corrigindo um repasse líquido na proposta | Corrigiu para R$ 189,00. | A variante “na verdade foi” preserva os centavos. A forma “entrou” ainda separa o número ditado. |
+| “A Ana pagou 200 dos cílios no cartão ontem e entrou 188 hoje” | Propôs R$ 188 hoje e exibiu um aviso de movimentação de terceiros. | O crédito é do salão, mas o vínculo com a cliente se perdeu. |

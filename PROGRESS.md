@@ -8419,3 +8419,10 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Entrou 188 líquido de atendimentos descontaram 12 reais da maquininha” agora propõe um recebimento de R$ 188. A taxa retida fica incorporada ao valor líquido e deixa de gerar uma pergunta sobre R$ 12.
 - “A maquininha depositou 188 líquido de produtos vendidos hoje já descontou doze de taxa” propunha uma saída. Agora propõe R$ 188 de Venda de produtos para hoje. Valores por extenso e centavos preservam a precisão.
 - Uma compra de cola ou uma mensalidade paga à parte continua como despesa independente. “Com uma taxa de 12” sem explicar a cobrança ainda pede esclarecimento. A correção de valor no turno seguinte mantém a natureza líquida e a data.
+
+### Conciliação de faturamento bruto, taxa e crédito no salão (PAW)
+
+- “Faturei 200 em atendimentos a maquininha reteve 12 caiu 188 na conta ontem” propunha duas receitas, R$ 200 e R$ 188. Agora propõe um repasse líquido de R$ 188 ontem.
+- “Vendi 200 de produtos no cartão ontem a máquina tirou 12 caiu 188 hoje” usa o dia do crédito e classifica em Venda de produtos. A versão ditada com R$ 11,50 de taxa preserva R$ 188,50 líquidos.
+- Se a taxa e o crédito divergem dos R$ 200 brutos, o app mostra a diferença e pede confirmação do valor efetivamente creditado. A compra de cola permanece na proposta separada.
+- Se só a venda tem data informada, o chat pergunta quando o repasse entrou. “Hoje” completa a proposta com a data e a categoria corretas. A correção “na verdade foi cento e oitenta e nove e cinquenta” conserva o dia e a natureza da receita.

@@ -17300,6 +17300,72 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && net?.kind === 'income' && net.amount === 189.5 && net.reportedNet === true && net.date === yesterday))
   }
 
+  // PAW — faturamento bruto, taxa retida e crédito descrevem um repasse.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const show = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const cases = [
+      ['faturei 200 em atendimentos a maquininha reteve 12 caiu 188 na conta ontem', 188, yesterday, 'atendimentos'],
+      ['vendi 200 no cartão e a maquininha descontou 12 caiu 188 hoje', 188, today, 'venda-produtos'],
+      ['vendi 200 de produtos no cartão ontem a máquina tirou 12 caiu 188 hoje', 188, today, 'venda-produtos'],
+      ['faturei duzentos em atendimentos ontem a maquininha descontou doze e caiu cento e oitenta e oito hoje', 188, today, 'atendimentos'],
+      ['vendi duzentos reais em produtos a maquininha reteve onze e cinquenta caiu cento e oitenta e oito e cinquenta ontem', 188.5, yesterday, 'venda-produtos'],
+      ['passei 200 de atendimentos no cartão ontem a maquininha reteve 12 e hoje recebi 188', 188, today, 'atendimentos'],
+      ['faturei 200 bruto em atendimentos ontem a maquininha descontou 12 e recebi 188 no pix hoje', 188, today, 'atendimentos'],
+    ] as const
+    for (const [i, [message, amount, date, category]] of cases.entries()) {
+      const { response } = await show(message)
+      const action = response.actions[0]?.action
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result(`PAW-repasse-unico-${i}`, { message, response, applied: applied.state.transactions }, { amount, date, category },
+        response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === 'income' && action.reportedNet === true
+        && action.amount === amount && action.date === date && action.category === category && state.transactions.length === 0
+        && applied.state.transactions.length === 1 && applied.state.transactions[0].amount === amount))
+    }
+    const casesMixed = [
+      [cases[0][0] + ' e paguei 30 de cola', 'atendimentos', 30, 'material-produtos', yesterday],
+      ['vendi 200 de produtos a maquininha reteve 12 e entrou 188 hoje e paguei 12 de aluguel da maquininha à parte', 'venda-produtos', 12, 'despesas-salao', today],
+    ] as const
+    for (const [i, [message, incomeGroup, cost, costGroup, date]] of casesMixed.entries()) {
+      const { response } = await show(message)
+      out.push(result(`PAW-repasse-unico-companheiro-${i}`, { message, response }, 'Um repasse e uma saída independente',
+        response.mode === 'propose_actions' && response.actions.length === 2
+        && response.actions.some(({ action }) => action.kind === 'income' && action.amount === 188 && action.reportedNet
+          && action.category === incomeGroup && action.date === date)
+        && response.actions.some(({ action }) => action.kind === 'expense' && action.amount === cost && action.category === costGroup)))
+    }
+    const mismatch = await show('vendi 200 de produtos no cartão ontem a maquininha reteve 12 caiu 190 hoje')
+    out.push(result('PAW-repasse-unico-divergente', mismatch, 'Mostra a diferença entre R$ 188 e R$ 190 e esclarece antes da proposta',
+      mismatch.response.mode === 'clarify' && mismatch.response.actions.length === 0
+      && mismatch.response.reply.includes(fmtBRL(188)) && mismatch.response.reply.includes(fmtBRL(190))))
+    const mismatchWithCost = await show('faturei 200 em atendimentos a maquininha reteve 12 caiu 190 na conta ontem e paguei 30 de cola')
+    out.push(result('PAW-repasse-unico-divergente-despesa', mismatchWithCost, 'A divergência espera esclarecimento e a despesa de R$ 30 é preservada',
+      mismatchWithCost.response.mode === 'clarify' && mismatchWithCost.response.actions.length === 1
+      && mismatchWithCost.response.actions[0].action.kind === 'expense'
+      && mismatchWithCost.response.actions[0].action.amount === 30 && mismatchWithCost.response.actions[0].action.date === yesterday))
+    const missing = await show('vendi 200 de produtos no cartão ontem a maquininha reteve 12 caiu 188')
+    const dated = await show('hoje', missing)
+    const datedIncome = dated.response.actions[0]?.action
+    out.push(result('PAW-repasse-unico-esclarece-data', { missing, dated }, 'A data da venda não data o repasse',
+      missing.response.mode === 'clarify' && missing.response.actions.length === 0
+      && dated.response.mode === 'propose_actions' && dated.response.actions.length === 1 && datedIncome?.kind === 'income'
+      && datedIncome.amount === 188 && datedIncome.category === 'venda-produtos' && datedIncome.date === today))
+    const companion = await show('recebi 200 de atendimentos no pix e 188 de produtos no cartão ontem')
+    out.push(result('PAW-repasse-unico-duas-entradas', companion, 'Duas entradas explícitas sem vínculo de taxa',
+      companion.response.mode === 'propose_actions' && companion.response.actions.length === 2
+      && companion.response.actions.every(({ action }) => action.kind === 'income')))
+    const corrected = await show('na verdade foi cento e oitenta e nove e cinquenta', await show(cases[1][0]))
+    const action = corrected.response.actions[0]?.action
+    out.push(result('PAW-repasse-unico-corrige', corrected, 'Atualiza o crédito líquido para R$ 189,50 com data e categoria intactas',
+      corrected.response.mode === 'propose_actions' && corrected.response.actions.length === 1 && action?.kind === 'income'
+      && action.amount === 189.5 && action.category === 'venda-produtos' && action.date === today && action.reportedNet === true))
+  }
+
   return out
 }
 
