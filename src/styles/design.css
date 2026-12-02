@@ -731,3 +731,41 @@ button:disabled {
 .goal-pace.calm, .goal-pace.invite { background: var(--bg-soft); }
 /* Seção aberta por link direto (Configurações?secao=…) não cola na borda. */
 [id^="secao-"] { scroll-margin-top: 12px; }
+
+/* Tela inicial simples (perfis que não são motorista): o saldo primeiro,
+   botões grandes, blocos curtos. Alvos de toque de 56px ou mais. */
+.home-simple { display: flex; flex-direction: column; gap: 14px; }
+.home-simple > .card + .card { margin-top: 0; }
+.home-balance {
+  display: flex; flex-direction: column; gap: 8px; padding: 20px;
+  border-radius: 22px; background: var(--accent); color: var(--accent-contrast);
+}
+.home-balance-label { font-size: 0.875rem; font-weight: 600; opacity: 0.85; }
+.home-balance-value { font-size: 2.3rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; overflow-wrap: anywhere; }
+.home-balance p { margin: 0; font-size: 0.9rem; line-height: 1.45; opacity: 0.92; }
+.home-balance .home-balance-alert { font-weight: 700; opacity: 1; }
+.home-balance-input { font-size: 1.6rem; font-weight: 800; max-width: 240px; }
+.home-balance-edit {
+  align-self: flex-start; margin-top: 2px; border: none; border-radius: 999px; padding: 9px 15px; min-height: 40px;
+  background: color-mix(in srgb, var(--accent-contrast) 18%, transparent); color: var(--accent-contrast);
+  font: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer;
+}
+.home-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.home-action {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px;
+  min-height: 76px; padding: 12px 16px; border-radius: 18px; border: 2px solid transparent;
+  font: inherit; font-size: 1.05rem; font-weight: 800; text-align: left; cursor: pointer;
+}
+.home-action.in { background: var(--positive); color: #fff; }
+.home-action.out { background: var(--surface); color: var(--danger, #8a3b2c); border-color: var(--border); }
+.home-action-main { flex-direction: row; align-items: center; justify-content: center; gap: 10px; min-height: 64px; background: var(--positive); color: #fff; font-size: 1.1rem; }
+.home-action.home-action-soft { min-height: 56px; background: var(--surface); border-color: var(--border); }
+.home-action.home-action-soft.in { color: var(--positive); }
+.home-block { display: flex; flex-direction: column; gap: 10px; }
+.home-block h2 { margin: 0; font-size: 1rem; }
+.home-block .spread { gap: 12px; }
+.home-block .spread > span { min-width: 0; }
+.home-month-total { font-size: 1.2rem; }
+.home-agenda-item { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.home-agenda-item:last-child { border-bottom: none; padding-bottom: 0; }
+.home-agenda-item .btn { align-self: flex-start; }

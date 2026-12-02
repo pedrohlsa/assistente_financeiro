@@ -17,7 +17,8 @@ import { GoalPaceNotice } from './GoalPaceNotice'
 
 const PAYMENTS = ['Dinheiro', 'Pix', 'Débito', 'Crédito', 'Outro']
 
-export function TransactionForm({ type: initialType, onDone }: { type?: CategoryType; onDone: () => void }) {
+/** `service`: o "Fiz um atendimento" da tela inicial do salão — entrada em Atendimentos, com serviço e cliente. */
+export function TransactionForm({ type: initialType, onDone, service }: { type?: CategoryType; onDone: () => void; service?: boolean }) {
   const { state, dispatch } = useStore()
   const toast = useToast()
   const driverMode = isDriver(state.settings)
@@ -37,39 +38,44 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
   const suggested = cats.some(c => c.id === guess) ? guess : undefined
   const today = todayISO()
   const dateValid = validPaymentDate(date, today)
+  const origemRotulo = driverMode ? 'Origem / fonte (opcional)'
+    : service || (businessMode && type === 'income') ? 'Cliente (opcional)'
+      : type === 'income' ? 'De onde veio (opcional)' : 'Para quem ou para onde (opcional)'
 
   const save = () => {
     const v = parseMoney(amount)
     if (!(v > 0) || !validPaymentDate(date)) return
     const tx: Transaction = {
       id: uid(), type, amount: v,
-      category: category || suggested || initialCategory(state.categories,state.settings,type,type==='income'?defaultIncomeCategory(state.settings):'outros-out'),
+      category: service ? 'atendimentos' : category || suggested || initialCategory(state.categories,state.settings,type,type==='income'?defaultIncomeCategory(state.settings):'outros-out'),
       description: description || undefined, origin: origin || undefined,
       date, time: date === todayISO() ? nowPaymentTime() : undefined, paymentMethod: payment, note: note || undefined, source: 'manual',
       profileAtCreation: state.settings.profile,
     }
     dispatch({ type: 'addTx', tx })
-    toast({ text: `${fmtBRL(v)} ${type === 'income' ? 'adicionados' : 'registrados'}.`, undo: () => dispatch({ type: 'removeTx', id: tx.id }) })
+    toast({ text: driverMode ? `${fmtBRL(v)} ${type === 'income' ? 'adicionados' : 'registrados'}.` : `${fmtBRL(v)} ${type === 'income' ? 'somados ao' : 'tirados do'} saldo.`, undo: () => dispatch({ type: 'removeTx', id: tx.id }) })
     onDone()
   }
 
   return (
     <div className="stack">
-      <div className="chips">
-        <button className={`chip ${type === 'income' ? 'active' : ''}`} onClick={() => { setType('income'); setCategory('') }}>Receita</button>
-        <button className={`chip ${type === 'expense' ? 'active' : ''}`} onClick={() => { setType('expense'); setCategory('') }}>Despesa</button>
-      </div>
+      {/* Fora do motorista, "Entrou/Saiu" no lugar de "Receita/Despesa": quem
+          não é do ramo não fala assim (motorista segue igual, regra 2). */}
+      {!service && <div className="chips">
+        <button className={`chip ${type === 'income' ? 'active' : ''}`} onClick={() => { setType('income'); setCategory('') }}>{driverMode ? 'Receita' : 'Entrou'}</button>
+        <button className={`chip ${type === 'expense' ? 'active' : ''}`} onClick={() => { setType('expense'); setCategory('') }}>{driverMode ? 'Despesa' : 'Saiu'}</button>
+      </div>}
       <div className="field">
         <label>Valor (R$)</label>
         <MoneyInput aria-label="Valor (R$)" autoFocus value={amount} onChange={setAmount} style={{ fontSize: '1.4rem', fontWeight: 700 }} />
       </div>
       <div className="field">
-        <label>Descrição {suggested && !category && <span className="tiny">→ sugestão: {state.categories.find(c => c.id === suggested)?.name}</span>}</label>
+        <label>{service ? 'Qual serviço?' : driverMode ? 'Descrição' : 'O que foi?'} {!service && suggested && !category && <span className="tiny">→ sugestão: {state.categories.find(c => c.id === suggested)?.name}</span>}</label>
         <input className="input" placeholder={type === 'income'
           ? (businessMode?'Ex.: extensão de cílios':driverMode ? 'Ex.: corridas da tarde' : 'Ex.: aluguel ou salário')
           : (businessMode?'Ex.: cola para cílios':driverMode ? 'Ex.: gasolina no posto' : 'Ex.: mercado ou farmácia')} value={description} onChange={e => setDescription(e.target.value)} />
       </div>
-      <div className="field">
+      {!service && <div className="field">
         <label>Categoria</label>
         {/* Em fila que rola para o lado, só duas categorias apareciam e o resto
             ficava escondido de quem não sabe arrastar. Motorista segue igual. */}
@@ -80,10 +86,10 @@ export function TransactionForm({ type: initialType, onDone }: { type?: Category
             </button>
           ))}
         </div>
-      </div>
+      </div>}
       <div className="field">
-        <label>Origem / fonte (opcional)</label>
-        <input aria-label="Origem / fonte (opcional)" className="input" placeholder={type === 'income' ? 'ex.: Casa 1, Cliente João, Empresa X' : 'ex.: Casa 1'} value={origin} onChange={e => setOrigin(e.target.value)} />
+        <label>{origemRotulo}</label>
+        <input aria-label={origemRotulo} className="input" placeholder={service || (businessMode && type === 'income') ? 'ex.: Joana' : type === 'income' ? 'ex.: Casa 1, Cliente João, Empresa X' : 'ex.: Casa 1'} value={origin} onChange={e => setOrigin(e.target.value)} />
       </div>
       {!showMore && <button className="link" onClick={() => setShowMore(true)}>+ data, pagamento e observação</button>}
       {showMore && (

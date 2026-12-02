@@ -8459,3 +8459,19 @@ Relato com prints: a compra no crédito só oferecia "Material e produtos" e "De
 - **Saldo em conta**: o cadastro pergunta "Quanto você tem na conta hoje (R$)?" (opcional, no passo da prioridade, grava `balance` + `balanceAsOf`). Fora do motorista, o cartão do saldo é a primeira coisa da tela inicial; antes ficava abaixo do lucro e do atalho do assistente.
 - No navegador (5202, 375 px): cadastro como Negócio próprio com R$ 1.200 → tela inicial começa por "Saldo em conta R$ 1.200,00"; no chat, a sugestão some com a proposta e volta depois de "Ok, descartei"; a nova despesa mostra as 10 categorias, as do salão primeiro.
 
+### Tela inicial simples (01/12, Claude)
+
+Rascunho clicável aprovado pelo usuário ("curti muito, pode ir"): https://claude.ai/artifact/86DGNvX3NchaMgjGegwQCh. Vale para todos os perfis que não são motorista; o motorista continua com a tela, a barra e o + de antes (regra 2), conferido no navegador.
+
+- **`components/HomeSimple.tsx`**, chamado por `Home.tsx` antes da tela do motorista:
+  - saldo em destaque ("Na sua conta agora"), com a frase da semana (`weekSentence`), aviso de falta quando a cobertura de 7 dias não fecha, e "Corrigir/Informar o saldo" ali mesmo;
+  - botões grandes "Entrou dinheiro" e "Saiu dinheiro" (no salão, também "Fiz um atendimento": `TransactionForm` com `service`, que grava em Atendimentos e pede serviço e cliente);
+  - lembrete de backup e "Para confirmar" (`PendingRecurrings`);
+  - no salão, "Hoje na agenda" com "Terminei e recebi" (conclui o horário e lança a entrada com o valor combinado, com Desfazer);
+  - "Este mês" em três números (Entrou, Saiu, Sobrou/Faltou) e, no salão, "Este mês no salão" (entrou com N atendimentos — `salonServicesThisMonth`, as "3 manicures" contam três —, gastos com material e salão, Lucro/Prejuízo);
+  - "Ver mais": quanto cada fonte rendeu em 3 meses, já tirando o gasto registrado com o nome dela (`resultByOrigin`); atalhos "Dinheiro que entra todo mês", "Conta que vence todo mês" e "Uma meta para juntar dinheiro"; e TUDO que a tela antiga mostrava (meta mensal, próximas entradas e contas, previsão, painel do salão, alertas, dicas).
+- **Palavras**: fora do motorista, o formulário diz "Entrou/Saiu", "O que foi?", "De onde veio", "Para quem ou para onde" e "Cliente"; o card de pendência diz "Para confirmar … Já caiu na conta?", com "Sim, caiu", "Caiu outro valor", "Ainda não" e "Não vai cair este mês" (contas: "Já pagou?" …); a aba "Movim." virou "Extrato"; o + some da tela inicial (os botões grandes fazem o papel dele) e, no extrato, diz "Entrou dinheiro"/"Saiu dinheiro".
+- Bloco `HOM-` (4 casos), sem o módulo o arquivo nem carregava.
+- No navegador (5202, dados fictícios, 375 px): pai — saldo, "entra R$ 1.750,00 (Aluguel Casa 2) e vence R$ 120,00 (IPTU Casa 1)", "Sim, caiu" tira o aluguel da frase, "Ver mais" com Casa 1 R$ 5.400 e Casa 2 R$ 2.850; mãe — "Terminei e recebi" marca "Recebido e somado ao saldo" e o mês vai a 4 atendimentos, prejuízo dito como "Prejuízo"; motorista — tela, "Movim." e + iguais.
+- Visto e não mexido: o formulário aberto por "Entrou dinheiro" ainda mostra o seletor Entrou/Saiu no topo (deixa trocar se tocou no botão errado). As outras telas (Extrato, Mais, Planejamento, Cartões) ainda usam o vocabulário antigo — próxima rodada da reformulação.
+

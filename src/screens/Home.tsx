@@ -14,6 +14,7 @@ import PendingRecurrings from '../components/PendingRecurrings'
 import { uid } from '../utils/format'
 import { BusinessHome } from '../components/BusinessHome'
 import { BackupReminder } from '../components/BackupReminder'
+import { HomeSimple } from '../components/HomeSimple'
 import { goalCadenceOf, isDriver as isDriverProfile } from '../services/profile'
 
 const ALL_CARDS: { id: string; label: string; value: (s: any, ts: any, kc: any) => string }[] = [
@@ -171,44 +172,58 @@ export default function Home() {
       </div>
   )
 
-  return (
-    <div className="fade-slide home-page">
-      <div className="home-date"><CalendarDays size={15}/>{new Date(todayISO()+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})}</div>
-      <div className="spread" style={{ marginBottom: 4 }}>
-        <h1>{greeting()}{state.settings.name ? `, ${state.settings.name}` : ''}</h1>
-        {state.settings.demo && <span className="badge warn">demo</span>}
-      </div>
-      {/* Gestor de dinheiro: fora do motorista, o saldo da conta é a primeira
-          coisa da tela. Ficava abaixo do lucro e do atalho do assistente, e quem
-          procurava "quanto eu tenho" não achava (regra 2: o motorista segue igual). */}
-      {!isDriver && saldoEmConta}
-      <section className="home-hero">
-        {isDriver ? <><StatTile label={'Meta '+cadenceLabel} value={hasTarget?<CountedMoney amount={cadenceGoal}/>:state.settings.monthlyProfitTarget>0?'Defina seus dias de trabalho':'Defina seu objetivo'}/>{hasTarget && <p>Faltam <strong>{fmtBRL(Math.max(0,cadenceGoal-cadenceStats.profit))}</strong> em lucro realizado.</p>}</> :
-          msg.profitGoal ? <><StatTile label="Lucro do salão no mês" value={<CountedMoney amount={msg.profitGoal.realized}/>}/><Link to="/agenda"><CalendarDays size={17}/>{appointments.length} atendimento{appointments.length===1?'':'s'} hoje</Link></>:
-          <StatTile label={sobra>=0?'Sobra do mês':'Déficit do mês'} value={<CountedMoney amount={Math.abs(sobra)}/>} change={hasTarget?'Meta mensal para guardar · '+fmtBRL(msg.target):undefined}/>}
-        {!hasTarget && <Link to="/config"><Target size={16}/>{isDriver?(state.settings.monthlyProfitTarget>0?'Marcar dias de trabalho':'Configurar objetivo'):'Defina seu objetivo'}</Link>}
-      </section>
-      <BackupReminder />
-      {priorityLink && <Link className="priority-link" to={priorityLink[0]}><CreditCard size={18}/><span>{priorityLink[1]}</span>→</Link>}
-      <Link className="assistant-shortcut" to="/assistente"><Sparkles size={18}/><span><strong>Falar com o assistente</strong><small>{msg.profitGoal?'“Fiz uma extensão de cílios por 180”':isDriver?'“Fiz 320 de corridas hoje”':'“Quanto sobrou este mês?”'}</small></span></Link>
-      {isDriver && saldoEmConta}
-
-      {/* CONFIRMAÇÃO DE RECORRENTES — nada é lançado sozinho (14.2) */}
-      <PendingRecurrings />
-
-      {msg.profitGoal && <BusinessHome goal={msg.profitGoal} />}
-
-      {!hasData && !msg.profitGoal && (
-        <div className="card">
-          <EmptyState scene="movimentos" text="Seu financeiro está quietinho por aqui." cta="Adicionar primeira movimentação" onCta={() => navigate('/assistente')} />
-          {/* Dados de demonstração são ferramenta de desenvolvimento — nunca
-              aparecem na experiência normal do usuário final. */}
-          {import.meta.env.DEV && (
-            <button className="btn btn-soft btn-block" onClick={() => dispatch({ type: 'loadDemo' })}>Ver com dados de demonstração (dev)</button>
-          )}
+  const alertas = (
+    <>
+      {/* ALERTAS */}
+      {state.settings.notifications && alerts.map(a => (
+        <div key={a.id} className="card" style={{ padding: '13px 16px' }}>
+          <div className="row">
+            <span className="alert-icon" aria-hidden="true">{alertIcon(a.id)}</span>
+            <div className="grow">
+              <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>{a.title}</div>
+              <div className="tiny">{a.text}</div>
+            </div>
+          </div>
         </div>
+      ))}
+    </>
+  )
+  const dicas = (
+    <>
+      {/* INSIGHTS (seção 15) */}
+      {insights.length > 1 && (
+        <>
+          <div className="section-title"><h2>Insights</h2><Link to="/analises">Ver análises</Link></div>
+          <div className="stack">
+            {insights.slice(1).map(i => (
+              <div key={i.id} className="card" style={{ padding: '14px 16px' }}>
+                <div className="row">
+                  <span style={{ fontSize: '1.25rem' }}><ChartNoAxesColumn size={20}/></span>
+                  <div className="grow">
+                    <div className="spread">
+                      <span style={{ fontWeight: 650, fontSize: '0.9rem' }}>{i.title}</span>
+                      <span className={`badge ${i.tone === 'positive' ? 'pos' : i.tone === 'negative' ? 'neg' : i.tone === 'warning' ? 'warn' : 'neutral'}`}>
+                        {i.tone === 'positive' ? 'bom' : i.tone === 'negative' ? 'atenção' : i.tone === 'warning' ? 'alerta' : 'info'}
+                      </span>
+                    </div>
+                    <p className="small muted" style={{ marginTop: 3 }}>{i.text}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
       )}
+    </>
+  )
 
+  // Fora do motorista, a tela inicial simples (rascunho aprovado em 01/12):
+  // saldo, botões grandes, o que pede confirmação e o mês em três números. Tudo
+  // o que esta tela mostrava fica em "Ver mais". O motorista segue igual (regra 2).
+  if (!isDriver) return (
+    <HomeSimple detalhes={<>
+      {priorityLink && <Link className="priority-link" to={priorityLink[0]}><CreditCard size={18}/><span>{priorityLink[1]}</span>→</Link>}
+      {msg.profitGoal && <BusinessHome goal={msg.profitGoal} />}
       {hasData && !isDriver && !msg.profitGoal && (
         <>
           {/* META MENSAL PARA GUARDAR (perfis não-motorista) */}
@@ -381,6 +396,50 @@ export default function Home() {
           )}
         </>
       )}
+      {hasData && alertas}
+      {hasData && dicas}
+      {!hasData && import.meta.env.DEV && (
+        <button className="btn btn-soft btn-block" onClick={() => dispatch({ type: 'loadDemo' })}>Ver com dados de demonstração (dev)</button>
+      )}
+      <Sheet open={savingOpen} onClose={() => setSavingOpen(false)} title="Guardar dinheiro">
+        <SavingForm onDone={() => setSavingOpen(false)} />
+      </Sheet>
+    </>} />
+  )
+
+  return (
+    <div className="fade-slide home-page">
+      <div className="home-date"><CalendarDays size={15}/>{new Date(todayISO()+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})}</div>
+      <div className="spread" style={{ marginBottom: 4 }}>
+        <h1>{greeting()}{state.settings.name ? `, ${state.settings.name}` : ''}</h1>
+        {state.settings.demo && <span className="badge warn">demo</span>}
+      </div>
+      <section className="home-hero">
+        {isDriver ? <><StatTile label={'Meta '+cadenceLabel} value={hasTarget?<CountedMoney amount={cadenceGoal}/>:state.settings.monthlyProfitTarget>0?'Defina seus dias de trabalho':'Defina seu objetivo'}/>{hasTarget && <p>Faltam <strong>{fmtBRL(Math.max(0,cadenceGoal-cadenceStats.profit))}</strong> em lucro realizado.</p>}</> :
+          msg.profitGoal ? <><StatTile label="Lucro do salão no mês" value={<CountedMoney amount={msg.profitGoal.realized}/>}/><Link to="/agenda"><CalendarDays size={17}/>{appointments.length} atendimento{appointments.length===1?'':'s'} hoje</Link></>:
+          <StatTile label={sobra>=0?'Sobra do mês':'Déficit do mês'} value={<CountedMoney amount={Math.abs(sobra)}/>} change={hasTarget?'Meta mensal para guardar · '+fmtBRL(msg.target):undefined}/>}
+        {!hasTarget && <Link to="/config"><Target size={16}/>{isDriver?(state.settings.monthlyProfitTarget>0?'Marcar dias de trabalho':'Configurar objetivo'):'Defina seu objetivo'}</Link>}
+      </section>
+      <BackupReminder />
+      {priorityLink && <Link className="priority-link" to={priorityLink[0]}><CreditCard size={18}/><span>{priorityLink[1]}</span>→</Link>}
+      <Link className="assistant-shortcut" to="/assistente"><Sparkles size={18}/><span><strong>Falar com o assistente</strong><small>{msg.profitGoal?'“Fiz uma extensão de cílios por 180”':isDriver?'“Fiz 320 de corridas hoje”':'“Quanto sobrou este mês?”'}</small></span></Link>
+      {saldoEmConta}
+
+      {/* CONFIRMAÇÃO DE RECORRENTES — nada é lançado sozinho (14.2) */}
+      <PendingRecurrings />
+
+
+      {!hasData && !msg.profitGoal && (
+        <div className="card">
+          <EmptyState scene="movimentos" text="Seu financeiro está quietinho por aqui." cta="Adicionar primeira movimentação" onCta={() => navigate('/assistente')} />
+          {/* Dados de demonstração são ferramenta de desenvolvimento — nunca
+              aparecem na experiência normal do usuário final. */}
+          {import.meta.env.DEV && (
+            <button className="btn btn-soft btn-block" onClick={() => dispatch({ type: 'loadDemo' })}>Ver com dados de demonstração (dev)</button>
+          )}
+        </div>
+      )}
+
 
       {hasData && isDriver && (
         <>
@@ -458,18 +517,7 @@ export default function Home() {
             </div>
           </div>
 
-          {/* ALERTAS */}
-          {state.settings.notifications && alerts.map(a => (
-            <div key={a.id} className="card" style={{ padding: '13px 16px' }}>
-              <div className="row">
-                <span className="alert-icon" aria-hidden="true">{alertIcon(a.id)}</span>
-                <div className="grow">
-                  <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>{a.title}</div>
-                  <div className="tiny">{a.text}</div>
-                </div>
-              </div>
-            </div>
-          ))}
+          {alertas}
 
           {/* RESUMO RÁPIDO (seção 6) — só motorista */}
           {isDriver && (
@@ -500,30 +548,7 @@ export default function Home() {
             </>
           )}
 
-          {/* INSIGHTS (seção 15) */}
-          {insights.length > 1 && (
-            <>
-              <div className="section-title"><h2>Insights</h2><Link to="/analises">Ver análises</Link></div>
-              <div className="stack">
-                {insights.slice(1).map(i => (
-                  <div key={i.id} className="card" style={{ padding: '14px 16px' }}>
-                    <div className="row">
-                      <span style={{ fontSize: '1.25rem' }}><ChartNoAxesColumn size={20}/></span>
-                      <div className="grow">
-                        <div className="spread">
-                          <span style={{ fontWeight: 650, fontSize: '0.9rem' }}>{i.title}</span>
-                          <span className={`badge ${i.tone === 'positive' ? 'pos' : i.tone === 'negative' ? 'neg' : i.tone === 'warning' ? 'warn' : 'neutral'}`}>
-                            {i.tone === 'positive' ? 'bom' : i.tone === 'negative' ? 'atenção' : i.tone === 'warning' ? 'alerta' : 'info'}
-                          </span>
-                        </div>
-                        <p className="small muted" style={{ marginTop: 3 }}>{i.text}</p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
+          {dicas}
 
           {isDriver && avg > 0 && (
             <p className="tiny" style={{ textAlign: 'center', marginTop: 20 }}>

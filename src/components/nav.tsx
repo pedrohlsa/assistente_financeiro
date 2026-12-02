@@ -21,7 +21,9 @@ export function BottomNav() {
   const location = useLocation()
   const { state } = useStore()
   const businessMode = isBusiness(state.settings)
-  const visibleTabs = businessMode ? [tabs[0],{to:'/agenda',label:'Agenda',icon:<CalendarDays/>,ai:false},tabs[2],tabs[1],tabs[4]] : tabs
+  // "Movim." era abreviação de sistema; fora do motorista é o extrato, como no banco (regra 2: motorista igual).
+  const extrato = isDriver(state.settings) ? tabs[1] : { ...tabs[1], label: 'Extrato' }
+  const visibleTabs = businessMode ? [tabs[0],{to:'/agenda',label:'Agenda',icon:<CalendarDays/>,ai:false},tabs[2],extrato,tabs[4]] : [tabs[0], extrato, tabs[2], tabs[3], tabs[4]]
   // Uma decisão só, tomada em `services/navigation.ts`. `NavLink` foi trocado
   // por `Link` de propósito: o `isActive` dele é uma SEGUNDA fonte de verdade,
   // e as telas abertas pela aba "Mais" não têm rota própria na barra.
@@ -64,6 +66,9 @@ function actionsForRoute(path: string, isDriver: boolean): FabAction[] | null {
     { label: 'Adicionar despesa', icon: <Receipt size={20}/>, kind: 'expense' },
   ]
 
+  // Fora do motorista, a tela inicial já tem os botões grandes ("Entrou
+  // dinheiro", "Saiu dinheiro"): o + repetia o menu e cobria o conteúdo.
+  if (path === '/' && !isDriver) return null
   if (path === '/') {
     return [
       ...money,
@@ -83,8 +88,8 @@ function actionsForRoute(path: string, isDriver: boolean): FabAction[] | null {
   }
   if (path.startsWith('/movimentacoes')) {
     return [
-      { label: 'Receita', icon: <Banknote size={20}/>, kind: 'income' },
-      { label: 'Despesa', icon: <Receipt size={20}/>, kind: 'expense' },
+      { label: isDriver ? 'Receita' : 'Entrou dinheiro', icon: <Banknote size={20}/>, kind: 'income' },
+      { label: isDriver ? 'Despesa' : 'Saiu dinheiro', icon: <Receipt size={20}/>, kind: 'expense' },
       { label: 'Registro rápido', icon: <Zap size={20}/>, kind: 'quick' },
     ]
   }

@@ -6,6 +6,7 @@ import { pendingRecurrings, possibleRecurringTransactions, recurringLinkAction }
 import { addDays, dueLabel, fmtBRL, fmtDateShort, fromISO, parseMoney, todayISO } from '../utils/format'
 import type { ParsedAction } from '../models/types'
 import { sentenceCase } from '../utils/text'
+import { isDriver } from '../services/profile'
 import { MoneyInput, useToast } from './ui'
 
 const longDate = (iso: string) =>
@@ -13,6 +14,8 @@ const longDate = (iso: string) =>
 
 export default function PendingRecurrings() {
   const { state, dispatch } = useStore()
+  // Fora do motorista, palavras do dia a dia ("Já caiu na conta?", "Ainda não"); motorista igual (regra 2).
+  const simples = !isDriver(state.settings)
   const toast = useToast()
   const [expanded, setExpanded] = useState<{ key: string; field: 'amount' | 'links' } | null>(null)
   const [valueInput, setValueInput] = useState('')
@@ -62,13 +65,16 @@ export default function PendingRecurrings() {
         return (
           <div key={key} className="card" style={{ borderColor: 'var(--warning)', borderWidth: 1.5 }}>
             <h3>
-              {isIncome ? 'Entrada prevista' : 'Conta prevista'}: {p.rec.name}
-              {p.rec.origin ? ` — ${p.rec.origin}` : ''}
+              {simples ? 'Para confirmar' : <>{isIncome ? 'Entrada prevista' : 'Conta prevista'}: {p.rec.name}{p.rec.origin ? ` — ${p.rec.origin}` : ''}</>}
             </h3>
             <p className="small muted" style={{ margin: '6px 0 12px' }}>
               {/* Nunca escrever "vence hoje" para uma data passada: o texto sai
                   da data REAL da ocorrência (item 32). */}
-              {isIncome && p.received
+              {simples && !p.received && !alreadyEntered
+                ? isIncome
+                  ? `${sentenceCase(p.rec.name)} (${fmtBRL(p.rec.amount)}) ${p.inDays === 0 ? 'era para hoje' : `era para ${longDate(p.dueDate)}`}. Já caiu na conta?`
+                  : `A conta ${sentenceCase(p.rec.name)} (${fmtBRL(p.rec.amount)}) ${p.inDays === 0 ? 'vence hoje' : `venceu em ${longDate(p.dueDate)}`}. Já pagou?`
+                : isIncome && p.received
                 // Parte já recebida: a pergunta é pelo RESTO. Sugerir o valor
                 // cheio lançava o aluguel inteiro de novo.
                 ? `${sentenceCase(p.rec.name)}: ${fmtBRL(p.received)} de ${fmtBRL(p.rec.amount)} já entraram. O restante, ${fmtBRL(restante)}, ${p.inDays === 0 ? 'previsto para hoje' : `previsto para ${longDate(p.dueDate)}`}, foi recebido?`
@@ -117,11 +123,12 @@ export default function PendingRecurrings() {
                 {alreadyEntered && <button className="chip active" onClick={() => setExpanded({ key, field: 'links' })}>Vincular lançamento existente</button>}
                 <button className={alreadyEntered ? 'chip' : 'chip active'} onClick={() => registrar(restante)}>
                   {alreadyEntered ? (isIncome ? 'Registrar outro recebimento' : 'Registrar outro pagamento')
+                    : simples && !p.received ? (isIncome ? 'Sim, caiu' : 'Sim, paguei')
                     : (isIncome ? (p.received ? 'Confirmar o restante' : 'Confirmar recebimento') : 'Confirmar pagamento')}
                 </button>
-                <button className="chip" onClick={() => { setExpanded({ key, field: 'amount' }); setValueInput(String(restante)) }}>Alterar valor</button>
-                <button className="chip" onClick={() => adiar(p.rec.id)}>Adiar</button>
-                <button className="chip" onClick={() => naoRecebi(p.rec.id, p.dueDate, p.kind)}>{isIncome ? (p.received ? 'Não recebi o resto' : 'Não recebi') : 'Não paguei'}</button>
+                <button className="chip" onClick={() => { setExpanded({ key, field: 'amount' }); setValueInput(String(restante)) }}>{simples ? (isIncome ? 'Caiu outro valor' : 'Paguei outro valor') : 'Alterar valor'}</button>
+                <button className="chip" onClick={() => adiar(p.rec.id)}>{simples ? 'Ainda não' : 'Adiar'}</button>
+                <button className="chip" onClick={() => naoRecebi(p.rec.id, p.dueDate, p.kind)}>{isIncome ? (p.received ? 'Não recebi o resto' : simples ? 'Não vai cair este mês' : 'Não recebi') : simples ? 'Não vou pagar este mês' : 'Não paguei'}</button>
               </div>
             )}
           </div>

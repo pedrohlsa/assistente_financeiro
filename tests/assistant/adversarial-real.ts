@@ -19,6 +19,7 @@ import { addDays, fmtBRL, fmtDateShort, fmtNum, fromISO, MESES_PT_BR, monthShort
 import { autonomoRico, motoristaRico } from '../fixtures/richState'
 import { buildState } from './harness'
 import { nextMaintenance } from '../../src/services/businessCalendar'
+import { resultByOrigin, salonServicesThisMonth, weekSentence } from '../../src/services/homeSummary'
 import { goalExtensionOptions, goalFeasibility as viabilidadeDaMeta, goalPaceMessage as avisoDaMeta } from '../../src/services/goalFeasibility'
 import { PALAVRAS_REAIS_PROTEGIDAS, repairStructuralTypos } from '../../src/assistant/semantic/normalize'
 import { guessCategory, profileCategories } from '../../src/data/categories'
@@ -17678,6 +17679,44 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const doMotorista = profileCategories(motorista.categories, motorista.settings, 'expense').map(c => c.id)
     out.push(result('CAT-outros-perfis-iguais', { doAutonomo, doMotorista }, 'sem categoria do salão; motorista com as do veículo',
       !doAutonomo.includes('despesas-salao') && !doAutonomo.includes('combustivel') && doMotorista.includes('combustivel') && !doMotorista.includes('despesas-salao')))
+  }
+
+  // HOM — a tela inicial nova dos perfis que não são motorista (01/12,
+  // rascunho aprovado pelo usuário): o saldo vem com UMA frase do que entra e
+  // vence na semana, "Ver mais" mostra quanto cada casa rendeu, e o salão conta
+  // atendimentos ("3 manicures" são três).
+  {
+    const hoje = todayISO()
+    const noMes = (n: number, d: number) => { const [y, m] = hoje.split('-').map(Number); return new Date(y, m - 1 + n, d, 12).toISOString().slice(0, 10) }
+    const st = buildState({ profile: 'autonomo', balance: 1000 })
+    const vence = addDays(hoje, 3), vence2 = addDays(hoje, 5)
+    st.recurring = [
+      { id: 'r2', name: 'Aluguel Casa 2', amount: 1750, frequency: 'monthly', dueDay: Number(vence.slice(8, 10)), category: 'aluguel', kind: 'income', origin: 'Casa 2', startDate: vence, interval: 1, intervalUnit: 'month', occurrences: [] },
+      { id: 'iptu', name: 'IPTU Casa 1', amount: 120, frequency: 'monthly', dueDay: Number(vence2.slice(8, 10)), category: 'casa', kind: 'expense', startDate: vence2, interval: 1, intervalUnit: 'month', occurrences: [] },
+    ] as AppState['recurring']
+    const frase = weekSentence(st, hoje)
+    out.push(result('HOM-frase-da-semana', frase, 'entra R$ 1.750 (aluguel da Casa 2) e vence R$ 120 (IPTU)',
+      /entra R\$\s?1\.750,00/.test(frase) && /Aluguel casa 2/i.test(frase) && /vence R\$\s?120,00/.test(frase) && /IPTU/.test(frase)))
+    const vazia = weekSentence(buildState({ profile: 'autonomo' }), hoje)
+    out.push(result('HOM-semana-sem-nada', vazia, 'diz que nada entra nem vence', /nada/i.test(vazia) && !/R\$/.test(vazia)))
+
+    const casas = buildState({ profile: 'autonomo', transactions: [
+      ...[-2, -1, 0].map(n => ({ type: 'income' as const, amount: 1800, category: 'aluguel', origin: 'Casa 1', description: 'Aluguel', date: noMes(n, 1) })),
+      ...[-2, -1].map(n => ({ type: 'income' as const, amount: 3000, category: 'aluguel', origin: 'Casa 2', description: 'Aluguel', date: noMes(n, 1) })),
+      { type: 'expense', amount: 650, category: 'obra', description: 'Telhado', origin: 'casa 2', date: noMes(-1, 2) },
+      { type: 'expense', amount: 200, category: 'alimentacao', description: 'Mercado', date: noMes(-1, 3) },
+    ] as AppState['transactions'] })
+    const porCasa = resultByOrigin(casas, hoje)
+    out.push(result('HOM-quanto-cada-casa-rendeu', porCasa, 'Casa 1 R$ 5.400, Casa 2 R$ 5.350 (telhado descontado), o mercado sem casa fora',
+      porCasa.length === 2 && porCasa[0].label === 'Casa 1' && porCasa[0].net === 5400 && porCasa[1].label === 'Casa 2' && porCasa[1].net === 5350))
+
+    const salao = buildState({ profile: 'negocio', transactions: [
+      { type: 'income', amount: 135, category: 'atendimentos', description: '3 manicures', date: hoje },
+      { type: 'income', amount: 80, category: 'atendimentos', description: 'Manutenção de cílios', date: hoje },
+      { type: 'income', amount: 40, category: 'venda-produtos', description: 'Esmalte', date: hoje },
+    ] as AppState['transactions'] })
+    out.push(result('HOM-atendimentos-do-mes', salonServicesThisMonth(salao, hoje), '4 atendimentos (as 3 manicures contam 3; venda não é atendimento)',
+      salonServicesThisMonth(salao, hoje) === 4))
   }
 
   return out
