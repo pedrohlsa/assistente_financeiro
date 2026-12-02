@@ -19,6 +19,12 @@ export type IncomeReference =
 /** Acima disso a meta é "distante da realidade"; acima de TIGHT, aperta o mês. */
 export const FAR_SHARE = 0.5
 export const TIGHT_SHARE = 0.3
+/**
+ * Abaixo disso o mês fica folgado. Entre SAFE e TIGHT a meta "cabe", mas no
+ * limite: estender até 30% deixava R$ 800 de R$ 3.000 e o aviso sumia, sem
+ * nenhuma saída mais folgada para quem achava isso pesado.
+ */
+export const SAFE_SHARE = 0.2
 
 /**
  * Média das entradas dos últimos três meses COMPLETOS que tiveram entrada
@@ -103,6 +109,10 @@ export interface GoalFeasibility {
   kept: boolean
   /** Prazo que deixa o ritmo em até 30% da renda (quando o mês aperta ou o prazo passou). */
   suggestedDeadline?: string
+  /** Prazo que deixa o ritmo em até 20% da renda (quando o ritmo passa disso). */
+  safeDeadline?: string
+  /** O dia da avaliação: os meses de depósito contam a partir dele. */
+  asOf?: string
 }
 
 /**
@@ -122,13 +132,36 @@ export function goalFeasibility(state: AppState, goal: Pick<FinancialGoal, 'targ
   const income = incomeReference(state, today)
   // A escolha de manter valia para um prazo que ainda existia.
   const kept = !!goal.paceKeptAt && !overdue
-  const base = { remaining, deadline, overdue, months, monthlyPace, income, kept }
+  const base = { remaining, deadline, overdue, months, monthlyPace, income, kept, asOf: today }
   if (income.source === 'unknown') return { ...base, level: 'unknown' }
   const share = monthlyPace / income.monthly
   const level: FeasibilityLevel = share > FAR_SHARE ? 'far' : share > TIGHT_SHARE ? 'tight' : 'ok'
   const suggestedDeadline = level === 'ok' && !overdue ? undefined
     : deadlineForDeposits(Math.ceil(remaining / (income.monthly * TIGHT_SHARE)), today)
-  return { ...base, share, level, suggestedDeadline }
+  const safeDeadline = share > SAFE_SHARE || overdue
+    ? deadlineForDeposits(Math.ceil(remaining / (income.monthly * SAFE_SHARE)), today) : undefined
+  return { ...base, share, level, suggestedDeadline, ...(safeDeadline && safeDeadline !== suggestedDeadline ? { safeDeadline } : {}) }
+}
+
+export interface GoalExtensionOption {
+  kind: 'apertado' | 'seguro'
+  deadline: string
+  /** Ritmo por mês com esse prazo, na mesma régua do card. */
+  monthlyPace: number
+}
+
+/**
+ * Os prazos oferecidos lado a lado no aviso: "apertado" (até 30% da renda) e
+ * "seguro" (até 20%). Com a meta já no limite, só o seguro. Quem escolheu
+ * "Manter assim" não recebe mais oferta.
+ */
+export function goalExtensionOptions(f: GoalFeasibility | null): GoalExtensionOption[] {
+  if (!f || f.level === 'unknown' || f.kept) return []
+  const pace = (deadline: string) => perMonthCeil(f.remaining, depositMonthKeys(deadline, f.asOf || todayISO())?.length || 1)
+  const out: GoalExtensionOption[] = []
+  if (f.suggestedDeadline && (f.level !== 'ok' || f.overdue)) out.push({ kind: 'apertado', deadline: f.suggestedDeadline, monthlyPace: pace(f.suggestedDeadline) })
+  if (f.safeDeadline) out.push({ kind: 'seguro', deadline: f.safeDeadline, monthlyPace: pace(f.safeDeadline) })
+  return out
 }
 
 /** "dezembro de 2040". */
@@ -161,7 +194,12 @@ export function goalPaceMessage(f: GoalFeasibility | null): { tone: 'alert' | 'c
   if (f.level === 'unknown') {
     return { tone: 'invite', text: `Essa meta pede ${pace} por mês. Me diga quanto entra por mês, em média, e eu aviso se ela cabe no seu mês.` }
   }
-  if (f.level === 'ok') return undefined
+  if (f.level === 'ok') {
+    // Cabe, mas no limite: o aviso sumia exatamente quando o usuário aceitava
+    // o prazo "apertado". Fica uma nota calma, com a opção mais folgada.
+    if (!f.safeDeadline || f.kept) return undefined
+    return { tone: 'calm', canKeep: true, text: `Cabe, mas no limite: essa meta pede ${pace} por mês, ${shareText(f)}. Para folgar, dá para estender.` }
+  }
   if (f.kept) return { tone: 'calm', text: `Seu mês vai ficar apertado: essa meta pede ${pace} por mês, ${shareText(f)}.` }
   const abertura = f.level === 'far' ? 'Essa meta é bem distante da sua realidade' : 'Essa meta deixa seu mês apertado'
   return { tone: 'alert', canKeep: true, text: `${abertura}: pede ${pace} por mês, ${shareText(f)}. Quer estender o prazo?` }

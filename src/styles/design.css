@@ -725,6 +725,9 @@ button:disabled {
 }
 .goal-pace p { margin: 0; font-size: 0.875rem; line-height: 1.4; }
 .goal-pace .row { flex-wrap: wrap; gap: 8px; }
+.goal-pace-options { gap: 8px; }
+.goal-pace-option { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; height: auto; padding: 10px 12px; border-radius: var(--radius-sm); text-align: left; white-space: normal; }
+.goal-pace-option .tiny { font-weight: 500; opacity: 0.8; }
 .goal-pace.calm, .goal-pace.invite { background: var(--bg-soft); }
 /* Seção aberta por link direto (Configurações?secao=…) não cola na borda. */
 [id^="secao-"] { scroll-margin-top: 12px; }

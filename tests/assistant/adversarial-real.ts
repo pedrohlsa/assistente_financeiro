@@ -19,6 +19,7 @@ import { addDays, fmtBRL, fmtDateShort, fmtNum, fromISO, MESES_PT_BR, monthShort
 import { autonomoRico, motoristaRico } from '../fixtures/richState'
 import { buildState } from './harness'
 import { nextMaintenance } from '../../src/services/businessCalendar'
+import { goalExtensionOptions, goalFeasibility as viabilidadeDaMeta, goalPaceMessage as avisoDaMeta } from '../../src/services/goalFeasibility'
 import { PALAVRAS_REAIS_PROTEGIDAS, repairStructuralTypos } from '../../src/assistant/semantic/normalize'
 import { guessCategory } from '../../src/data/categories'
 import { normalizeName } from '../../src/utils/text'
@@ -17632,6 +17633,33 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const nova = nextMaintenance(st, 'ana', hoje)
     out.push(result('AGD-cliente-sem-historico', nova, 'cliente nova: manutenção hoje, sem valor',
       nova.service === 'Manutenção de cílios' && nova.date === hoje && nova.price === undefined))
+  }
+
+  // MPZ — "Estender para abril" deixava a meta EXATAMENTE no limite de 30% da
+  // renda e o aviso sumia; para quem guarda, R$ 800 de R$ 3.000 continua
+  // apertado, e não havia saída mais folgada. Pedido da dona do salão (01/12):
+  // duas opções lado a lado, apertado e seguro.
+  {
+    const hoje = todayISO()
+    const st = buildState({ profile: 'autonomo' })
+    st.settings.monthlyIncomeEstimate = 3000
+    const meta = (deadline: string) => viabilidadeDaMeta(st, { target: 4000, saved: 0, deadline }, hoje)
+    const curta = meta(addDays(hoje, 35))
+    const opcoes = goalExtensionOptions(curta)
+    const ritmo = (d: string) => meta(d)!.monthlyPace
+    out.push(result('MPZ-duas-opcoes-de-prazo', opcoes.map(o => [o.kind, o.deadline, ritmo(o.deadline)]),
+      'apertado (até 30% da renda) e seguro (até 20%), o seguro mais longe',
+      opcoes.length === 2 && opcoes[0].kind === 'apertado' && opcoes[1].kind === 'seguro'
+      && ritmo(opcoes[0].deadline) <= 900 && ritmo(opcoes[1].deadline) <= 600 && opcoes[1].deadline > opcoes[0].deadline))
+    const depoisDoApertado = opcoes[0] ? meta(opcoes[0].deadline) : null
+    const nota = avisoDaMeta(depoisDoApertado)
+    const sobra = goalExtensionOptions(depoisDoApertado)
+    out.push(result('MPZ-apertado-continua-oferecendo-o-seguro', { nota, sobra: sobra.map(o => o.kind) },
+      'nota calma dizendo que fica no limite, com a opção segura',
+      nota?.tone === 'calm' && /limite|apertad/i.test(nota.text) && sobra.length === 1 && sobra[0].kind === 'seguro'))
+    const depoisDoSeguro = opcoes[1] ? meta(opcoes[1].deadline) : null
+    out.push(result('MPZ-seguro-nao-avisa-mais', { aviso: avisoDaMeta(depoisDoSeguro), opcoes: goalExtensionOptions(depoisDoSeguro) },
+      'nenhum aviso e nenhuma opção', !avisoDaMeta(depoisDoSeguro) && !goalExtensionOptions(depoisDoSeguro).length))
   }
 
   return out

@@ -8442,3 +8442,11 @@ Relato da dona do salão, com print: a ficha da Billy mostrava "Total recebido �
 - Bloco `AGD-` (3 casos) no fim de `adversarial-real.ts`; sem a função, o arquivo nem carregava. No navegador (5202, dados fictícios, 375 px): a ficha da Billy com o mesmo telefone do print; a Joana com manutenção de R$ 80 em 22/11 abriu "Marcar manutenção de novo" com R$ 80 e 13/12, e salvar levou ao calendário de 13/12; sem valor, o aviso aparece.
 - Pergunta do pai sobre "Casa" no item do cartão: a compra parcelada foi lançada sem descrição, e o item mostra o nome da categoria. Nada mudou.
 
+### Prazo apertado e prazo seguro (01/12, Claude)
+
+Relato: a meta Celular (R$ 4.000) foi estendida para abril, como o aviso sugeria, e continuava apertada. O aviso sugeria o prazo que deixa o ritmo em ATÉ 30% da renda — exatamente o limite — e sumia ali, sem saída mais folgada. Pedido: duas opções lado a lado, "apertado" e "seguro".
+
+- `SAFE_SHARE = 0.2` e `GoalFeasibility.safeDeadline` (prazo para até 20% da renda) em `goalFeasibility.ts`; `goalExtensionOptions()` devolve as opções com o ritmo de cada uma (`asOf` guarda o dia da avaliação, mesma régua de `depositMonthKeys`).
+- Acima de 30%: dois botões lado a lado, "Até abril de 2027 · R$ 800 por mês · apertado" e "Até junho de 2027 · R$ 571 por mês · seguro", mais "Manter assim". Entre 20% e 30%: nota calma "Cabe, mas no limite… Para folgar, dá para estender", com o botão seguro e "Manter assim". Abaixo de 20%, nada. Quem escolheu "Manter assim" não recebe mais oferta. O assistente e os níveis (`ok`/`tight`/`far`) não mudaram; motorista fora (regra 2).
+- Bloco `MPZ-` (3 casos), sem a função o arquivo nem carregava. No navegador (5202, renda informada R$ 3.000, meta R$ 4.000 em 35 dias, 375 px): os dois botões; "abril" → nota calma com "junho · seguro"; "junho" → sem aviso, "Guardando R$ 571,43 por mês".
+
