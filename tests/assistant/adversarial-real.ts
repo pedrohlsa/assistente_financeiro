@@ -21367,6 +21367,42 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // ADF/PCX — adiantar fatura e pagar a fatura com outro cartão são coisas diferentes.
+  {
+    const today = '2026-12-15'
+    const st = buildState({ profile: 'autonomo', balance: 3000 })
+    st.settings = { ...st.settings, balanceAsOf: '2026-12-01' }
+    st.cards = [
+      { id: 'nu', name: 'Nubank', closingDay: 17, dueDay: 24, limit: 5000, createdAt: '2026-01-01' },
+      { id: 'in', name: 'Inter', closingDay: 5, dueDay: 12, limit: 5000, createdAt: '2026-01-01' },
+    ] as AppState['cards']
+    const comCompra = applyBatchPure(st, [{ id: 'c1', action: { kind: 'card-purchase', total: 1200, installments: 1, cardName: 'Nubank', description: 'Geladeira', date: '2026-12-10', firstDueDate: '2026-12-24' } }],
+      { source: 'manual', batchId: 'b0', stamp: today + 'T10:00:00', now: { date: today, time: '10:00' } } as never).state
+    const nu = comCompra.cards.find(c => c.id === 'nu')!
+    const antes = cardInvoice(comCompra, nu, '2026-12', today)
+    const adiantado = applyBatchPure(comCompra, [{ id: 'p1', action: { kind: 'card-payment', cardId: 'nu', cardName: 'Nubank', amount: 200, referenceMonth: '2026-12' } }],
+      { source: 'manual', batchId: 'b1', stamp: today + 'T11:00:00', now: { date: today, time: '11:00' } } as never)
+    const depois = cardInvoice(adiantado.state, nu, '2026-12', today)
+    out.push(result('ADF-adianta-antes-de-fechar', { antes: [antes.total, antes.pending, antes.status], depois: [depois.total, depois.pending, depois.status, depois.closingDate] },
+      'fatura de 1.200 que fecha dia 17: adiantar 200 no dia 15 deixa 1.000 para fechar',
+      adiantado.applied && antes.status === 'aberta' && antes.pending === 1200 && depois.pending === 1000 && depois.total === 1200 && depois.closingDate === '2026-12-17'))
+
+    const saldoAntes = currentBalance(comCompra, today)
+    const pago = applyBatchPure(comCompra, [
+      { id: 'f1', action: { kind: 'financed-cash-inflow', total: 1260, netReceived: 1200, installments: 1, cardName: 'Inter', source: 'Fatura do Nubank' } },
+      { id: 'p2', action: { kind: 'card-payment', cardId: 'nu', cardName: 'Nubank', amount: 1200, referenceMonth: '2026-12' } },
+    ], { source: 'manual', batchId: 'b2', stamp: today + 'T12:00:00', now: { date: today, time: '12:00' } } as never)
+    const inter = pago.state.cards.find(c => c.id === 'in')!
+    const nuPago = cardInvoice(pago.state, nu, '2026-12', today)
+    const receita = pago.state.transactions.filter(t => t.type === 'income').length
+    out.push(result('PCX-paga-com-outro-cartao', { applied: pago.applied, saldo: [saldoAntes, currentBalance(pago.state, today)], nubank: nuPago.pending, inter: cardOutstanding(pago.state, inter.id), receita },
+      'a fatura do Nubank zera, a dívida de 1.260 vai para o Inter, o saldo em conta não muda e nada vira receita',
+      pago.applied && nuPago.pending === 0 && Math.abs(cardOutstanding(pago.state, inter.id) - 1260) < 0.005
+      && Math.abs(currentBalance(pago.state, today) - saldoAntes) < 0.005 && receita === 0
+      && pago.state.installmentPlans.some(p => p.operationType === 'financed-cash-inflow' && p.feeAmount === 60)))
+  }
+
   return out
 }
 

@@ -11,7 +11,7 @@ import { CreditCard, Installment, InstallmentPlan } from '../models/types'
 import { fmtBRL, fmtDateShort, isCalendarDate, nowPaymentTime, todayISO, toISO, fromISO, parseMoney, uid } from '../utils/format'
 import { ConfirmDialog, EmptyState, Progress, Sheet, useToast } from '../components/ui'
 import {
-  CardChargeForm, CardForm, CardPaymentForm, FinancedInflowForm, PurchaseForm, StandalonePlanForm,
+  CardChargeForm, CardForm, CardPaymentForm, type CardPaymentMode, FinancedInflowForm, PurchaseForm, StandalonePlanForm,
 } from '../components/cardForms'
 import {
   canPayInstallment, cardInvoice, cardLimits, cardsOverview, checkPlanRemoval, commitmentTimeline, currentInvoice,
@@ -52,6 +52,12 @@ const INVOICE_BADGE: Record<string, { label: string; cls: string }> = {
   paga: { label: 'Paga', cls: 'pos' },
   parcial: { label: 'Parcialmente paga', cls: 'warn' },
   atrasada: { label: 'Atrasada', cls: 'neg' },
+}
+
+/** 'YYYY-MM' do mês seguinte. */
+const mesSeguinte = (mk: string): string => {
+  const [y, m] = mk.split('-').map(Number)
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
 }
 
 export default function Cards() {
@@ -222,7 +228,7 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
   const toast = useToast()
   const simples = !isDriver(state.settings)
   const [editing, setEditing] = useState<CreditCard | null>(null)
-  const [paying, setPaying] = useState<{ card: CreditCard; mk: string } | null>(null)
+  const [paying, setPaying] = useState<{ card: CreditCard; mk: string; modo: CardPaymentMode } | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [showArchived, setShowArchived] = useState(false)
 
@@ -249,9 +255,17 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
         {cards.map(card => {
           const inv = currentInvoice(state, card)
           const lim = cardLimits(state, card)
-          const badge = INVOICE_BADGE[inv.status]
+          // Pagou uma parte ANTES de fechar: é adiantamento, não fatura atrasada pela metade.
+          const badge = inv.status === 'parcial' && todayISO() <= inv.closingDate ? { label: 'Adiantada', cls: 'neutral' } : INVOICE_BADGE[inv.status]
           const isOpen = expanded === card.id
           const future = isOpen ? upcomingInvoices(state, card, 6) : []
+          const hoje = todayISO()
+          // Adiantar só existe antes do fechamento: a fatura atual, se ainda
+          // está aberta, ou a seguinte, se a atual já fechou.
+          const proxima = hoje > inv.closingDate ? cardInvoice(state, card, mesSeguinte(inv.monthKey), hoje) : inv
+          const adiantavel = hoje <= proxima.closingDate && proxima.pending > 0.009 ? proxima : undefined
+          const aPagar = hoje > inv.closingDate && inv.pending > 0.009 ? inv : undefined
+          const temOutroCartao = cards.some(c => c.id !== card.id && !c.archived)
           return (
             <div key={card.id} className="card bank-card" style={{'--bank-color':card.color || 'var(--accent)'} as React.CSSProperties}>
               <div className="spread">
@@ -319,8 +333,14 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
               )}
 
               <div className="suggestion-row" style={{ marginTop: 12 }}>
-                {inv.pending > 0 && (
-                  <button className="btn btn-primary btn-sm" onClick={() => setPaying({ card, mk: inv.monthKey })}>{simples ? 'Paguei a fatura (toda ou parte)' : 'Pagar fatura'}</button>
+                {aPagar && (
+                  <button className="btn btn-primary btn-sm" onClick={() => setPaying({ card, mk: aPagar.monthKey, modo: 'pagar' })}>{simples ? 'Paguei a fatura' : 'Pagar fatura'}</button>
+                )}
+                {adiantavel && (
+                  <button className="btn btn-soft btn-sm" onClick={() => setPaying({ card, mk: adiantavel.monthKey, modo: 'adiantar' })}>Adiantar fatura</button>
+                )}
+                {(aPagar || adiantavel) && temOutroCartao && !card.archived && (
+                  <button className="btn btn-soft btn-sm" onClick={() => setPaying({ card, mk: (aPagar || adiantavel)!.monthKey, modo: 'outro-cartao' })}>Paguei com outro cartão</button>
                 )}
                 {!card.archived && <button className="btn btn-soft btn-sm" onClick={() => onAddPurchase(card.id)}>Nova compra</button>}
                 {!card.archived && <button className="btn btn-soft btn-sm" onClick={() => onAddCharge(card.id)}>Assinatura</button>}
@@ -340,8 +360,8 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
       <Sheet open={!!editing} onClose={() => setEditing(null)} title="Editar cartão">
         {editing && <CardForm card={editing} onDone={() => setEditing(null)} />}
       </Sheet>
-      <Sheet open={!!paying} onClose={() => setPaying(null)} title="Pagar fatura">
-        {paying && <CardPaymentForm card={paying.card} referenceMonth={paying.mk} onDone={() => setPaying(null)} />}
+      <Sheet open={!!paying} onClose={() => setPaying(null)} title={paying?.modo === 'adiantar' ? `Adiantar fatura do ${paying.card.name}` : paying?.modo === 'outro-cartao' ? `Pagar a fatura do ${paying.card.name} com outro cartão` : 'Pagar fatura'}>
+        {paying && <CardPaymentForm card={paying.card} referenceMonth={paying.mk} modo={paying.modo} onDone={() => setPaying(null)} />}
       </Sheet>
     </>
   )

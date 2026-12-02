@@ -5,7 +5,8 @@ import { DateField } from '../components/DateField'
 // Nenhum deles cria despesa em `transactions`: compras viram InstallmentPlan e
 // só as parcelas entram no fluxo mensal (ver services/cards.ts).
 import React, { useMemo, useState } from 'react'
-import { useStore } from '../store/store'
+import { applyAssistantBatch, useStore } from '../store/store'
+import { isActionFailure } from '../assistant/contracts'
 import { ConfirmDialog, MoneyInput, useToast } from './ui'
 import {
   CreditCard, InstallmentPlan, RecurringCardCharge,
@@ -620,25 +621,71 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
 }
 
 /** Pagamento de fatura — total ou parcial. Não gera despesa nova. */
-export function CardPaymentForm({ onDone, card, referenceMonth }: { onDone: () => void; card: CreditCard; referenceMonth?: string }) {
+/**
+ * Três coisas diferentes, cada uma com o seu botão na tela de Cartões:
+ * - 'pagar': a fatura que já fechou (ou venceu). O valor cheio é o padrão.
+ * - 'adiantar': parte da fatura ainda ABERTA, antes de fechar. Abate do que
+ *   vai fechar; depois do fechamento não existe mais adiantamento.
+ * - 'outro-cartao': passou outro cartão na maquininha e o dinheiro pagou esta
+ *   fatura. A dívida muda de cartão, e a taxa da maquininha é o custo.
+ */
+export type CardPaymentMode = 'pagar' | 'adiantar' | 'outro-cartao'
+
+export function CardPaymentForm({ onDone, card, referenceMonth, modo = 'pagar' }: { onDone: () => void; card: CreditCard; referenceMonth?: string; modo?: CardPaymentMode }) {
   const { state, dispatch } = useStore()
   const toast = useToast()
   const mk = referenceMonth || monthKey(todayISO())
   const invoice = useMemo(() => cardInvoice(state, card, mk), [state, card, mk])
   const futurePayment = futureInvoicePaymentDate(state, card, mk)
-  const [amount, setAmount] = useState(invoice.pending > 0 ? String(invoice.pending.toFixed(2)).replace('.', ',') : '')
+  const adiantar = modo === 'adiantar'
+  const [amount, setAmount] = useState(!adiantar && invoice.pending > 0 ? String(invoice.pending.toFixed(2)).replace('.', ',') : '')
   const [date, setDate] = useState(todayISO())
   const [fromBalance, setFromBalance] = useState(true)
   const [note, setNote] = useState('')
   const [confirmOver, setConfirmOver] = useState(false)
+  // "Adiantar a fatura" passando OUTRO cartão na maquininha: o dinheiro que
+  // caiu paga esta fatura e a dívida vai para o outro cartão. São duas coisas
+  // que já existem — entrada financiada no outro cartão (nunca receita, regra
+  // 11) e o pagamento desta fatura descontando do saldo — gravadas num lote
+  // só, para o saldo em conta terminar igual e a taxa aparecer como custo.
+  const outros = activeCards(state).filter(c => c.id !== card.id)
+  const [outroId, setOutroId] = useState(outros[0]?.id || '')
+  const [cobrado, setCobrado] = useState('')
+  const [vezes, setVezes] = useState('1')
+  const outro = outros.find(c => c.id === outroId)
+  const viaCartao = modo === 'outro-cartao' && !!outro
+  const fechou = todayISO() > invoice.closingDate
 
   const v = parseMoney(amount) || 0
+  const x = cobrado.trim() ? parseMoney(cobrado) : v
+  const nVezes = clampCount(vezes)
   const over = v > invoice.pending + 0.009
   const dateValid = validPaymentDate(date)
-  const valid = v > 0 && (!over || confirmOver) && dateValid && !futurePayment
+  const cartaoValido = !viaCartao || (Number.isFinite(x) && x >= v - 0.009 && nVezes !== null)
+  // Adiantar é só antes do fechamento e nunca passa do que está na fatura.
+  const valid = v > 0 && (!over || (confirmOver && !adiantar)) && (viaCartao || dateValid) && !futurePayment && cartaoValido
+    && (!adiantar || !fechou) && (modo !== 'outro-cartao' || !!outro)
+
+  const saveViaCartao = () => {
+    if (!outro || nVezes === null) return
+    const out = applyAssistantBatch(dispatch, state, [
+      { id: uid(), action: { kind: 'financed-cash-inflow', total: round2(x), netReceived: round2(v), installments: nVezes,
+        cardName: outro.name, source: `Fatura do ${card.name}` } },
+      { id: uid(), action: { kind: 'card-payment', cardId: card.id, cardName: card.name, amount: round2(v), referenceMonth: mk } },
+    ], 'manual')
+    if (!out.applied) {
+      const falha = out.results.find(isActionFailure)
+      toast({ text: falha ? falha.message : 'Não consegui registrar.' })
+      return
+    }
+    const taxa = round2(x - v)
+    toast({ text: `Fatura do ${card.name} paga com o ${outro.name}${taxa > 0 ? ` (taxa de ${fmtBRL(taxa)})` : ''}.` })
+    onDone()
+  }
 
   const save = () => {
     if (!valid) return
+    if (viaCartao) return saveViaCartao()
     const fullyPaid = v >= invoice.pending - 0.009
     const settleIds = fullyPaid ? settleableInstallmentIds(state, invoice) : []
     dispatch({
@@ -649,7 +696,7 @@ export function CardPaymentForm({ onDone, card, referenceMonth }: { onDone: () =
         settledInstallmentIds: settleIds },
       settleInstallmentIds: settleIds,
     })
-    toast({ text: fullyPaid ? 'Fatura quitada.' : `Pagamento parcial de ${fmtBRL(v)} registrado.` })
+    toast({ text: fullyPaid ? 'Fatura quitada.' : adiantar ? `Adiantamento de ${fmtBRL(v)} registrado. Ficam ${fmtBRL(invoice.pending - v)} para fechar.` : `Pagamento parcial de ${fmtBRL(v)} registrado.` })
     onDone()
   }
 
@@ -671,23 +718,50 @@ export function CardPaymentForm({ onDone, card, referenceMonth }: { onDone: () =
         Há um pagamento com data futura ({fmtDateShort(futurePayment)}) neste cartão.
         Confira ou remova esse registro antes de pagar a fatura novamente.
       </p>}
+      {adiantar && (
+        <p className="tiny">
+          {fechou
+            ? `Esta fatura já fechou no dia ${Number(invoice.closingDate.slice(8, 10))}. Depois do fechamento não dá para adiantar: pague a fatura.`
+            : `A fatura fecha no dia ${Number(invoice.closingDate.slice(8, 10))}. O que você adiantar agora sai do que vai fechar${v > 0 && v <= invoice.pending + 0.009 ? `: ficam ${fmtBRL(invoice.pending - v)} para fechar` : ''}.`}
+        </p>
+      )}
+      {modo === 'pagar' && fechou && v > 0 && v < invoice.pending - 0.009 && (
+        <p className="tiny" role="note">A fatura já fechou: o normal é pagar o valor cheio. Se pagar só uma parte, o banco costuma cobrar juros sobre o resto.</p>
+      )}
+      {modo === 'outro-cartao' && !outro && <p className="tiny" role="alert">Cadastre o outro cartão primeiro para registrar o pagamento por ele.</p>}
       <div className="form-grid">
-        <div className="field"><label>Valor pago (R$)</label>
+        <div className="field"><label>{viaCartao ? `Quanto foi para a fatura do ${card.name} (R$)` : adiantar ? 'Quanto você adiantou (R$)' : 'Valor pago (R$)'}</label>
           <MoneyInput aria-label="Valor pago (R$)" autoFocus value={amount} onChange={setAmount} />
-          <span className="tiny">Pagou só uma parte? Digite quanto pagou: o resto continua na fatura.</span>
+          {modo === 'pagar' && <span className="tiny">Pagou só uma parte? Digite quanto pagou: o resto continua na fatura.</span>}
         </div>
-        <div className="field"><label>Data do pagamento</label>
-          <DateField label="Data" max={todayISO()} value={date} onChange={setDate} />
-          {!dateValid && <span className="tiny">Informe a data em que o pagamento já aconteceu, até hoje.</span>}
-        </div>
+        {viaCartao ? (
+          <>
+            <div className="field"><Picker label="Cartão que você passou" value={outroId} onChange={v => setOutroId(v)}
+              options={outros.map(c => ({ value: c.id, label: c.name, description: c.lastFourDigits ? 'Final ' + c.lastFourDigits : undefined }))} /></div>
+            <div className="field"><label>{`Quanto foi cobrado no ${outro!.name} (R$)`}</label>
+              <MoneyInput aria-label="Quanto foi cobrado no outro cartão (R$)" value={cobrado} onChange={setCobrado} placeholder={amount || undefined} />
+              <span className="tiny">{Number.isFinite(x) && x > v + 0.009 ? `A maquininha ficou com ${fmtBRL(x - v)}. Esse é o custo de pagar passando o outro cartão.` : 'Em branco = o mesmo valor, sem taxa.'}</span>
+              {Number.isFinite(x) && x < v - 0.009 && <span className="tiny" role="alert">O valor cobrado não pode ser menor do que o que foi para a fatura.</span>}
+            </div>
+            <div className="field"><label>{`Em quantas vezes no ${outro!.name}`}</label>
+              <input className="input" inputMode="numeric" aria-label="Em quantas vezes" value={vezes} onChange={e => setVezes(e.target.value)} />
+            </div>
+            <p className="tiny full">Fica registrado com a data de hoje. Seu saldo em conta não muda: o dinheiro entrou e saiu na mesma hora. A dívida passa para o {outro!.name}.</p>
+          </>
+        ) : (
+          <div className="field"><label>Data do pagamento</label>
+            <DateField label="Data" max={todayISO()} value={date} onChange={setDate} />
+            {!dateValid && <span className="tiny">Informe a data em que o pagamento já aconteceu, até hoje.</span>}
+          </div>
+        )}
         <div className="field full"><label>Observação (opcional)</label>
           <input aria-label="Observação (opcional)" className="input" value={note} onChange={e => setNote(e.target.value)} />
         </div>
       </div>
-      <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+      {!viaCartao && <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
         <input type="checkbox" checked={fromBalance} onChange={e => setFromBalance(e.target.checked)} />
         <span className="tiny">Descontar do meu saldo em conta ({fmtBRL(currentBalance(state))})</span>
-      </label>
+      </label>}
       {over && (
         <div className="card" style={{ padding: '10px 14px', borderColor: 'var(--warning)', borderWidth: 1.5 }}>
           <p className="tiny" style={{ margin: 0 }}>
@@ -699,7 +773,7 @@ export function CardPaymentForm({ onDone, card, referenceMonth }: { onDone: () =
           </label>
         </div>
       )}
-      <button className="btn btn-primary btn-block" disabled={!valid} onClick={save}>Registrar pagamento</button>
+      <button className="btn btn-primary btn-block" disabled={!valid} onClick={save}>{adiantar ? 'Registrar adiantamento' : 'Registrar pagamento'}</button>
     </div>
   )
 }
