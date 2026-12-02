@@ -48,7 +48,7 @@ function GoalCard({ g }: { g: FinancialGoal }) {
         const days = Math.ceil(remaining / (avg * 0.3))
         return { text: `Previsão: ${fromISO(addDays(todayISO(), days)).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })} (guardando 30% do lucro médio)`, ok: true }
       }
-      return { text: 'Defina um prazo ou registre ganhos para eu projetar.', ok: true }
+      return { text: isDriver(state.settings) ? 'Defina um prazo ou registre ganhos para eu projetar.' : 'Coloque um prazo e eu digo quanto guardar por mês.', ok: true }
     }
     // Prazo vencido: "você chega lá em 22 de outubro" soava como o próximo
     // outubro. O aviso abaixo (GoalPaceNotice) diz que passou e sugere outro.
@@ -130,10 +130,10 @@ function GoalCard({ g }: { g: FinancialGoal }) {
       <div className="row" style={{ marginTop: 12, gap: 8 }}>
         {!g.done && <button className="btn btn-primary btn-sm" onClick={() => setDepositing(true)}>Guardar dinheiro</button>}
         <button className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>Editar</button>
-        <button className="btn btn-ghost btn-sm" style={{ color: 'var(--negative)' }} onClick={()=>setRemoving(true)}>Excluir</button>
+        <button className="btn btn-ghost btn-sm" style={{ color: 'var(--negative)' }} onClick={()=>setRemoving(true)}>{isDriver(state.settings) ? 'Excluir' : 'Apagar'}</button>
       </div>
 
-      <ConfirmDialog open={removing} title={'Excluir '+g.name+'?'} onClose={()=>setRemoving(false)} actions={[{label:'Excluir objetivo',tone:'danger',onClick:()=>dispatch({type:'removeGoal',id:g.id})}]}/>
+      <ConfirmDialog open={removing} title={(isDriver(state.settings) ? 'Excluir ' : 'Apagar a meta ')+g.name+'?'} onClose={()=>setRemoving(false)} actions={[{label:isDriver(state.settings) ? 'Excluir objetivo' : 'Apagar meta',tone:'danger',onClick:()=>dispatch({type:'removeGoal',id:g.id})}]}/>
       <Sheet open={depositing} onClose={() => setDepositing(false)} title={`Guardar para ${g.name}`}>
         <div className="stack">
           <MoneyInput autoFocus value={deposit} onChange={setDeposit} style={{ fontSize: '1.4rem', fontWeight: 700, textAlign: 'center' }} onKeyDown={e => e.key === 'Enter' && doDeposit()} />

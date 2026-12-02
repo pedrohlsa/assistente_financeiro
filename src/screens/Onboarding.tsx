@@ -153,7 +153,7 @@ export default function Onboarding() {
         {step === 2 && (
           <div className="stack fade-slide">
             <h1>{driver ? 'Como é sua jornada?' : business ? 'Como você atende?' : 'Como é sua rotina?'}</h1>
-            <p className="muted small">Responda só o que quiser configurar agora.</p>
+            <p className="muted small">Responda só o que quiser. Dá para mudar tudo depois.</p>
             {driver ? (
               <>
                 <Field label="Seu veículo">
@@ -204,7 +204,7 @@ export default function Onboarding() {
             )}
             <Field
               label={
-                driver || business ? 'Objetivo de lucro mensal (R$)' : 'Quanto quer guardar por mês (R$)?'
+                driver ? 'Objetivo de lucro mensal (R$)' : business ? 'Quanto quer lucrar por mês (R$)?' : 'Quanto quer guardar por mês (R$)?'
               }
               error={targetValid ? undefined : 'Informe um valor positivo ou deixe em branco.'}
             >

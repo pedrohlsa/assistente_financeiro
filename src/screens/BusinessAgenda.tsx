@@ -11,7 +11,7 @@ import { addDays, fmtBRL, fromISO, isCalendarDate, nowTime, parseMoney, todayISO
 import { sameName, sentenceCase, WEEKDAY_SHORT } from '../utils/text'
 
 const statusLabel: Record<BusinessAppointmentStatus, string> = {
-  scheduled: 'Agendado', completed: 'Concluído', cancelled: 'Cancelado',
+  scheduled: 'Agendado', completed: 'Feito', cancelled: 'Cancelado',
 }
 
 function ClientForm({ client, onDone }: { client?: BusinessClient; onDone: () => void }) {
@@ -199,7 +199,7 @@ export default function BusinessAgenda() {
                   <button className="chip" onClick={() => setEditor({ type: 'appointment', appointment: item })}>Editar atendimento</button>
                   {(!item.status || item.status === 'scheduled') ? (
                     <>
-                      <button className="chip" onClick={() => updateStatus(item, 'completed')}>Concluir</button>
+                      <button className="chip" onClick={() => updateStatus(item, 'completed')}>Terminei</button>
                       <button className="chip" onClick={() => setCancelItem(item)}>Cancelar horário</button>
                     </>
                   ) : <button className="chip" onClick={() => updateStatus(item, 'scheduled')}>Reabrir</button>}
@@ -246,8 +246,8 @@ export default function BusinessAgenda() {
       <Sheet open={!!receipt} onClose={()=>setReceipt(undefined)} title="Registrar entrada do atendimento" footer={<div className="stack"><button className="btn btn-primary" disabled={!prepared?.ok} onClick={()=>{
         if(!receipt || !prepared?.ok || prepared.action.kind!=='income' || !prepared.action.category) return
         dispatch({type:'addTx',tx:{id:uid(),type:'income',amount:prepared.action.amount,category:prepared.action.category,date:receipt.date,time:nowTime(),description:receipt.service,origin:clientsById.get(receipt.clientId)?.name,businessAppointmentId:receipt.id,businessClientId:receipt.clientId,source:'quick',profileAtCreation:state.settings.profile}})
-        toast({text:'Entrada registrada.'});setReceipt(undefined)
-      }}>Confirmar entrada</button><button className="btn btn-ghost" onClick={()=>setReceipt(undefined)}>Agora não</button></div>}>
+        toast({text:'Somado ao saldo.'});setReceipt(undefined)
+      }}>Somar ao saldo</button><button className="btn btn-ghost" onClick={()=>setReceipt(undefined)}>Agora não</button></div>}>
       {receipt && <div className="stack"><strong>{receipt.service}</strong><p>{clientsById.get(receipt.clientId)?.name} · {dateText(receipt.date)}</p><label className="field">Valor recebido (R$)<MoneyInput value={amount} onChange={setAmount}/></label></div>}</Sheet>
       <Sheet open={!!editor} onClose={close}
         title={editor?.type === 'client' ? (editor.client ? 'Editar cliente' : 'Cadastrar cliente')

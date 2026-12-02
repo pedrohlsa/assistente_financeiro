@@ -16,12 +16,13 @@ import { fmtBRL, parseMoney, todayISO } from '../utils/format'
 import { sentenceCase } from '../utils/text'
 import { dateLabel } from '../assistant/dates'
 import { actionSpec, errorMessage, isValidationFailure, validateAction } from '../assistant/contracts'
+import { rotuloSimples } from '../assistant/plainSpeech'
 import type { AssistantCapabilities } from '../assistant/contracts'
 import { editableFieldsFor } from '../assistant/proposalEdit'
 
 // O rótulo vem do CATÁLOGO. Havia um mapa paralelo aqui e ele ficou para trás
 // assim que uma ação nova entrou: o card mostrava "undo-batch" cru.
-const kindLabel = (kind: string) => actionSpec(kind)?.label || kind
+const kindLabel = (kind: string, simples = false) => (simples && rotuloSimples(kind)) || actionSpec(kind)?.label || kind
 
 /** Ações sem campo que faça sentido editar à mão. */
 const NAO_EDITAVEL = new Set(['undo-batch', 'reset'])
@@ -30,11 +31,11 @@ const primaryValue = (a: ParsedAction): number | undefined =>
   (a as any).amount ?? (a as any).total ?? (a as any).cost ?? (a as any).target ?? (a as any).value
 
 /** Linhas de detalhe — só o que existe na ação, sem campo vazio poluindo. */
-function detailRows(a: any, catName: (id: string) => string): [string, string][] {
+function detailRows(a: any, catName: (id: string) => string, simples = false): [string, string][] {
   const rows: [string, string][] = []
   if (a.category) rows.push(['Categoria', sentenceCase(catName(a.category))])
-  if (a.description) rows.push(['Descrição', sentenceCase(a.description)])
-  if (a.origin) rows.push(['Origem', sentenceCase(a.origin)])
+  if (a.description) rows.push([simples ? 'O que foi' : 'Descrição', sentenceCase(a.description)])
+  if (a.origin) rows.push([simples ? (a.kind === 'income' ? 'De onde veio' : 'Para quem ou para onde') : 'Origem', sentenceCase(a.origin)])
   if (a.cardName) rows.push(['Cartão', a.cardName])
   if (a.installments) rows.push(['Parcelas', `${a.installments}x de ${fmtBRL((a.total || 0) / a.installments)}`])
   if (a.netReceived !== undefined) rows.push(['Recebido agora', fmtBRL(a.netReceived)])
@@ -56,11 +57,13 @@ function detailRows(a: any, catName: (id: string) => string): [string, string][]
 interface EditState { id: string; action: any }
 
 export function ProposalCard({
-  proposal, categories, caps, onConfirmAll, onConfirmOne, onEdit, onRemove, onCancel,
+  proposal, categories, caps, simples = false, onConfirmAll, onConfirmOne, onEdit, onRemove, onCancel,
 }: {
   proposal: ProposedAction[]
   categories: Category[]
   caps: AssistantCapabilities
+  /** Fora do motorista: nomes do dia a dia ("Entrada", "Saída"). */
+  simples?: boolean
   onConfirmAll: () => void
   onConfirmOne: (id: string) => void
   onEdit: (id: string, action: ParsedAction) => void
@@ -102,14 +105,14 @@ export function ProposalCard({
       {proposal.map((p, i) => {
         const a: any = p.action
         const v = primaryValue(p.action)
-        const rows = detailRows(a, catName)
+        const rows = detailRows(a, catName, simples)
         const isOpen = !!open[p.id]
         return (
           <div key={p.id} className="card" style={{ padding: 10, borderColor: p.outcome && !p.outcome.ok ? 'var(--danger)' : undefined }}>
             <div className="spread">
               <div>
                 <div className="small" style={{ fontWeight: 600 }}>
-                  {i + 1}. {kindLabel(p.action.kind)}
+                  {i + 1}. {kindLabel(p.action.kind, simples)}
                 </div>
                 {v !== undefined && <div className="mono-num">{fmtBRL(v)}</div>}
               </div>

@@ -20,6 +20,7 @@ import { autonomoRico, motoristaRico } from '../fixtures/richState'
 import { buildState } from './harness'
 import { nextMaintenance } from '../../src/services/businessCalendar'
 import { resultByOrigin, salonServicesThisMonth, weekSentence } from '../../src/services/homeSummary'
+import { falaSimples, rotuloSimples } from '../../src/assistant/plainSpeech'
 import { goalExtensionOptions, goalFeasibility as viabilidadeDaMeta, goalPaceMessage as avisoDaMeta } from '../../src/services/goalFeasibility'
 import { PALAVRAS_REAIS_PROTEGIDAS, repairStructuralTypos } from '../../src/assistant/semantic/normalize'
 import { guessCategory, profileCategories } from '../../src/data/categories'
@@ -17717,6 +17718,46 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     ] as AppState['transactions'] })
     out.push(result('HOM-atendimentos-do-mes', salonServicesThisMonth(salao, hoje), '4 atendimentos (as 3 manicures contam 3; venda não é atendimento)',
       salonServicesThisMonth(salao, hoje) === 4))
+  }
+
+  // PLN — a fala do assistente para quem não é motorista (01/12, "simplifica
+  // tudo, sem dó"). Uma camada só, aplicada na TELA: o orquestrador e o corpus
+  // continuam com o texto técnico, e a camada troca frases inteiras de uma
+  // lista fechada. A trava que não pode cair: nenhum número muda.
+  {
+    const proposta = falaSimples('Entendi isso:\n\n• Receita de R$ 180,00 (Atendimentos) — Extensão de cílios\n\nConfirmar?')
+    out.push(result('PLN-proposta', proposta, '"Entrada de R$ 180,00" e "Posso registrar?", sem "Receita"',
+      /Entrada de R\$ 180,00/.test(proposta) && /Posso registrar\?$/.test(proposta) && !/Receita|Entendi isso/.test(proposta)))
+    const consulta = falaSimples('Total recebido - Atendimentos no mês passado: R$ 380,00 (dado real).\n\nBase: 4 lançamentos entre 05/08/2026 e 15/08/2026.')
+    out.push(result('PLN-consulta', consulta, '"Entrou em Atendimentos…", sem "(dado real)", e a base dita como gente',
+      /^Entrou em Atendimentos no mês passado: R\$ 380,00\./.test(consulta) && /Conta feita com 4 registros, de 05\/08\/2026 a 15\/08\/2026\./.test(consulta) && !/dado real|lançamento/.test(consulta)))
+    const umSo = falaSimples('Base: 1 lançamento em 03/09/2026.')
+    out.push(result('PLN-base-de-um', umSo, '"Conta feita com 1 registro, de 03/09/2026."', umSo === 'Conta feita com 1 registro, de 03/09/2026.'))
+    const prev = falaSimples('Entradas previstas nos próximos 30 dias: R$ 2.000,00 (previsão).\n\nSão valores previstos, não realizados.')
+    out.push(result('PLN-previsao-continua-dita', prev, 'a previsão continua dita como previsão (regra 18)', /previs/i.test(prev) && /2\.000,00/.test(prev)))
+    out.push(result('PLN-rotulos', ['income', 'expense', 'recurring-confirm', 'financed-cash-inflow'].map(rotuloSimples),
+      'Entrada, Saída, Conta ou entrada de todo mês, Dinheiro do cartão',
+      JSON.stringify(['income', 'expense', 'recurring-confirm', 'financed-cash-inflow'].map(rotuloSimples)) === JSON.stringify(['Entrada', 'Saída', 'Conta ou entrada de todo mês', 'Dinheiro do cartão (não é renda)'])))
+
+    // Nenhum número muda, em respostas reais dos dois perfis.
+    const hoje = todayISO()
+    const pai = autonomoRico(hoje)
+    const mae = buildState({ profile: 'negocio', transactions: [
+      { type: 'income', amount: 135, category: 'atendimentos', description: '3 manicures', date: hoje },
+      { type: 'expense', amount: 230, category: 'material-produtos', description: 'Cola e fios', date: hoje },
+    ] as AppState['transactions'] })
+    const perguntas: [AppState, string][] = [
+      [pai, 'quanto recebi de aluguel esse mês?'], [pai, 'qual casa me dá mais dinheiro?'], [pai, 'quanto vou receber nos próximos 30 dias?'],
+      [pai, 'como está meu mês?'], [pai, 'recebi 1800 da casa 1'], [pai, 'paguei 120 de luz'], [pai, 'quanto gastei de mercado mês passado?'],
+      [mae, 'quantos atendimentos fiz esse mês?'], [mae, 'fiz uma manicure de 45'], [mae, 'quanto lucrei no salão este mês?'], [mae, 'qual meu ticket médio?'],
+    ]
+    const numeros = (t: string) => (t.match(/\d+(?:[.,]\d+)*/g) || []).join(' ')
+    const mudou: string[] = []
+    for (const [st, m] of perguntas) {
+      const r = (await orchestrate({ state: st, message: m, today: hoje, remoteEnabled: false })).response.reply
+      if (numeros(r) !== numeros(falaSimples(r))) mudou.push(m)
+    }
+    out.push(result('PLN-nenhum-numero-muda', mudou, 'os mesmos números, na mesma ordem, em todas as respostas', mudou.length === 0))
   }
 
   return out

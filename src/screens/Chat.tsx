@@ -25,6 +25,7 @@ import { plainChatText } from '../utils/text'
 import { fmtBRL } from '../utils/format'
 import { listenOnce, SPEECH_MESSAGES, SpeechError, speechAvailable, stopListening } from '../services/speech'
 import { assistantSuggestions } from '../assistant/suggestions'
+import { falaSimples } from '../assistant/plainSpeech'
 import type { ConversationFocus } from '../assistant/conversation'
 
 export default function Chat() {
@@ -341,7 +342,7 @@ export default function Chat() {
 
         {state.chat.map(m => (
           <div key={m.id} className={`bubble ${m.role === 'user' ? 'user' : 'ai'}`}>
-            {m.role==='user'?plainChatText(m.text):plainChatText(m.text).split(/(R\$[\s\u00a0]*[\d.]+,\d{2})/g).map((part,i)=>part.startsWith('R$')?<strong className="chat-money" key={i}>{part}</strong>:part)}
+            {m.role==='user'?plainChatText(m.text):(driverMode ? plainChatText(m.text) : falaSimples(plainChatText(m.text))).split(/(R\$[\s\u00a0]*[\d.]+,\d{2})/g).map((part,i)=>part.startsWith('R$')?<strong className="chat-money" key={i}>{part}</strong>:part)}
 
             {/* LEGADO: mensagens salvas antes do contrato v1 */}
             {m.pending && m.pending.length > 0 && (
@@ -354,7 +355,7 @@ export default function Chat() {
               <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {m.clarification.options.map(o => (
                   <button key={o.value} className="btn btn-soft btn-sm"
-                    onClick={() => chooseClarification(m.id, o.value, o.label)}>{o.label}</button>
+                    onClick={() => chooseClarification(m.id, o.value, o.label)}>{driverMode ? o.label : falaSimples(o.label)}</button>
                 ))}
                 <button className="btn btn-danger-soft btn-sm" onClick={() => cancel(m.id)}>Cancelar</button>
               </div>
@@ -365,6 +366,7 @@ export default function Chat() {
                 proposal={m.proposal}
                 categories={state.categories}
                 caps={caps}
+                simples={!driverMode}
                 onConfirmAll={() => commit(m.id, m.proposal!.filter(p => !p.outcome?.ok), m.proposal!)}
                 onConfirmOne={id => commit(m.id, m.proposal!.filter(p => p.id === id), m.proposal!)}
                 onEdit={(id, action) => updateProposal(m.id, m.proposal!.map(p => (p.id === id ? { ...p, action, outcome: undefined } : p)))}

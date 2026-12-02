@@ -51,7 +51,7 @@ function QuickEntryForm({ kind, onDone }: { kind: BusinessQuickKind; onDone: () 
         date: action.date, time: nowTime(), description: action.description, source: 'quick',
         profileAtCreation: state.settings.profile,
       } })
-      toast({ text: 'Lançamento salvo.' })
+      toast({ text: 'Salvo.' })
       onDone()
     }}>
       <div className="field">
@@ -63,7 +63,7 @@ function QuickEntryForm({ kind, onDone }: { kind: BusinessQuickKind; onDone: () 
         <DateField label="Data" id={id + '-date'} required max={today} value={date} onChange={setDate} />
       </div>
       <div className="field">
-        <label htmlFor={id + '-description'}>Descrição (opcional)</label>
+        <label htmlFor={id + '-description'}>O que foi (opcional)</label>
         <input className="input" id={id + '-description'} value={description} onChange={e => setDescription(e.target.value)} />
       </div>
       {isValidationFailure(prepared) && ['category-not-found', 'category-wrong-type', 'text-too-long'].includes(prepared.code) && (

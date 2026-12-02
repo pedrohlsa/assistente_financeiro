@@ -193,7 +193,7 @@ export default function Home() {
       {/* INSIGHTS (seção 15) */}
       {insights.length > 1 && (
         <>
-          <div className="section-title"><h2>Insights</h2><Link to="/analises">Ver análises</Link></div>
+          <div className="section-title"><h2>{isDriver ? 'Insights' : 'Dicas'}</h2><Link to="/analises">{isDriver ? 'Ver análises' : 'Ver detalhes'}</Link></div>
           <div className="stack">
             {insights.slice(1).map(i => (
               <div key={i.id} className="card" style={{ padding: '14px 16px' }}>
@@ -229,16 +229,16 @@ export default function Home() {
           {/* META MENSAL PARA GUARDAR (perfis não-motorista) */}
           <div className={`card ${msg.reached ? 'celebrate' : ''}`}>
             <div className="spread">
-              <h3 className="muted">Meta mensal para guardar</h3>
-              <Link to="/analises" className="tiny">Ver análises</Link>
+              <h3 className="muted">Quanto quero guardar por mês</h3>
+              <Link to="/analises" className="tiny">Ver detalhes</Link>
             </div>
             {/* Só valores realizados: "sobra" nunca é previsão (item 8). */}
             <div className={`big-number ${msg.net >= 0 ? 'amount-pos' : 'amount-neg'}`}>{fmtBRL(Math.abs(msg.net))}</div>
-            <div className="tiny">{msg.net >= 0 ? 'sobra do mês, após entradas e despesas confirmadas' : 'déficit do mês, após entradas e despesas confirmadas'}</div>
+            <div className="tiny">{msg.net >= 0 ? 'sobrou no mês, com o que já entrou e saiu' : 'faltou no mês, com o que já entrou e saiu'}</div>
 
             <div className="grid-3" style={{ margin: '16px 0 14px' }}>
-              <div><div className="tiny">Entradas recebidas</div><div className="mono-num amount-pos" style={{ fontWeight: 700 }}>{fmtBRL(msg.income)}</div></div>
-              <div><div className="tiny">Despesas realizadas</div><div className="mono-num amount-neg" style={{ fontWeight: 700 }}>{fmtBRL(msg.expense)}</div></div>
+              <div><div className="tiny">Entrou</div><div className="mono-num amount-pos" style={{ fontWeight: 700 }}>{fmtBRL(msg.income)}</div></div>
+              <div><div className="tiny">Saiu</div><div className="mono-num amount-neg" style={{ fontWeight: 700 }}>{fmtBRL(msg.expense)}</div></div>
               <div><div className="tiny">Meta mensal</div><div className="mono-num" style={{ fontWeight: 700 }}>{msg.target > 0 ? fmtBRL(msg.target) : 'Não definida'}</div></div>
             </div>
 
@@ -275,7 +275,7 @@ export default function Home() {
             {/* Guardado REAL x apenas disponível (14.3) */}
             <div className="stack small" style={{ marginTop: 12, gap: 4 }}>
               <div className="spread"><span className="muted">{msg.net >= 0 ? 'Sobra do mês' : 'Déficit do mês'}</span><span className="mono-num">{fmtBRL(Math.abs(msg.net))}</span></div>
-              <div className="spread"><span className="muted">Já guardado de verdade</span><span className="mono-num amount-pos">{fmtBRL(msg.saved)}</span></div>
+              <div className="spread"><span className="muted">Já guardei de verdade</span><span className="mono-num amount-pos">{fmtBRL(msg.saved)}</span></div>
               <div className="spread"><span className="muted">Ainda disponível para guardar</span><span className="mono-num">{fmtBRL(msg.stillAvailable)}</span></div>
               {/* Parcelas do mês: projeção, não altera o valor realmente guardado (13) */}
               {msg.installmentsDue > 0 && (
@@ -311,8 +311,8 @@ export default function Home() {
             </button>
             {showMath && (
               <div className="stack tiny" style={{ marginTop: 8, gap: 3 }}>
-                <div className="spread"><span>Entradas recebidas no mês</span><span className="mono-num">{fmtBRL(msg.income)}</span></div>
-                <div className="spread"><span>− Despesas realizadas no mês</span><span className="mono-num">{fmtBRL(msg.expense)}</span></div>
+                <div className="spread"><span>Entrou no mês</span><span className="mono-num">{fmtBRL(msg.income)}</span></div>
+                <div className="spread"><span>− Saiu no mês</span><span className="mono-num">{fmtBRL(msg.expense)}</span></div>
                 <div className="spread" style={{ fontWeight: 700 }}><span>= {msg.net >= 0 ? 'Sobra do mês' : 'Déficit do mês'}</span><span className="mono-num">{fmtBRL(Math.abs(msg.net))}</span></div>
                 <div className="spread"><span>− Já transferido para reserva</span><span className="mono-num">{fmtBRL(msg.saved)}</span></div>
                 <div className="spread" style={{ fontWeight: 700 }}><span>= Ainda disponível</span><span className="mono-num">{fmtBRL(msg.stillAvailable)}</span></div>
@@ -324,7 +324,7 @@ export default function Home() {
           {/* PRÓXIMAS ENTRADAS (salário/aluguel) */}
           {incomes.length > 0 && (
             <div className="card" style={{ padding: '4px 16px' }}>
-              <p className="tiny" style={{ padding: '10px 0 2px', fontWeight: 650 }}>Próximas entradas</p>
+              <p className="tiny" style={{ padding: '10px 0 2px', fontWeight: 650 }}>Vai entrar</p>
               {incomes.slice(0, 4).map((b, i) => (
                 <div key={b.name + i} className="row list-item">
                   <div className="tx-icon"><Banknote/></div>
@@ -341,7 +341,7 @@ export default function Home() {
           {/* PRÓXIMAS CONTAS */}
           {bills30.length > 0 && (
             <div className="card" style={{ padding: '4px 16px' }}>
-              <p className="tiny" style={{ padding: '10px 0 2px', fontWeight: 650 }}>Próximas contas</p>
+              <p className="tiny" style={{ padding: '10px 0 2px', fontWeight: 650 }}>Vai vencer</p>
               {bills30.slice(0, 5).map((b, i) => (
                 <div key={b.name + i} className="row list-item">
                   <div className="tx-icon"><Receipt/></div>
@@ -354,15 +354,15 @@ export default function Home() {
                   <span className="mono-num amount-neg" style={{ fontWeight: 700 }}>− {fmtBRL(b.amount)}</span>
                 </div>
               ))}
-              <Link to="/planejamento" className="link tiny" style={{ display: 'inline-block', padding: '6px 0' }}>Gerenciar contas e entradas →</Link>
+              <Link to="/planejamento" className="link tiny" style={{ display: 'inline-block', padding: '6px 0' }}>Ver contas e entradas de todo mês →</Link>
             </div>
           )}
           {/* PREVISÃO ATÉ O FIM DO MÊS (14.4) — sempre marcada como estimativa */}
           {mfc.hasData && (
             <div className="card">
-              <h3 className="muted">Previsão até o fim do mês</h3>
+              <h3 className="muted">Como o mês deve terminar</h3>
               <div className={`big-number ${mfc.estimatedEnd >= 0 ? 'amount-pos' : 'amount-neg'}`} style={{ fontSize: '1.7rem' }}>{fmtBRL(mfc.estimatedEnd)}</div>
-              <div className="tiny">saldo estimado no fim do mês</div>
+              <div className="tiny">deve ficar na conta no fim do mês</div>
               <p className="small muted" style={{ marginTop: 10 }}>
                 Considerando as entradas e contas cadastradas, você deve terminar o mês com aproximadamente {fmtBRL(mfc.estimatedEnd)}.
                 Esse valor pode mudar se houver novas despesas. (estimativa)
@@ -372,17 +372,17 @@ export default function Home() {
               </button>
               {showForecastMath && (
                 <div className="stack tiny" style={{ marginTop: 8, gap: 3 }}>
-                  <div className="spread"><span>Saldo atual informado</span><span className="mono-num">{fmtBRL(mfc.balance)}</span></div>
-                  <div className="spread"><span>+ Entradas ainda previstas</span><span className="mono-num amount-pos">{fmtBRL(mfc.incomingLeft)}</span></div>
-                  <div className="spread"><span>− Contas ainda pendentes</span><span className="mono-num amount-neg">{fmtBRL(mfc.billsLeft)}</span></div>
+                  <div className="spread"><span>Hoje na conta</span><span className="mono-num">{fmtBRL(mfc.balance)}</span></div>
+                  <div className="spread"><span>+ Ainda vai entrar</span><span className="mono-num amount-pos">{fmtBRL(mfc.incomingLeft)}</span></div>
+                  <div className="spread"><span>− Contas que ainda vencem</span><span className="mono-num amount-neg">{fmtBRL(mfc.billsLeft)}</span></div>
                   {mfc.installmentsLeft > 0 && (
                     <div className="spread"><span>− Parcelas ainda a vencer</span><span className="mono-num amount-neg">{fmtBRL(mfc.installmentsLeft)}</span></div>
                   )}
                   <div className="spread" style={{ fontWeight: 700 }}><span>= Saldo estimado no fim do mês</span><span className="mono-num">{fmtBRL(mfc.estimatedEnd)}</span></div>
                   <div className="divider" style={{ margin: '6px 0' }} />
-                  <div className="spread"><span>Já recebido neste mês (realizado)</span><span className="mono-num">{fmtBRL(mfc.received)}</span></div>
-                  <div className="spread"><span>Já pago neste mês (realizado)</span><span className="mono-num">{fmtBRL(mfc.paid)}</span></div>
-                  <p style={{ marginTop: 4 }}>Valores previstos e realizados são contados separadamente. Faltam {mfc.daysLeft} dia(s) para o fim do mês.</p>
+                  <div className="spread"><span>Já entrou neste mês</span><span className="mono-num">{fmtBRL(mfc.received)}</span></div>
+                  <div className="spread"><span>Já saiu neste mês</span><span className="mono-num">{fmtBRL(mfc.paid)}</span></div>
+                  <p style={{ marginTop: 4 }}>O que já aconteceu e o que ainda vai acontecer são contados separados. Faltam {mfc.daysLeft} dia(s) para o fim do mês.</p>
                 </div>
               )}
             </div>
@@ -390,8 +390,8 @@ export default function Home() {
 
           {bills30.length === 0 && incomes.length === 0 && (
             <div className="card">
-              <p className="small muted">Cadastre suas contas e entradas recorrentes pra eu te avisar dos vencimentos e prever seu mês.</p>
-              <button className="btn btn-soft btn-block" onClick={() => navigate('/planejamento')} style={{ marginTop: 10 }}>Cadastrar contas e entradas</button>
+              <p className="small muted">Cadastre as contas e entradas de todo mês para eu avisar dos vencimentos e prever o seu mês.</p>
+              <button className="btn btn-soft btn-block" onClick={() => navigate('/planejamento')} style={{ marginTop: 10 }}>Cadastrar contas e entradas de todo mês</button>
             </div>
           )}
         </>
