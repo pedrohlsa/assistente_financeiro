@@ -10,14 +10,14 @@ import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
-import { alternateBalances, isSalonCount, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
+import { alternateBalances, isSalonCount, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, readIncomePlatformPrefix, looksRecurring, parseBusinessEntry, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
 import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel, readPaidBillReference } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
 import { addDays, fmtBRL, MESES_PT_BR, nowTime, parseMoney, todayISO, toISO } from '../utils/format'
 import { normalizeName, sentenceCase } from '../utils/text'
 import { suspicionReasons } from './semantic/confidence'
-import { spokenClock, workDuration } from './semantic/clock'
+import { readShiftPause, spokenClock, workDuration } from './semantic/clock'
 import type { SuspicionReason } from './semantic/confidence'
 import { isInvoicePaymentStatement, readInvoiceReference } from './invoicePayment'
 import { RESERVE_WITHDRAWAL_REPLY, retiraDaReserva } from './cashQuestions'
@@ -332,7 +332,14 @@ const DENIED_PLATFORM_PAYMENT = /^\s*(?:[\p{Extended_Pictographic}\uFE0F\s]+)?(?
 // que NÃO saiu. Sem isso, a lista de itens gravava os R$ 30 negados.
 const DENIED_ITEM = /^\s*(?:(?:e|mas)\s+)?(?:(?:hoje|hj|ontem|anteontem)\s+)?(?:nada|zero|0)\s+de\s+\p{L}/iu
 
-export const looksNegated = (t: string): boolean => NEGATED_STATEMENT.test(t) || DENIED_PLATFORM_PAYMENT.test(t) || DENIED_ITEM.test(t)
+const DRIVER_NEGATION_LEAD = String.raw`(?:eu|e|mas|hoje|hj|ontem|anteontem|ainda|cedo|mais\s+cedo|outra\s+hora|(?:de|pela|na|[àa])\s+(?:manh[ãa]|tarde|noite|madrugada)|(?:n[ao]|pel[ao])\s+(?:uber|99|in\s*drive[r]?))`
+const DRIVER_NEGATED_STATEMENT = new RegExp(
+  String.raw`^\s*(?:${DRIVER_NEGATION_LEAD}[\s,]+){1,5}(?:${NEGATION_HEAD}|${SHORT_NEGATION_HEAD})`, 'i',
+)
+
+export const looksNegated = (t: string, driver?: boolean): boolean =>
+  NEGATED_STATEMENT.test(t) || DENIED_PLATFORM_PAYMENT.test(t) || DENIED_ITEM.test(t)
+  || (!!driver && DRIVER_NEGATED_STATEMENT.test(t))
 
 const CONTRAST_VERB = 'paguei|gastei|comprei|recebi|ganhei|faturei|abasteci|saiu|entrou|caiu'
 const CONTRAST_TIME = String.raw`(?<lead>(?:(?:eu|hoje|hj|ontem|ont|anteontem)\s+){0,3})`
@@ -588,6 +595,14 @@ const INTENCAO = new RegExp(
 
 export const declaresIntention = (t: string): boolean => INTENCAO.test(t)
 
+const STILL_TO_PAY = String.raw`ainda\s+vou\s+(?:ter\s+(?:de|que)\s+)?(?:pagar|gastar|quitar)\b`
+const DRIVER_PAYMENT_PLAN = new RegExp('^' + STILL_TO_PAY, 'i')
+const FUTURE_RECEIPT_START = String.raw`(?:ainda\s+)?(?:s[óo]\s+)?(?:vou\s+receber|recebo)\s+(?:r\$\s*)?\d`
+const DRIVER_RECEIPT_PLAN = new RegExp('^' + FUTURE_RECEIPT_START, 'i')
+const TRAILING_DATED_AMOUNT = new RegExp(String.raw`(?:,\s+(?:e\s+)?|\s+e\s+)(?:s[óo]\s+)?(?:mais\s+)?${RECORD_NUMBER}(?:\s+(?:d[aeo]|n[ao]|em)(?:\s+[\p{L}\p{M}-]+){1,6})?\s*$`, 'iu')
+const DRIVER_EXTRA_PROMISE = /^(?=(?:[^.!?;]|\.(?=\d))*\b(?:gorjeta|b[oô]nus)\b)(?:(?:[ao]\s+)?(?:passageir[oa]|uber|99|in\s*drive[r]?)\s+(?:prometeu\s+|(?:falou|disse|avisou)\s+que\s+(?:(?:vai|ia)\s+(?:me\s+)?(?:mandar|pagar|enviar|depositar|dar)|(?:me\s+)?(?:manda|paga|envia|deposita))\s+)|talvez\s+(?:caia|entre)\s+)/i
+
+
 /** Pedido de apagar um lançamento salvo — o assistente não apaga por conversa. */
 export const PEDE_APAGAR = /^\s*(?:por\s+favor\s+)?(?:apaga|apague|apagar|exclui|exclua|excluir|deleta|delete|deletar|remove|remova|remover)\s+(?:o|a|os|as|esse|essa|aquele|aquela|meu|minha)?\s*(?:gasto|despesa|lancamento|lançamento|receita|entrada|registro)s?\b/i
 
@@ -598,6 +613,8 @@ export const PEDE_APAGAR = /^\s*(?:por\s+favor\s+)?(?:apaga|apague|apagar|exclui
 const COMMAND_VERBS =
   `ganhei|ganhou|recebi|recebeu|faturei|lucrei|entrou|caiu|gastei|gastou|paguei|pagou|comprei|comprou|parcelei|passei|troquei|instalei|abasteci|coloquei|botei|rodei|andei|dirigi|percorri|trabalhei|quero|queria|vou|vamos|vai|pretendo|fiz|guardei|guarda|guardar|separei|separa|separar|depositei|investi|tirei|retirei|sobrou|sobra|vendi|apliquei|(?:me\\s+)?oferece(?:u|ram)|${COMPLETED_MONEY}|${RECORD_DIRECTIVE}|(?:${RECORD_VERB})\\s+que\\s+(?:eu\\s+)?(?:${PAST_MONEY_VERBS}|${COMPLETED_MONEY})`
 
+const DATE_BEFORE_REPORT_VERB = new RegExp(String.raw`^\s+(?:eu\s+)?(?:${PAST_MONEY_VERBS})\b`, 'i')
+const DATE_MARKER = /\b(?:hoje|hj|ontem|anteontem|dia|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)\b|\d[/-]\d/gi
 const WISH_ABANDONED = /\b(?:queria\s+comprar|pensei\s+que|achei\s+que)\b/i
 const ABANDONING = /^\s*(?:eu\s+)?(?:desisti|deixei\s+pra\s+l[áa]|mudei\s+de\s+ideia)\b/i
 const ALMOST_HAPPENED = new RegExp(String.raw`^\s*(?:(?:eu|s[oó]|ainda)\s+)*quase\s+(?:${PAST_MONEY_VERBS}|${INFINITIVOS_DINHEIRO})\b`, 'i')
@@ -626,6 +643,17 @@ const INTRA_CORRECTION =
 const CORRECTION_START = new RegExp(String.raw`^\s*(?:${INTRA_CORRECTION}|era\b)`, 'i')
 const CORRECTION_CONTRAST = /^\s*n[ãa]o\s+(?:foi|era)\s+[^.!?]+?\s+(?:foi|era)\s+([^.!?]+)[.!?]*$/i
 const CORRECTED_AMOUNT = /^(?:r\$\s*)?(\d+(?:[.,]\d+)*)(?:\s*(?:reais?|contos?)\b)?/i
+const CUBIC_METERS = String.raw`(?:m[³3]|m\^3|metros?\s+c[uú]bicos?)(?![\wÀ-ÿ])`
+const GNV_VOLUME = String.raw`(?<volume>\d+(?:[.,]\d+)*)\s*${CUBIC_METERS}\s+(?:de\s+)?gnv\b`
+const GNV_UNIT_PRICE = String.raw`(?:\s+a\s+(?<price>${RECORD_NUMBER})(?:\s+(?:por|o)\s+${CUBIC_METERS})?)?`
+const REFUEL_METHOD = String.raw`(?:\s+(?:no\s+(?:pix|d[ée]bito)|em\s+dinheiro))?`
+const GNV_PAID_VERB = String.raw`(?:\s*,\s*|\s+)(?:e\s+)?(?:j[áa]\s+)?paguei`
+const GNV_TOTAL = String.raw`(?:(?:\s+por|${GNV_PAID_VERB})\s+(?<paid>${RECORD_NUMBER})${REFUEL_METHOD})?`
+const CUBIC_GNV = new RegExp(GNV_VOLUME, 'i')
+const GNV_PAYMENT_TAIL = String.raw`(?=\s*(?:$|[.!?,;]|(?:e|hoje|hj|ontem|anteontem|amanh[ãa]|dia|daqui|isso|valeu?)(?![\wÀ-ÿ])))`
+const CUBIC_GNV_PAYMENT = new RegExp(String.raw`${GNV_VOLUME}${GNV_UNIT_PRICE}${GNV_PAID_VERB}\s+${RECORD_NUMBER}${REFUEL_METHOD}(?![\d.,]*\d)${GNV_PAYMENT_TAIL}`, 'gi')
+const CUBIC_GNV_REFUEL = new RegExp(String.raw`^(?:eu\s+)?(?:j[áa]\s+)?(?:abasteci|botei|coloquei|pus|completei\s+com)\s+${GNV_VOLUME}${GNV_UNIT_PRICE}${GNV_TOTAL}[.!]*$`, 'i')
+const CUBIC_GNV_DESCRIPTION = /^GNV \([\d.,]+ m³\)$/
 
 const PROTECTED: RegExp[] = [
   CREDIT_RETURN_DESTINATION,
@@ -636,12 +664,15 @@ const PROTECTED: RegExp[] = [
 
 const DIA_RELATIVO = /\b(?:n[ao]\s+)?(?:dia\s+seguinte|outro\s+dia|(?:um|1|dois|2|tr[êe]s|3)\s+dias?\s+(?:depois|antes)|dia\s+anterior|v[ée]spera)\b/i
 
-export function segment(text: string, today = todayISO()): { text: string; start: number; end: number }[] {
+export function segment(text: string, today = todayISO(), driver?: boolean): { text: string; start: number; end: number }[] {
   const guarded: [number, number][] = financedCardMentions(text).map(m => [m.index!, m.index! + m[0].length])
   for (const re of PROTECTED) {
     for (const m of text.matchAll(re)) {
       if (m.index !== undefined) guarded.push([m.index, m.index + m[0].length])
     }
+  }
+  if (driver) {
+    for (const m of text.matchAll(CUBIC_GNV_PAYMENT)) guarded.push([m.index, m.index + m[0].length])
   }
   const inside = (i: number) => guarded.some(([a, b]) => i > a && i < b)
 
@@ -664,6 +695,14 @@ export function segment(text: string, today = todayISO()): { text: string; start
     if (/\b(?:veio|chegou)\b/i.test(text.slice(0, m.index)) && /^\s*e\s+(?:j[áa]\s+)?(?:paguei|quitei)(?:\s+(?:ela|tamb[ée]m|hoje|ontem))?\s*[.!]*$/i.test(text.slice(m.index))) continue
     push((m.index || 0) + m[0].length)
   }
+  if (driver) {
+    for (const m of text.matchAll(/(?:[,;]\s*(?:e\s+)?|\s+e\s+)/gi)) {
+      const after = m.index + m[0].length
+      const tail = text.slice(after)
+      if (DRIVER_PAYMENT_PLAN.test(tail) || DRIVER_EXTRA_PROMISE.test(tail)
+        || (DRIVER_RECEIPT_PLAN.test(tail) && findAllDates(tail.split(/[;?!]/)[0], today).some(date => date.kind === 'future'))) push(after)
+    }
+  }
   // Uma baixa anterior continua válida quando a segunda parte é negada.
   const beforeNegation = new RegExp(String.raw`(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?=(?:(?:eu|ainda)\s+){0,2}(?:${NEGATION_HEAD}|${SHORT_NEGATION_HEAD}))`, 'gi')
   for (const m of text.matchAll(beforeNegation)) push((m.index || 0) + m[0].length)
@@ -685,9 +724,10 @@ export function segment(text: string, today = todayISO()): { text: string; start
     if (new RegExp(String.raw`^(?:(?:a|o|na|no)\s+)?(?:uber|99|in\s*driver?)\b|^(?:eu\s+)?(?:${PAST_MONEY_VERBS})\b`, 'iu').test(rest)) push(after)
   }
   // A ressalva afirmativa tem escopo próprio: “não gastei 100, só paguei 20”.
-  for (const m of text.matchAll(new RegExp(String.raw`\s+(?:s[óo]|apenas|somente)\s+(?=(?:eu\s+)?(?:${PAST_MONEY_VERBS})\b)`, 'gi'))) {
+  const affirmativeVerbs = driver ? `${PAST_MONEY_VERBS}|rodei|trabalhei|dirigi|andei|percorri` : PAST_MONEY_VERBS
+  for (const m of text.matchAll(new RegExp(String.raw`\s+(?:s[óo]|apenas|somente)\s+(?=(?:eu\s+)?(?:${affirmativeVerbs})\b)`, 'gi'))) {
     const previous = Math.max(...[...cuts].filter(cut => cut <= m.index))
-    if (looksNegated(text.slice(previous, m.index))) push(m.index + m[0].length)
+    if (looksNegated(text.slice(previous, m.index), driver)) push(m.index + m[0].length)
   }
   // Duas PERGUNTAS na mesma frase: "quanto gastei com combustível…, e quanto
   // isso representa do faturamento?". Juntas, o planejador lia uma consulta
@@ -737,6 +777,7 @@ export function segment(text: string, today = todayISO()): { text: string; start
   for (const m of text.matchAll(/\s+(?=(?:ganhei|recebi|gastei|paguei|fiz|furando|furou|furei|tocou)\b)/gi)) {
     const prefix = text.slice(0, m.index || 0)
     const fragment = prefix.slice(Math.max(...[...cuts].filter(cut => cut <= prefix.length)))
+    if (driver && readIncomePlatformPrefix(fragment + text.slice(m.index), driver)) continue
     const date = /^(?:\s*(?:em|no|na)\s+)?\s*(?:dia\s+\d|\d{1,4}[/-])/i.test(fragment) ? findDate(fragment, today) : null
     const onlyDate = date && /^\s*(?:(?:em|no|na)\s*)?$/i.test(fragment.slice(0, date.start))
       && /^[\s,]*$/.test(fragment.slice(date.end))
@@ -853,7 +894,9 @@ export function segment(text: string, today = todayISO()): { text: string; start
     const right = text.slice(after).split(/[!?;]|,(?!\d)|\s+e\s+/i)[0]
     if (PIX_REQUEST.test(left) && PIX_CONTEXT_HEAD.test(right)) push(after)
     if (!looksPast(left) || looksLikeQuestion(left) || looksNegated(left)) continue
-    if (cashPair(normalizeNumberWords(right).text) || INCOME_PLATFORM_PREFIX.test(right)
+    const platformPrefix = readIncomePlatformPrefix(right, driver)
+    if (driver && platformPrefix) cuts.delete(after + platformPrefix[0].length)
+    if (cashPair(normalizeNumberWords(right).text) || platformPrefix
       || /^(?:o\s+)?(?:sal[áa]rio|freela|freelance|comiss[ãa]o)\s+(?:entrou|caiu|pingou)\s+(?:r\$\s*)?\d/i.test(right)
       || thirdPartyReference(right) || REFUND_VERB.test(right.slice(0, 55)) || RECIPIENT_OF_PAYMENT.test(right.slice(0, 55))) push(after)
   }
@@ -912,6 +955,30 @@ export function segment(text: string, today = todayISO()): { text: string; start
     if (inside(dayStart)) continue
     push(dayStart)
     cuts.delete(after)
+  }
+
+  // "Ontem paguei 10 hoje paguei 20": o novo dia pode abrir o próximo
+  // relato sem vírgula. Exige dois dias explícitos e um fato em cada parte.
+  if (driver && (text.match(DATE_MARKER)?.length ?? 0) > 1) {
+    const dates = findAllDates(text, today)
+    for (let i = 1; i < dates.length; i++) {
+      const previous = dates[i - 1]
+      const next = dates[i]
+      if (previous.kind !== 'date' || next.kind !== 'date' || previous.date === next.date || inside(next.start)) continue
+      const verb = text.slice(next.end).match(DATE_BEFORE_REPORT_VERB)
+      if (!verb) continue
+      const start = Math.max(...[...cuts].filter(cut => cut <= next.start))
+      if (previous.start < start) continue
+      const left = text.slice(start, next.start)
+      if (!looksPast(left) || looksLikeQuestion(left) || looksNegated(left, driver)
+        || readPaidBillReference(text.slice(start, next.end), today)) continue
+      const withoutDate = text.slice(start, previous.start) + ' ' + text.slice(previous.end, next.start)
+      if (!/\d/.test(withoutDate) && !findNumberWords(withoutDate).length) continue
+      push(next.start)
+      for (const cut of cuts) {
+        if (cut > next.start && cut < next.end + verb[0].length) cuts.delete(cut)
+      }
+    }
   }
 
   const sorted = [...cuts].sort((a, b) => a - b)
@@ -1588,7 +1655,9 @@ function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolea
   if (clause.ambiguity || clause.temporal || clause.intention || clause.intent === 'question'
     || clause.intent === 'conversation' || clause.intent === 'correction'
     || /\bse\s+eu\b|\b(?:supondo|imagina)\b|%/.test(clause.text)) return []
-  const text = normalizeNumberWords(spokenClock(clause.text).remaining).text.replace(/\s+e\s*$/i, '')
+  const clock = spokenClock(clause.text)
+  const shiftPause = driver && clock.span ? readShiftPause(clock.remaining) : undefined
+  const text = normalizeNumberWords(shiftPause?.remaining ?? clock.remaining).text.replace(/\s+e\s*$/i, '')
   const bill = driver ? readPaidBillReference(text, today) : undefined
   const withoutClock = bill?.paymentText ?? text
   const distance = clause.actions.some(a => a.kind === 'work' && a.km) ? explicitDriverDistance(withoutClock) : withoutClock
@@ -1606,6 +1675,11 @@ function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolea
     })
   }
   if (clause.actions.some(a => !['income', 'expense', 'fuel', 'maintenance', 'saving', 'work'].includes(a.kind))) return []
+  // A leitura de GNV em m³ exige uma cláusula inteira. O volume e o preço
+  // unitário já foram usados na leitura e não são outras despesas.
+  const [only] = clause.actions
+  if (driver && clause.actions.length === 1 && only?.kind === 'expense' && only.category === 'combustivel'
+    && CUBIC_GNV_DESCRIPTION.test(only.description || '')) return []
   // Sem leitura local, a frase segue para o planejador remoto. A guarda só
   // impede que uma ação PARCIAL feche a cláusula e esconda outro valor.
   if (!clause.actions.length) return []
@@ -1647,6 +1721,8 @@ function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolea
     if (/\b(?:comprei|paguei|gastei|torrei)\s*$/i.test(before) && /^\s+[a-zà-ú]{3,}/i.test(after)
       && /\b(?:por|custou|saiu\s+por|deu|foi|de)\s*(?:r\$\s*)?\d/i.test(normalized.slice(at + m[0].length))) continue
     const amount = parseMoney(m[0])
+    if (driver && /^\s*l(?![\wÀ-ÿ/])/i.test(after)
+      && clause.actions.some(action => action.kind === 'fuel' && action.liters === amount)) continue
     const representedAt = represented.findIndex(v => Math.abs(v - amount) < 0.005)
     if (representedAt >= 0) represented.splice(representedAt, 1)
     else missing.push(amount)
@@ -1767,6 +1843,48 @@ function expandPricedRidesInReport(input: string, today: string): string {
   return changed ? rewritten.join(' ') : input
 }
 
+const REFUEL_PAYMENT = /^(?:eu\s+)?(?:j[áa]\s+)?paguei\s+(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais?)?(?:\s+(?:no\s+(?:pix|d[ée]bito)|em\s+dinheiro))?(?:\s+e)?[.!]*$/i
+
+function reconcileRefuelPayment(clauses: AnalyzedClause[], today: string): void {
+  for (let i = 1; i < clauses.length; i++) {
+    const before = clauses[i - 1]
+    const payment = clauses[i]
+    if (before.actions.length !== 1 || payment.actions.length !== 1
+      || before.ambiguity || payment.ambiguity || before.temporal || payment.temporal
+      || before.dateAmbiguity || payment.dateAmbiguity) continue
+    const [fuel] = before.actions
+    const [paid] = payment.actions
+    if (fuel.kind !== 'fuel' || !fuel.liters || !fuel.pricePerLiter || !fuel.amount || paid.kind !== 'expense') continue
+    if (!/\be(?:\s+j[áa])?\s*$/i.test(before.text) || !REFUEL_PAYMENT.test(normalizeNumberWords(payment.text).text)
+      || (fuel.date || today) !== (paid.date || today)) continue
+    payment.actions = []
+    payment.handled = true
+    if (Math.round(fuel.amount * 100) === Math.round(paid.amount * 100)) continue
+    before.actions = []
+    payment.ambiguity = {
+      field: 'financial-event',
+      question: `Os ${fmtBRL(paid.amount)} foram o total desse abastecimento? Pelo volume e pelo preço por litro, a conta dá ${fmtBRL(fuel.amount)}.`,
+      options: [{ label: 'Sim, foi o total', value: 'sim', actions: [{ ...fuel, amount: paid.amount, pricePerLiter: undefined }] },
+        { label: 'Não, vou corrigir', value: 'nao', actions: [], reply: 'Certo. Me diga o valor e o que foi pago.' }],
+    }
+  }
+}
+
+function readCubicGnv(text: string): { expense?: Extract<ParsedAction, { kind: 'expense' }>; calculated?: number } | undefined {
+  if (!CUBIC_GNV.test(text)) return undefined
+  const fields = text.match(CUBIC_GNV_REFUEL)?.groups
+  if (!fields) return {}
+  const volume = Number(fields.volume.replace(',', '.'))
+  const price = fields.price ? parseMoney(fields.price) : undefined
+  const paid = fields.paid ? parseMoney(fields.paid) : undefined
+  const calculated = price === undefined ? undefined : Math.round(volume * price * 100) / 100
+  const amount = paid ?? calculated
+  if (!(volume > 0) || !Number.isFinite(volume) || !amount || amount < 0 || !Number.isFinite(amount)) return {}
+  // FuelRecord mede litros. Guardar m³ como litros adulteraria os indicadores.
+  const expense = { kind: 'expense' as const, amount, category: 'combustivel', description: `GNV (${fields.volume} m³)` }
+  return { expense, calculated }
+}
+
 export function analyzeMessage(
   input: string,
   opts?: { driver?: boolean; business?: boolean; today?: string; inheritedKind?: 'income' | 'expense' },
@@ -1791,8 +1909,8 @@ export function analyzeMessage(
   const { text: digits } = normalizeNumberWords(original)
   const normalized = opts?.driver ? explicitDriverDistance(digits) : digits
 
-  const originalParts = segment(original, today)
-  const normalizedParts = segment(normalized, today)
+  const originalParts = segment(original, today, opts?.driver)
+  const normalizedParts = segment(normalized, today, opts?.driver)
   // Os dois textos podem ter contagens diferentes de cláusula quando a
   // conversão muda a pontuação; nesse caso analisamos o texto normalizado
   // inteiro como uma cláusula só, para nunca perder conteúdo.
@@ -1826,7 +1944,7 @@ export function analyzeMessage(
       || PROSPECTIVE_RIDE.test(part.text) || RIDE_CONDITIONAL.test(part.text) || NEXT_RIDE_DISTANCE.test(part.text))
     const compareOffers = RIDE_COMPARISON_REQUEST.test(part.text) && /\b(?:corridas?|ofertas?)\b/i.test(part.text)
     const isQuestion = !isConversation && (looksLikeQuestion(part.text) || evaluateOffer || compareOffers)
-    const negated = looksNegated(part.text)
+    const negated = looksNegated(part.text, opts?.driver)
     const following = parts[i + 1]?.text || ''
     const requestedPix = PIX_REQUEST.test(part.text)
     const previousClause = clauses[clauses.length - 1]
@@ -1853,6 +1971,7 @@ export function analyzeMessage(
         || (/\b(?:pix|transferi|mandei|enviei)\b/i.test(part.text) && OWN_ACCOUNTS.test(part.text)))
     const receiptMention = RECIPIENT_OF_PAYMENT.test(part.text) || /\brecebi\b[^.;!?]*\bpix\b/i.test(part.text)
     const standalonePending = /^(?:o\s+)?(?:pix|dinheiro|pagamento)\s+/i.test(part.text) && PAYMENT_NOT_RECEIVED.test(part.text)
+    const promisedExtra = opts?.driver && !isQuestion && !negated && DRIVER_EXTRA_PROMISE.test(part.text)
     const paymentPending = standalonePending || PAYMENT_DENIED.test(part.text) || SOURCE_NOT_PAID.test(part.text) || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
       || (/\b(?:mas|por[ée]m|s[oó]\s+que)\s*$/i.test(part.text) && PAYMENT_NOT_RECEIVED.test(following))))
     // "To devendo quanto" é pergunta mesmo sem o ponto de interrogação.
@@ -1870,6 +1989,7 @@ export function analyzeMessage(
         ? 'O valor voltou pelo cartão. Confira se aparece como crédito na fatura do banco.'
       : UNIT_SALE_PENDING.test(part.text) ? 'Há pagamento pendente nessa venda. Se recebeu uma parte, diga quanto entrou para eu preparar o lançamento.'
       : installmentCompletion ? 'Para baixar parcelas específicas, abra o plano em Cartões e parcelamentos e marque as parcelas que foram pagas.'
+      : promisedExtra ? (/\bgorjeta\b/i.test(part.text) ? 'A gorjeta' : 'O bônus') + ' ainda está pendente. Quando receber, diga o valor e a data.'
       : paymentPending ? 'O recebimento ainda está pendente. Quando o dinheiro entrar, diga o valor e a data.'
       // "Fiz uma manicure de 45 na Carla, MAS ELA FICOU ME DEVENDO": as duas
       // partes dão a MESMA explicação (as notas são juntadas sem repetir), e o
@@ -1890,6 +2010,8 @@ export function analyzeMessage(
     const unrealized = !isQuestion && (abandoned || abandonedReply || onlyPlanned || declinedRide || refundDenied || RIDE_CONDITIONAL.test(part.text) || ALMOST_HAPPENED.test(part.text))
     const canShareContext = !isQuestion && !isConversation && !negated && !unrealized && !localExplanation
     let clock: ReturnType<typeof spokenClock> = isQuestion ? { remaining: part.text } : spokenClock(part.text)
+    const shiftPause = opts?.driver && canShareContext && clock.span ? readShiftPause(clock.remaining) : undefined
+    if (shiftPause) clock = { ...clock, remaining: shiftPause.remaining }
     const originalMoney = spokenMoney(expandWeekdayAlternatives(clock.remaining))
     const normalizedForParser = clock.remaining !== part.text ? normalizeNumberWords(clock.remaining).text : aligned ? normalizedParts[i].text : normalized
     const forParserRaw = spokenMoney(expandWeekdayAlternatives(normalizedForParser))
@@ -1939,11 +2061,19 @@ export function analyzeMessage(
     const dateAlternatives = alternativeDates(forParser, datesParser)
     const alternatives = !looksLikeQuestion(part.text) && looksPast(part.text) ? dateAlternatives : undefined
     let base = alternatives ? `${forParser.slice(0, alternatives.start)} ${forParser.slice(alternatives.end)}` : forParser
+    let reportedText = part.text
     const futParser = datesParser.find(isFutureDate)
     const pastParser = datesParser.find(d => d.kind === 'date')
     if (futParser && pastParser && !alternatives) {
       const retoma = datesParser.find(d => d.kind === 'date' && d.start > futParser.start)?.start ?? forParser.length
-      base = `${forParser.slice(0, futParser.start)} ${forParser.slice(retoma)}`
+      // Em "paguei 50 hoje e 70 amanhã", o segundo valor compartilha o verbo
+      // com o primeiro, mas pertence à data futura que vem depois dele.
+      const afterFuture = forParser.slice(futParser.end).trim()
+      const scopedAmount = opts?.driver && !isQuestion && !declaresIntention(afterFuture)
+        ? forParser.slice(pastParser.end, futParser.start).match(TRAILING_DATED_AMOUNT) : null
+      const startOfFuture = scopedAmount ? pastParser.end + scopedAmount.index! : futParser.start
+      base = `${forParser.slice(0, startOfFuture)} ${forParser.slice(retoma)}`
+      if (scopedAmount) reportedText = base
     }
     if (hintParser && !datesParser.length) {
       base = `${base.slice(0, hintParser.start)} ${base.slice(hintParser.end)}`
@@ -2006,7 +2136,9 @@ export function analyzeMessage(
     const comando = canShareContext ? cashPairCommand(expenseFirst, linkedPair ? inheritedKind : undefined) : expenseFirst
     const businessAction = opts?.business && canShareContext && !looksRecurring(part.text) && !declaresIntention(part.text)
       ? parseBusinessEntry(comandoPrincipal, spokenPayerName) : undefined
-    const parsed: ReturnType<typeof parseNaturalFull> = businessAction ? { actions: [businessAction] } : unclearDirection ? { actions: [], ambiguity: undefined }
+    const cubicGnv = opts?.driver ? readCubicGnv(comandoPrincipal) : undefined
+    const parsed: ReturnType<typeof parseNaturalFull> = cubicGnv ? { actions: canShareContext && cubicGnv.expense ? [cubicGnv.expense] : [] }
+      : businessAction ? { actions: [businessAction] } : unclearDirection ? { actions: [], ambiguity: undefined }
       : parseNaturalFull(comando, { driver: opts?.driver, dayHint, inheritedKind })
     if (sentAmount > 0) {
       parsed.actions = financialEventActions('pix', sentAmount, !!opts?.driver)
@@ -2163,7 +2295,7 @@ export function analyzeMessage(
     }
     if (canShareContext && date && !requestedPix && !rideCue && !relativo) { inheritedDate = date; inheritedLabel = dLabel }
     else if (canShareContext && !date && inheritedDate && !temporal && !dateAmbiguity) { date = inheritedDate; dLabel = inheritedLabel }
-    else if (canShareContext && !date && !temporal && !dateAmbiguity && previousClause?.date && looksNegated(previousClause.text)
+    else if (canShareContext && !date && !temporal && !dateAmbiguity && previousClause?.date && looksNegated(previousClause.text, opts?.driver)
       && /(?<![\wÀ-ÿ])(?:s[óo]|apenas|somente)\s+$/i.test(original.slice(0, part.start))) {
       date = previousClause.date; dLabel = previousClause.dateLabel
     }
@@ -2264,7 +2396,7 @@ export function analyzeMessage(
       // Receita com origem própria ("da Casa 2") não é corrida só porque a
       // frase cita Uber em outra parte. Vale para todo perfil; só o motorista
       // tem viagem implícita a descontar.
-      const namesReceiptOutsidePlatform = a.kind === 'income' && next.origin && INCOME_PLATFORM_PREFIX.test(comando) && !a.description
+      const namesReceiptOutsidePlatform = a.kind === 'income' && next.origin && readIncomePlatformPrefix(comando, opts?.driver) && !a.description
       if (a.kind === 'income' && a.category === 'corridas' && !hasRidePlatform
         && (!RIDE_REFERENCE.test(incomeText) || namesReceiptOutsidePlatform)
         && (next.origin || (opts?.driver && NON_RIDE_RECEIPT.test(incomeText)))) {
@@ -2315,13 +2447,14 @@ export function analyzeMessage(
     // "Exclui a despesa de 120 da luz" virava uma despesa NOVA de 120: pedido
     // de apagar nunca cria lançamento.
     if (PEDE_APAGAR.test(part.text)) actions = []
-    if (/\bse\s+(?:eu|voc[êe]|a\s+gente)\b|\bt[ôo]\s+pensando\b|\bestou\s+pensando\b|\bacho\s+que\b|\bsupondo\b|\bimagina(?:ndo)?\s+que\b|\bvamos\s+supor\b|\bpartindo\s+do\s+principio\b/i.test(part.text)) {
+    if (/\bse\s+(?:eu|voc[êe]|a\s+gente)\b|\bt[ôo]\s+pensando\b|\bestou\s+pensando\b|\bacho\s+que\b|\bsupondo\b|\bimagina(?:ndo)?\s+que\b|\bvamos\s+supor\b|\bpartindo\s+do\s+principio\b/i.test(reportedText)) {
       actions = []
     }
 
     // Intenção declarada ("vou gastar 80 no mercado", "posso guardar 200?"):
     // nenhum MOVIMENTO de dinheiro nasce dela. Meta continua passando, porque
     // "quero comprar um celular de 5000 em 6 meses" é como se cria um objetivo.
+    const plannedDriverPayment = opts?.driver && DRIVER_PAYMENT_PLAN.test(part.text)
     let intencao = unrealized
     // Com verbo no PASSADO na mesma cláusula o fato existe e a intenção é só a
     // outra metade da frase — "gastei 40 hoje e amanhã vou pagar 120" tem um
@@ -2337,6 +2470,10 @@ export function analyzeMessage(
       const antes = actions.length
       actions = actions.filter(a => !MOVIMENTO_INTENCAO.has(a.kind))
       intencao ||= actions.length < antes
+      if (plannedDriverPayment) {
+        intencao = true
+        ambiguity = undefined
+      }
     }
 
     const refund = OUTGOING_REFUND.test(part.text)
@@ -2371,6 +2508,7 @@ export function analyzeMessage(
         ] : [] }
     }
     if (localExplanation) {
+      if (promisedExtra) intencao = false
       actions = []
       temporal = undefined
       ambiguity = undefined
@@ -2459,8 +2597,19 @@ export function analyzeMessage(
       let dur = minutos(clock.span.end) - minutos(clock.span.start)
       const viraDia = dur <= 0
       if (viraDia) dur += 24 * 60
-      const horas = Math.round((dur / 60) * 100) / 100
-      if (horas > 0 && horas <= 20 && !actions.some(a => a.kind === 'work' && (a as any).hours)) {
+      const horas = Math.round(((dur - (shiftPause?.minutes ?? 0)) / 60) * 100) / 100
+      if (shiftPause && (shiftPause.minutes === undefined || shiftPause.minutes >= dur)) {
+        turnoAmbiguity = !viraDia && dur <= 20 * 60 && !temporal && !dateAmbiguity ? {
+          field: 'shift-pause',
+          question: 'Quanto tempo durou a pausa? Diga as horas ou os minutos.',
+          options: [],
+          pendingActions: [{ kind: 'work', hours: dur / 60, date: date || today }],
+        } : {
+          question: 'Confira a duração da pausa. Para corrigir, repita o dia, os horários e a pausa da jornada.',
+          options: [],
+        }
+        clock = { ...clock, range: undefined }
+      } else if (horas > 0 && dur <= 20 * 60 && !actions.some(a => a.kind === 'work' && (a as any).hours)) {
         const work = actions.find(a => a.kind === 'work') as Extract<ParsedAction, { kind: 'work' }> | undefined
         const comHoras: ParsedAction = work ? { ...work, hours: horas } : { kind: 'work', hours: horas, ...(date ? { date } : {}) }
         actions = work ? actions.map(a => (a === work ? comHoras : a)) : [...actions, comHoras]
@@ -2498,6 +2647,30 @@ export function analyzeMessage(
         ambiguity.options = ambiguity.options.map(option => ({ ...option, actions: option.actions?.map(atTime) }))
       }
     }
+    if (cubicGnv && canShareContext && passado) {
+      const expense = actions.find(a => a.kind === 'expense')
+      const calculated = cubicGnv.calculated
+      if (!cubicGnv.expense || datasSeparadas) {
+        actions = []
+        ambiguity = { question: datasSeparadas || dateAmbiguity || temporal
+          ? 'Em que dia você pagou o GNV e qual foi o total pago?'
+          : 'Quanto você pagou pelo GNV? Diga o volume em m³ e o total pago.', options: [] }
+        if (datasSeparadas) {
+          temporal = undefined
+          dateAmbiguity = undefined
+        }
+      } else if (expense && calculated !== undefined && expense.amount !== calculated) {
+        actions = []
+        ambiguity = dateAmbiguity || temporal
+          ? { question: 'Em que dia você pagou o GNV e qual foi o total pago?', options: [] }
+          : { field: 'financial-event',
+            question: `Os ${fmtBRL(expense.amount)} foram o total pago pelo GNV? Pelo volume e pelo preço por m³, a conta dá ${fmtBRL(calculated)}.`,
+            options: [{ label: 'Sim, foi o total', value: 'sim', actions: [expense] },
+              { label: 'Não, vou corrigir', value: 'nao', actions: [], reply: 'Certo. Me diga o volume e o total pago.' }],
+          }
+      }
+    }
+    if (opts?.driver && !isQuestion && !passado && temporal?.plan && DRIVER_RECEIPT_PLAN.test(part.text)) ambiguity = undefined
     if (!ambiguity && turnoAmbiguity) ambiguity = turnoAmbiguity
     // "Paguei 50 na farmácia às 9 E 30 NA PADARIA": o 30 tanto é minuto quanto
     // outro gasto. Confirmar uma leitura sozinha gravava R$ 50 às 09:30 com a
@@ -2583,7 +2756,7 @@ export function analyzeMessage(
     // Uma cláusula com ação E pergunta juntas ("gastei 40, ainda bato a meta?")
     // rende DUAS entradas: a pergunta não pode sumir porque a ação foi entendida.
     const interrompida = /^\s*n[ãa]o[\s,]+(?:espera|pera[íi]?)(?![\wÀ-ÿ])/i.test(part.text)
-    const handled = (negated && !interrompida) || unrealized || intent === 'conversation'
+    const handled = (negated && !interrompida) || unrealized || (plannedDriverPayment && intencao) || intent === 'conversation'
       || (intent === 'record' && actions.length > 0) || !!temporal || !!ambiguity
 
     clauses.push({
@@ -2595,7 +2768,7 @@ export function analyzeMessage(
       ambiguity,
       dateAmbiguity,
       temporal,
-      intention: intencao || undefined,
+      intention: intencao && !(plannedDriverPayment && temporal?.plan) || undefined,
       unrealized: unrealized || undefined,
       localExplanation,
       approximateAmount: actions.length > 0 && APPROXIMATE_AMOUNT.test(semData) || undefined,
@@ -2734,6 +2907,8 @@ export function analyzeMessage(
   // água", "o da ana"). Sem ligar as duas, os 1200 saíam como recebidos hoje,
   // ao lado de um aviso de que algo ainda não tinha acontecido.
   moveFuturoReferido(clauses, today)
+
+  if (opts?.driver) reconcileRefuelPayment(clauses, today)
 
   // Nenhum valor explícito pode ficar escondido na descrição de outra ação.
   // O oráculo é independente do parser: lê os numerais da própria cláusula e

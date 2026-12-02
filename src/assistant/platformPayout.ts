@@ -154,7 +154,8 @@ const UNPAID_STATUS = String.raw`(?:(?:ainda\s+)?nao\s+(?:caiu|cairam|entrou|ent
 const UNPAID_AFTER_VALUE = String.raw`(?:(?:os|as)\s+)?${MONEY('unpaid')}(?:\s+(?:d[ao]|n[ao])\s+(?<unpaidApp>${PAYOUT_APP}))?\s+(?:que\s+)?${UNPAID_STATUS}(?:\s+ainda)?`
 const TELEGRAPHIC_UNPAID = String.raw`${MONEY('pendingAmount')}\s+pendentes?(?:\s+(?:n[ao]|d[ao])\s+(?<pendingApp>${PAYOUT_APP}))?`
 const UNPAID_BEFORE_VALUE = String.raw`(?:ainda\s+)?(?:faltam?\s+(?:(?:cair|entrar)\s+)?|(?:ficou|ta|esta)\s+faltando\s+|tem\s+(?=${MONEY('waiting')}\s+(?:pra|para)\s+(?:cair|entrar)))${MONEY('missing')}(?:\s+(?:pra|para)\s+(?:cair|entrar)|\s+do\s+repasse)?(?:\s+(?:so\s+)?(?:d[ao]|n[ao])\s+(?<missingApp>${PAYOUT_APP})|\s+del[ae])?`
-const UNPAID_BY_APP = String.raw`(?:[ao]\s+)?(?<owingApp>${PAYOUT_APP})\s+(?:ainda\s+)?nao\s+(?:me\s+)?(?:pagou|repassou|depositou)\s+(?:(?:o|os)\s+)?${MONEY('owingAmount')}`
+const UNPAID_BY_APP = String.raw`(?:[ao]\s+)?(?<owingApp>${PAYOUT_APP})\s+(?:ainda\s+)?nao\s+(?:me\s+)?(?:pagou|repassou|depositou|liberou)\s+(?:(?:o|os)\s+)?${MONEY('owingAmount')}`
+const AMOUNT_AWAITING_RELEASE = String.raw`(?:ainda\s+)?faltam?\s+(?:(?:[ao]\s+)?(?<releaseApp>${PAYOUT_APP})\s+)?liberar\s+(?:(?:o|os)\s+)?${MONEY('releaseAmount')}`
 const RECEIPT_VERB = String.raw`(?:caiu|cairam|entrou|entraram|recebi)`
 const RESTRICTIVE = String.raw`(?:so|apenas|somente)`
 const RECEIVED_VALUE = String.raw`(?:(?<restrictive>${RESTRICTIVE})\s+)?${RECEIPT_VERB}\s+(?:(?<restrictiveAfter>${RESTRICTIVE})\s+)?${MONEY('received')}`
@@ -166,9 +167,9 @@ const HELD_PAYOUT = String.raw`(?<heldPayout>(?:(?:o\s+)?(?:aplicativo|app|plata
 const PAYOUT_WORK = String.raw`(?<work>(?:rodei|trabalhei|dirigi)\s+(?:por\s+)?\d+(?:[.,]\d+)*\s*(?:km|quilometros?|h|horas?)|(?<wheelTime>\d+(?:[.,]\d+)?\s*(?:h|horas?))\s+no\s+volante)`
 const INITIAL_WORK = String.raw`(?<initialWork>\d+(?:[.,]\d+)?\s*(?:h|horas?))`
 const PARTIAL_RIDE_PAYOUT = new RegExp([
-  String.raw`^(?:(?<lead>${PAYOUT_DAY})\s*,?\s+)?(?:(?:n[ao]|pel[ao]|d[ao])\s+(?<initialApp>${PAYOUT_APP})\s+)?(?:(?:eu\s+)?(?<verb>deu|deram|foi|fiz|ganhei|faturei|recebi|entrou|caiu|d[eo]s?|d[eo]\s+total(?:\s+de)?|(?:o\s+)?total\s+foi)\s+)?(?:(?:d[ao]|n[ao]|pel[ao])\s+(?<platformBeforeValue>${PAYOUT_APP})\s+)?${MONEY('total')}(?:\s+(?:(?:que\s+(?:fiz|ganhei|faturei)\s+)?(?<source>${PAYOUT_SOURCE})|(?:em|durante)\s+${INITIAL_WORK}))?(?:\s+(?<day>${PAYOUT_DAY}))?`,
+  String.raw`^(?:(?<lead>${PAYOUT_DAY})\s*,?\s+)?(?:(?:n[ao]|pel[ao]|d[ao])\s+(?<initialApp>${PAYOUT_APP})\s+)?(?:(?:eu\s+)?(?:ja\s+)?(?<verb>deu|deram|foi|fiz|ganhei|faturei|recebi|entrou|caiu|d[eo]s?|d[eo]\s+total(?:\s+de)?|(?:o\s+)?total\s+foi)\s+)?(?:(?:d[ao]|n[ao]|pel[ao])\s+(?<platformBeforeValue>${PAYOUT_APP})\s+)?${MONEY('total')}(?:\s+(?:(?:que\s+(?:fiz|ganhei|faturei)\s+)?(?<source>${PAYOUT_SOURCE})|(?:em|durante)\s+${INITIAL_WORK}))?(?:\s+(?<day>${PAYOUT_DAY}))?`,
   String.raw`(?:,?\s+(?:e\s+)?${FUEL_COST('before')}(?:\s+(?<beforeDay>${PAYOUT_DAY}))?)?`,
-  String.raw`(?:[,.]\s*|\s+)(?:(?<link>${UNPAID_LINK})\s+)?(?:(?<extra>mais|(?:(?:os|as)\s+)?outr[oa]s?)\s+)?(?:(?<approximate>uns|umas|cerca\s+de|mais\s+ou\s+menos)\s+)?(?:${UNPAID_AFTER_VALUE}|${TELEGRAPHIC_UNPAID}|${UNPAID_BEFORE_VALUE}|${UNPAID_BY_APP}|${RECEIVED_VALUE}|${UNPAID_UNSIZED}|${UNPAID_ALL}|${HELD_PAYOUT})`,
+  String.raw`(?:[,.]\s*|\s+)(?:(?<link>${UNPAID_LINK})\s+)?(?:(?<extra>mais|(?:(?:os|as)\s+)?outr[oa]s?)\s+)?(?:(?<approximate>uns|umas|cerca\s+de|mais\s+ou\s+menos)\s+)?(?:${UNPAID_AFTER_VALUE}|${TELEGRAPHIC_UNPAID}|${UNPAID_BEFORE_VALUE}|${UNPAID_BY_APP}|${AMOUNT_AWAITING_RELEASE}|${RECEIVED_VALUE}|${UNPAID_UNSIZED}|${UNPAID_ALL}|${HELD_PAYOUT})`,
   String.raw`(?:\s+(?:na\s+(?:minha\s+)?conta|no\s+pix))?(?:\s+(?<settlementDay>${PAYOUT_SCHEDULE}))?`,
   String.raw`${RECEIVED_REMAINDER}?`,
   String.raw`(?:(?:[,;]\s*(?:(?:e|com)\s+)?|\s+(?:e|com)\s+)${FUEL_COST('after')}(?:\s+(?<afterDay>${PAYOUT_DAY}))?)?`,
@@ -188,10 +189,10 @@ export function readPartialRidePayout(message: string) {
   if (parts.received !== undefined && !restrictive && !restrictiveAfter && !reportedUnpaid && !saysIncluded && verb !== 'faturei') return undefined
   if (reportedUnpaid && parts.received === undefined) return undefined
   const unknownReceived = notAll || heldPayout || parts.approximate
-  const unpaid = unknownReceived ? undefined : received === undefined ? parseMoney(parts.unpaid || parts.pendingAmount || parts.missing || parts.owingAmount)
+  const unpaid = unknownReceived ? undefined : received === undefined ? parseMoney(parts.unpaid || parts.pendingAmount || parts.missing || parts.owingAmount || parts.releaseAmount)
     : (Math.round(total * 100) - Math.round(received * 100)) / 100
   const paid = /^(?:recebi|entrou|caiu)$/.test(verb)
-  const pendingPlatform = unpaidApp || pendingApp || missingApp || parts.owingApp
+  const pendingPlatform = unpaidApp || pendingApp || missingApp || parts.owingApp || parts.releaseApp
   const namedApps = new Set([platform || app, initialApp, parts.platformBeforeValue].filter(Boolean).map(ridePayoutPlatformName))
   const platformName = namedApps.size === 1 ? namedApps.values().next().value : undefined
   const differentApps = platformName && pendingPlatform && platformName !== ridePayoutPlatformName(pendingPlatform)
@@ -298,7 +299,7 @@ const DEBT_PERIOD = String.raw`(?:${PAYOUT_SCHEDULE}|(?:(?:da|na)\s+)?semana\s+p
 const DEBT_CONTEXT = String.raw`(?:\s+(?:d[aeo]s?|pel[ao]s?)\s+corridas?)?(?:\s+(?:(?:de|desde)\s+)?${DEBT_PERIOD})?(?:\s+ainda)?`
 const DEBT_TAIL = String.raw`(?:(?:\s+e\s+|\s*[.;,]\s*(?:(?:mas|e)\s+)?)(?<tail>(?:${PAYOUT_DAY}\s+)?(?:eu\s+)?(?:abasteci|paguei|gastei|botei|coloquei|rodei|trabalhei|recebi)\b[^?]*))?[.!]*$`
 const RIDE_DEBT = new RegExp(
-  String.raw`^(?:${PAYOUT_DAY}\s+)?(?:[ao]\s+)?(?<platform>${PAYOUT_APP})\s+(?:ainda\s+)?(?:(?:me\s+)?deve|(?:ta|esta|ficou)\s+(?:me\s+)?devendo|nao\s+(?:me\s+)?(?:pagou|repassou|depositou))\s+(?:(?:o|os|meus|mais)\s+)?${MONEY('amount')}(?:\s+na\s+(?:minha\s+)?conta|\s+no\s+pix)?${DEBT_CONTEXT}${DEBT_TAIL}`,
+  String.raw`^(?:${PAYOUT_DAY}\s+)?(?:[ao]\s+)?(?<platform>${PAYOUT_APP})\s+(?:ainda\s+)?(?:(?:me\s+)?deve|(?:ta|esta|ficou)\s+(?:me\s+)?devendo|nao\s+(?:me\s+)?(?:pagou|repassou|depositou|liberou))\s+(?:(?:o|os|meus|mais)\s+)?${MONEY('amount')}(?:\s+na\s+(?:minha\s+)?conta|\s+no\s+pix)?${DEBT_CONTEXT}${DEBT_TAIL}`,
 )
 const LATE_PAYOUT = String.raw`(?:atrasou|nao\s+(?:me\s+)?liberou|(?:ta|esta|ficou)\s+segurando)`
 const RIDE_DEBT_DELAY = new RegExp(
@@ -314,6 +315,7 @@ const RIDE_DEBT_EXPECTED = new RegExp(
 )
 const PENDING_AMOUNT = String.raw`(?:ainda\s+)?(?:(?:ta|esta|ficou)\s+(?:pendente|faltando)|(?:falta|faltam|faltou)\s+(?:cair|entrar))\s+${MONEY('amount')}`
 const RIDE_DEBT_PENDING = new RegExp(String.raw`^${PENDING_AMOUNT}${DEBT_SOURCE}`)
+const RIDE_DEBT_AWAITING_RELEASE = new RegExp(String.raw`^${AMOUNT_AWAITING_RELEASE}${DEBT_CONTEXT}${DEBT_TAIL}`)
 const RIDE_DEBT_PENDING_WITHOUT_APP = new RegExp(String.raw`^${PENDING_AMOUNT}[.!]*$`)
 const RIDE_DEBT_STATUS = new RegExp(
   String.raw`^(?:${PAYOUT_DAY}\s+)?(?:(?:ainda\s+)?tem\s+)?${UNPAID_AFTER_VALUE}(?:\s+${PAYOUT_SCHEDULE})?${DEBT_TAIL}`,
@@ -374,20 +376,20 @@ const RIDE_DEBT_WILL_PAY = new RegExp(
 const DEBT_TAIL_ORIGINAL = new RegExp(DEBT_TAIL, 'i')
 
 export function readRideDebt(message: string, receiptPlatform?: string): { platform: string; amount: number; tail?: string } | undefined {
-  if (!/\b(?:devendo|devem?|pagou|repassou|depositou|pagar|depositar|repassar|receber|cair|caiu|ca[ií]ram|caem|entrar|entrou|entraram|entram|faltando|pendentes?|esperando|aguardando|espero|pres[oa]s?|bloquead[oa]s?|amanh[ãa]|daqui|semana|atrasou|liberou|segurando)(?![\p{L}\p{M}\d])/iu.test(message)) return undefined
+  if (!/\b(?:devendo|devem?|pagou|repassou|depositou|pagar|depositar|repassar|receber|cair|caiu|ca[ií]ram|caem|entrar|entrou|entraram|entram|faltando|pendentes?|esperando|aguardando|espero|pres[oa]s?|bloquead[oa]s?|amanh[ãa]|daqui|semana|atrasou|liberou|liberar|segurando)(?![\p{L}\p{M}\d])/iu.test(message)) return undefined
   const raw = normalizeName(message)
   const text = normalizeNumberWords(raw).text
   const app99 = raw.match(DEBT_99_PREFIX)
   // O 99 é a plataforma. Mantém o nome fora do trecho que o ditado trata como valor.
   const appFirst = app99 ? app99[1] + '99 ' + normalizeNumberWords(raw.slice(app99[0].length)).text : text
   const parts = (text.match(RIDE_DEBT) || text.match(RIDE_DEBT_DELAY) || text.match(RIDE_DEBT_WITHHELD) || text.match(RIDE_DEBT_REVERSED)
-    || text.match(RIDE_DEBT_EXPECTED) || text.match(RIDE_DEBT_PENDING)
+    || text.match(RIDE_DEBT_EXPECTED) || text.match(RIDE_DEBT_PENDING) || text.match(RIDE_DEBT_AWAITING_RELEASE)
     || text.match(RIDE_DEBT_STATUS) || text.match(RIDE_DEBT_AMOUNT_THEN_STATUS) || text.match(RIDE_DEBT_TELEGRAPHIC) || text.match(RIDE_DEBT_BALANCE)
     || text.match(RIDE_DEBT_WAITING) || text.match(RIDE_DEBT_WILL_PAY) || text.match(RIDE_DEBT_SCHEDULED_VALUE)
     || appFirst.match(RIDE_DEBT_APP_FIRST) || (receiptPlatform ? text.match(RIDE_DEBT_PENDING_WITHOUT_APP) : null))?.groups
-  const platform = parts?.platform || parts?.unpaidApp || parts?.pendingApp || receiptPlatform
+  const platform = parts?.platform || parts?.unpaidApp || parts?.pendingApp || parts?.releaseApp || receiptPlatform
   if (!parts || !platform) return undefined
-  const amount = parseMoney(parts.amount || parts.unpaid || parts.delayed || parts.pendingAmount)
+  const amount = parseMoney(parts.amount || parts.unpaid || parts.delayed || parts.pendingAmount || parts.releaseAmount)
   const tail = parts.tail && (message.match(DEBT_TAIL_ORIGINAL)?.groups.tail || parts.tail)
   return amount > 0 ? { platform: ridePayoutPlatformName(platform), amount, tail } : undefined
 }

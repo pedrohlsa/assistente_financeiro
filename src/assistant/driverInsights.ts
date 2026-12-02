@@ -23,11 +23,11 @@ import type { AppState, Transaction, WorkSession } from '../models/types'
 import { fuelSpend, fixedMonthlyVehicleCosts, periodStats } from '../services/calc'
 import { isDriver, isDrivingExpense, RIDE_INCOME_CATEGORIES } from '../services/profile'
 import { addDays, fmtBRL, fmtNum, fromISO, parseMoney, todayISO } from '../utils/format'
-import { brDate } from './dates'
+import { brDate, findAllDates } from './dates'
 import { normalizeName, weekdayName } from '../utils/text'
 import { currentMonthToDate, parsePeriod } from './query/period'
 import { runQuery } from './query/engine'
-import { QUERY_DSL_VERSION } from './query/types'
+import { QUERY_DSL_VERSION, type QueryPeriod } from './query/types'
 import { normalizeNumberWords } from './numbers'
 import { FALTAM_VIAGENS_POR_APP } from './driverAdvice'
 
@@ -461,6 +461,8 @@ const NAMED_RIDE_APPS = /(?<![\p{L}\p{N}$])(?<!\d[.,])(?:uber|in\s*drive[r]?|i\s
 const RIDE_APP_LABELS = new Map([['uber', 'Uber'], ['99', '99'], ['indrive', 'inDrive'], ['indriver', 'inDrive'], ['ifood', 'iFood'], ['rappi', 'Rappi']])
 const APP_RANKING = /^(?:(?:qual|quais)\s+(?:(?:o|a)\s+)?(?:app|aplicativo|plataforma)s?\b[^?]*\b(?:paga(?:ram|m)?|pagou|rende|vale|melhor|compensa)|ganhei\s+mais\s+em\s+qual\s+(?:app|aplicativo|plataforma))\b/
 const APP_COMPARISON = /^(?:(?:me\s+)?compar(?:a|e|ar)|quanto\s+(?:eu\s+)?(?:ganhei|recebi|fiz|faturei|rendeu)|ganhei\s+mais|(?:qual|quem)\s+(?:ganha|rende|paga|pagou)\s+mais|vale\s+a\s+pena\s+rodar|compensa\s+rodar)\b/
+const APP_COST_ADJUSTMENT = /\b(?:(?:depois\s+de|se|ao)\s+(?:descontar|tirar|abater|deduzir)|descontando|tirando|abatendo|deduzindo|menos|sem)\s+(?:(?:o|a|os|as)\s+)?(?:gasolina|etanol|combustivel|pedagios?|estacionamento|gastos?|despesas?|custos?|taxas?)\b/
+const NET_FROM_STATED_VALUES = /^(?:e\s+)?quanto\s+(?:sobra|sobrou|sobraria|fica\s+liquido)\s+(?:de|com)\s+(?:(?:uber|99|in\s*drive[r]?)\s+)?(?:r\$\s*)?\d/
 // "Quanto a Uber pagou A MAIS que a 99": a diferença perguntada pelo excedente.
 const APP_GAP = /^(?:qual|quanto)\s+(?:(?:foi|e)\s+)?a\s+diferenca\b|^quanto\s+(?:(?:a|o)\s+)?(?:uber|99|in\s*drive[r]?)\s+(?:me\s+)?(?:pagou|paga|rendeu|rende|deu|fez)\s+a\s+(?:mais|menos)\s+(?:do\s+)?que\b|^quanto\s+(?:eu\s+)?(?:fiz|ganhei|faturei|tirei)\s+a\s+mais\s+n[ao]\s+(?:uber|99|in\s*drive[r]?)\b/
 const APP_ORDER = /^(?:(?:a|o)\s+)?(?:uber|99|in\s*drive[r]?|i\s*food|rappi)\s+(?:me\s+)?(?:paga|pagou|rende|rendeu)\s+(mais|menos)\s+(?:do\s+)?que\b/
@@ -478,17 +480,65 @@ export function rideAppFollowUp(question: string, said: string): string | undefi
   return question.slice(0, previous.index) + answer[1] + question.slice(previous.index + previous[0].length)
 }
 
-export function compareRideApps(state: AppState, input: string, today: string): string | undefined {
+function namedRideApps(text: string): string[] {
+  return [...new Set([...text.matchAll(NAMED_RIDE_APPS)].flatMap(match => {
+    if (match[0] === '99' && /r\$\s*$/.test(text.slice(0, match.index))) return []
+    const label = RIDE_APP_LABELS.get(match[0].replace(/\s/g, ''))
+    return label ? [label] : []
+  }))]
+}
+
+function rideAppIncomeGroups(state: AppState, period: QueryPeriod, today: string) {
+  return runQuery(state, {
+    version: QUERY_DSL_VERSION, source: 'transactions', field: 'amount', period, group: 'platform',
+    filter: { txType: ['income'], categories: ['corridas'] }, metric: 'sum', order: 'value-desc', limit: 8,
+  }, today).groups
+}
+
+const APP_PAYMENT_QUESTION = /^quanto\s+(?:(?:a|o)\s+)?(?:uber|99|in\s*drive[r]?|i\s*food|rappi)\s+(?:me\s+)?(?:pagou|repassou|rendeu|deu)\b/
+
+function fallbackRideAppDate(text: string, today: string): QueryPeriod | undefined {
+  const dates = findAllDates(text, today)
+  const [day] = dates
+  if (dates.length !== 1 || (day.kind !== 'date' && day.kind !== 'future')) return undefined
+  const label = /^(?:hoje|ontem|anteontem|amanhã|depois de amanhã)$/.test(day.label) ? day.label : 'em ' + brDate(day.date)
+  return { from: day.date, to: day.date, label, grain: 'day', future: day.kind === 'future' || day.date > today }
+}
+
+type RideAppComparisonView = { reply: string; questionForCommonPeriod: string }
+
+function rideAppIncomeInSeparatePeriods(state: AppState, text: string, today: string): RideAppComparisonView | undefined {
+  const parts = text.split(/\s+(?:e|com|contra|versus|vs\.?)\s+/)
+  if (parts.length !== 2) return undefined
+  const [first, second] = parts.map(part => {
+    const apps = namedRideApps(part)
+    if (apps.length !== 1) return undefined
+    const period = parsePeriod(part, today)?.period ?? fallbackRideAppDate(part, today)
+    return period ? { app: apps[0], period } : undefined
+  })
+  if (!first || !second || first.app === second.app) return undefined
+  if (!first.period.future && !second.period.future && first.period.from === second.period.from && first.period.to === second.period.to) return undefined
+  const rows = [first, second].map(({ app, period }) => {
+    const label = '• ' + app + ' ' + period.label + ': '
+    if (period.future) return label + 'período futuro, sem receita realizada'
+    const amount = rideAppIncomeGroups(state, period, today).find(row => row.key === app)
+    return label + (amount ? fmtBRL(amount.value) : 'sem receita registrada')
+  })
+  const scope = [first, second].every(({ period }) => period.grain === 'day') ? 'dias' : 'períodos'
+  const appScopes = [first, second].map(({ app }) => (app === 'Uber' || app === '99' ? 'na ' : 'no ') + app)
+  return {
+    reply: 'Receitas registradas nos ' + scope + ' pedidos.\n\n' + rows.join('\n'),
+    questionForCommonPeriod: 'quanto ganhei ' + appScopes.join(' e '),
+  }
+}
+
+export function readRideAppView(state: AppState, input: string, today: string): string | RideAppComparisonView | undefined {
   if (!isDriver(state.settings) || !/\b(?:uber|99|noventa|in\s*drive[r]?|i\s*food|rappi|apps?|aplicativos?|plataformas?)\b/i.test(input)) return undefined
   const t = normalizeName(normalizeNumberWords(input).text).trim().replace(/^(e\s+)?(?:qto|qnto|qt)\s+/, '$1quanto ')
   const allAppsTotal = /^quanto\s+(?:eu\s+)?(?:ganhei|recebi|caiu|entrou|faturei)\b[^?,;]*\bsomando\s+todos\s+os\s+(?:apps|aplicativos)\s*\??$/.test(t)
   if (/\b(?:gastei|paguei|quanto\s+custa|sem\s+contar|juntas?|exceto|acima|abaixo)\b/.test(t) || (!allAppsTotal && /\bsomando\b/.test(t))
     || /[,;]\s*(?:eu\s+)?(?:recebi|ganhei|trabalhei|rodei|abasteci)\b/.test(t)) return undefined
-  const names = [...new Set([...t.matchAll(NAMED_RIDE_APPS)].flatMap(m => {
-    if (m[0] === '99' && /r\$\s*$/.test(t.slice(0, m.index))) return []
-    const name = RIDE_APP_LABELS.get(m[0].replace(/\s/g, ''))
-    return name ? [name] : []
-  }))]
+  const names = namedRideApps(t)
   const ranking = APP_RANKING.test(t)
   const gap = names.length === 2 && (APP_GAP.test(t) || APP_GAP_COLLOQUIAL.test(t))
   const direction = names.length === 2 ? t.match(APP_ORDER)?.[1] : undefined
@@ -529,11 +579,17 @@ export function compareRideApps(state: AppState, input: string, today: string): 
   const namedRate = metric && appScope && (namedDivisor || shorthand.test(t)
     || /^(?:e\s+)?(?:quanto|qual|quais|ganho|receita|faturamento|lucro|valor|media|rendimento)\b/.test(t)
     || /\b(?:pagou|paga|rendeu|rende|da|recebi|ganhei)\s+quanto\b|\bem\s+reais\s+(?:por|a\s+cada)\b/.test(t))
-  if (appScope && /\b(?:lucro|prejuizo|resultado\s+liquido)\b/.test(t)
-    && (/^(?:e\s+)?(?:quanto|qual|compara|compare|lucro|prejuizo)\b/.test(t) || t.endsWith('?'))) {
+  const netQuestion = /\b(?:lucro|prejuizo|liquid[oa]s?|sobrou|sobra)\b/.test(t) || APP_COST_ADJUSTMENT.test(t)
+  const asksForComparison = APP_COMPARISON.test(t) || ranking || t.includes('?')
+    || /^(?:e\s+)?(?:quanto|qual|quais|compara|compare|lucro|prejuizo)\b|^entre\s+.+\b(?:qual|quem)\b/.test(t)
+  if ((appScope || ranking) && netQuestion && asksForComparison && !NET_FROM_STATED_VALUES.test(t)) {
     return 'Para calcular o lucro por plataforma, preciso dos custos de cada app. O histórico guarda os custos em conjunto. Posso consultar o total recebido de cada plataforma.'
   }
   if (!gap && !namedRate && /\bcomparad[oa]\s+(?:com|a)\b/.test(t)) return undefined
+  if (names.length === 2 && !ranking && !gap && !direction && !metric && (APP_COMPARISON.test(t) || APP_PAYMENT_QUESTION.test(t))) {
+    const separatePeriods = rideAppIncomeInSeparatePeriods(state, t, today)
+    if (separatePeriods) return separatePeriods
+  }
   const sumPlatforms = allAppsTotal && !names.length
   if (!sumPlatforms && !ranking && !gap && !direction && !namedRate && !(names.length > 1 && APP_COMPARISON.test(t))) return undefined
   const saidPeriod = parsePeriod(t, today)?.period
@@ -546,21 +602,20 @@ export function compareRideApps(state: AppState, input: string, today: string): 
     if (ranking) return `O app guarda os dados de ${measure} por dia. Para comparar quanto cada app paga por ${metric === 'hora' ? 'hora' : 'km'}, preciso desses dados separados por plataforma.`
     return `Não separo ${measure} por plataforma. O histórico guarda essas medidas para o dia inteiro. Posso consultar o total recebido de cada plataforma.`
   }
+  const requestedPeriod = saidPeriod ?? fallbackRideAppDate(t, today)
+  if (requestedPeriod?.future) return 'O período pedido (' + requestedPeriod.label + ') ainda é futuro. O histórico mostra as receitas após o recebimento.'
   const advice = /\b(?:vale\s+a\s+pena|compensa|melhor)\b/.test(t)
   const period = saidPeriod || (ranking || advice ? {
     from: addDays(today, -(JANELA_DIAS - 1)), to: today, label: `nos últimos ${JANELA_DIAS} dias`, grain: 'day' as const,
   } : currentMonthToDate(today))
-  const result = runQuery(state, {
-    version: QUERY_DSL_VERSION, source: 'transactions', field: 'amount', period, group: 'platform',
-    filter: { txType: ['income'], categories: ['corridas'] }, metric: 'sum', order: 'value-desc', limit: 8,
-  }, today)
+  const groups = rideAppIncomeGroups(state, period, today)
   if (sumPlatforms) {
-    if (!result.groups.length) return `Não tenho receitas com plataforma identificada ${period.label}.`
-    const total = result.groups.reduce((sum, app) => sum + app.value, 0)
+    if (!groups.length) return `Não tenho receitas com plataforma identificada ${period.label}.`
+    const total = groups.reduce((sum, app) => sum + app.value, 0)
     return `Total recebido nos apps ${period.label}: ${fmtBRL(total)}. Somei as receitas com plataforma identificada no histórico.`
   }
-  const selected = names.length ? names : result.groups.map(group => group.key)
-  const rows = selected.map(name => ({ name, value: result.groups.find(g => g.key === name) }))
+  const selected = names.length ? names : groups.map(group => group.key)
+  const rows = selected.map(name => ({ name, value: groups.find(g => g.key === name) }))
   const found = rows.flatMap(({ value }) => value ? [value] : []).sort((a, b) => b.value - a.value)
   if (!found.length) {
     return `Não tenho receitas por plataforma registradas ${period.label}${names.length ? ` para ${names.join(' e ')}` : ''}.`
@@ -583,6 +638,11 @@ export function compareRideApps(state: AppState, input: string, today: string): 
     ? `• ${name}: ${fmtBRL(value.value)} em ${value.count} ${value.count === 1 ? 'registro' : 'registros'}`
     : `• ${name}: sem receita registrada no período`)
   return [lead, lines.join('\n'), ...(advice ? ['Esses são os valores recebidos. Para comparar o rendimento por hora, faltam as horas separadas por plataforma.'] : [])].join('\n\n')
+}
+
+export function compareRideApps(state: AppState, input: string, today: string): string | undefined {
+  const view = readRideAppView(state, input, today)
+  return typeof view === 'string' ? view : view?.reply
 }
 
 function porPlataforma(s: AppState, today: string): string {

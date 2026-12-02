@@ -33,17 +33,17 @@ import { PEDE_APAGAR, analyzeMessage, appAntesDoValor, contestsProposal, datesMe
 import { categoryDilemma, outOfPatternWarning, withLearnedCategory, withLearnedSpelling } from './learning'
 import { explainRequest } from './explain'
 import { answerConversation, gastoEntreDois, isFocusFresh, looksLikeFollowUp } from './conversation'
-import { answerDailyWorkCheck, compareRideApps, driverInsight, matchesStatedValue, PEDE_FOLGA_NO_DIA, PEDE_MINIMO_POR_KM, rideAppFollowUp } from './driverInsights'
+import { answerDailyWorkCheck, compareRideApps, readRideAppView, driverInsight, matchesStatedValue, PEDE_FOLGA_NO_DIA, PEDE_MINIMO_POR_KM, rideAppFollowUp } from './driverInsights'
 import { buildRemoteConversation } from './conversation/remoteContext'
 import type { RemoteConversationContext, RemoteTurnRelation } from './conversation/remoteContext'
 import { buildTurnPlan, hasBlock } from './semantic/turn'
-import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readDriverPeriodReport, readPricedRideGroups, readPricedRideQuestion, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
-import { readRoadReport } from './semantic/roadReport'
+import { matchesWorkTotal, readDatedWorkMeasures, parseDriverDay, readDriverPeriodReport, readPricedRideGroups, readPricedRideQuestion, readRideStatusReport, readShiftWithAppHours, reportedWorkMinutes } from './semantic/driverDay'
+import { readRoadChargeWithoutPayer, readRoadReport, readRoundTripTolls } from './semantic/roadReport'
 import { formatValue } from './query/answer'
 import type { FactUnit } from './query/types'
 import { parseTypedPairs } from './semantic/pairs'
 import { clampMessage, describeRepairs, normalizeDriverShorthand, repairStructuralTypos, stripFillers } from './semantic/normalize'
-import { elapsedMinutes, readDatedShiftWork, spokenClock } from './semantic/clock'
+import { elapsedMinutes, readDatedShiftWork, readShiftPause, spokenClock } from './semantic/clock'
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
@@ -64,7 +64,7 @@ import type { AssistantDraft } from './drafts'
 import { applyCorrection, parseCorrection } from './corrections'
 import type { CorrectionPlan } from './corrections'
 import { findGoalByName, planAssistantActions } from './execute'
-import { askAssistant, ehDiaParado, listaDeLancamentos, normalizeQuestion, respostaDeCorridasAMais, respostaDeMetaCitada } from '../services/ai'
+import { answerPastDriverBalance, askAssistant, ehDiaParado, listaDeLancamentos, normalizeQuestion, respostaDeCorridasAMais, respostaDeMetaCitada } from '../services/ai'
 import { contaDeclarada, perguntaDeFatura, perguntaNominal } from './cashQuestions'
 import { buildCapabilities } from './capabilities'
 import { describeAction, META_OUTRA, NEXT_RIDE_DISTANCE, SAQUE, partesDoDia, totalComDoisPontos } from '../services/nlp'
@@ -958,11 +958,16 @@ function answerListedDays(state: AppState, question: string, today: string): str
   const additive = days.length > 1 && !separate && unit && ['BRL', 'km', 'hours', 'liters', 'count'].includes(unit)
     && readings.every(r => r.focus.lastQueryPlan?.metric === metric && r.focus.lastQueryPlan?.group === 'none')
     && summaries.every(s => s?.unit === unit)
-  const total = additive ? summaries.reduce((sum, s) => sum + s.total, 0) : undefined
+  // Um dia sem registro fica fora da soma do motorista. Um resultado
+  // calculado com dados pode valer zero e continua participando do total.
+  const observed = isDriver(state.settings) && metric !== 'count' ? summaries.filter(s => s && !s.empty) : summaries
+  const total = additive && observed.length ? observed.reduce((sum, s) => sum + s.total, 0) : undefined
   const viagens = readings[0]?.focus.lastQueryPlan?.field === 'trips'
   const totalTexto = total === undefined ? '' : metric === 'count' ? `${total} ${total === 1 ? 'lançamento' : 'lançamentos'}`
     : viagens ? `${total} ${total === 1 ? 'viagem' : 'viagens'}` : formatValue(total, unit as FactUnit)
-  const summary = total === undefined ? '' : `\n\nTotal dos ${days.length === 2 ? 'dois' : days.length} dias: ${totalTexto}.`
+  const totalLabel = observed.length < days.length ? `Total registrado em ${observed.length} dos ${days.length} dias`
+    : `Total dos ${days.length === 2 ? 'dois' : days.length} dias`
+  const summary = total === undefined ? '' : `\n\n${totalLabel}: ${totalTexto}.`
   return readings.map(r => r.reply).join('\n\n') + summary
 }
 
@@ -2087,15 +2092,57 @@ function keepActionsAwaitingClarification(input: OrchestratorInput, result: Orch
     response: { ...result.response, mode: 'clarify', reply, clarification } }
 }
 
+function prepareRideStatusReport(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
+  const report = readRideStatusReport(input.message, today)
+  if (!report) return undefined
+  const { total, cancelled, completed, income, date } = report
+  const payments = income ? [income] : []
+  const work = (trips: number): ParsedAction => ({ kind: 'work', trips, date })
+  if (completed !== undefined) {
+    if (completed > 0) return proposeDatedActions(input, [work(completed), ...payments], caps, today)
+    if (payments.length) return proposeDatedActions(input, payments, caps, today)
+    return { draft: null, keepPending: true, focus: input.focus, response: {
+      version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
+      reply: 'Essa parte do relato ficou com zero corridas concluídas.',
+    } }
+  }
+
+  const question = `Das ${total} corridas, quantas foram concluídas? As ${cancelled} canceladas estavam dentro desse total ou foram além?`
+  const options = [total, total - cancelled].filter(count => count >= 0).map(count => ({
+    label: `${count} concluídas`, value: String(count), actions: count ? [work(count)] : [],
+    ...(count ? {} : { reply: 'Essa parte do relato ficou com zero corridas concluídas.' }),
+  }))
+  const clarification: AssistantClarification = { field: 'financial-event', question, options }
+  return payments.length ? keepActionsAwaitingClarification(input, proposeDatedActions(input, payments, caps, today), clarification)
+    : keepPendingClarification(input, clarification)
+}
+
 function prepareRoadReport(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
+  const costWithoutPayer = readRoadChargeWithoutPayer(input.message, today)
+  if (costWithoutPayer) {
+    const label = costWithoutPayer.category === 'pedagio' ? 'pedágio' : 'estacionamento'
+    const question = `Foi você quem pagou os ${fmtBRL(costWithoutPayer.amount)} de ${label}?`
+    return keepPendingClarification(input, { field: 'financial-event', question, options: [
+      { label: 'Sim', value: 'eu paguei', actions: [costWithoutPayer] },
+      { label: 'Não', value: 'outra pessoa pagou', actions: [], reply: 'Esse valor fica fora das suas despesas.' },
+    ] })
+  }
+  const tolls = readRoundTripTolls(input.message, today)
+  if (tolls) return proposeDatedActions(input, tolls, caps, today)
   const report = readRoadReport(input.message, today)
   if (!report) return undefined
   const { income, cost, alternative, payer, futureLabel } = report
+  const label = cost.category === 'pedagio' ? 'pedágio' : 'estacionamento'
+  if (!income && payer === 'passenger') {
+    return { draft: null, keepPending: true, focus: input.focus, response: {
+      version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
+      reply: `O passageiro pagou o ${label}. Esse valor ficou fora das suas despesas.`,
+    } }
+  }
   if (!income) return proposeDatedActions(input, [cost], caps, today)
   if (payer === 'driver' && !alternative) return proposeDatedActions(input, [income, cost], caps, today)
 
   const result = proposeDatedActions(input, [income], caps, today)
-  const label = cost.category === 'pedagio' ? 'pedágio' : 'estacionamento'
   if (alternative) {
     return keepActionsAwaitingClarification(input, result, {
       field: 'amount-choice',
@@ -3823,7 +3870,8 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
       if (allApps) input = { ...input, message: `quanto entrou ${allApps[1]} somando todos os apps?` }
     }
   }
-  const dailyCheck = !input.pendingClarification && (answerFutureDailyGoal(input.state, input.message, today)
+  const dailyCheck = !input.pendingClarification && (answerPastDriverBalance(input.state, input.message, today)
+    || answerFutureDailyGoal(input.state, input.message, today)
     || answerDailyWorkCheck(input.state, input.message, today)
     || answerDailyMoneyCheck(input.state, input.message, today))
   if (dailyCheck) return { draft: input.draft || null, keepPending: true, focus: input.focus,
@@ -3908,15 +3956,21 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     const view = isFocusFresh(input.focus) && input.focus?.last === 'period-view' ? input.focus.lastPeriodView : undefined
     const said = view ? normalizeQuestion(input.message).replace(/[.!?]+$/, '').trim().match(/^e\s+(.+)$/)?.[1] : undefined
     const period = said ? parsePeriod(said, today) : undefined
-    const followUp = view && said && (period?.span ?? period?.matched) === said ? view : undefined
+    const periodText = period?.span ?? period?.matched
+    const appDay = !period && view?.kind === 'ride-apps' && said ? findDate(said, today) : undefined
+    const isAppPeriod = view?.kind === 'ride-apps' && said
+      && (periodText === said.replace(/^(?:no|na|em)\s+/, '') || (appDay?.kind === 'future' && appDay.text === said))
+    const followUp = view && said && (periodText === said || isAppPeriod) ? view : undefined
     const appFollowUp = view?.kind === 'ride-apps' && said ? rideAppFollowUp(view.question, said) : undefined
     const question = followUp ? `${followUp.question} ${said}`
       : appFollowUp ? [appFollowUp, view?.periodText].filter(Boolean).join(' ') : input.message
     const kind = followUp?.kind ?? 'ride-apps'
     const readView = (state: AppState) => kind === 'movements' ? listaDeLancamentos(state, question, today) : compareRideApps(state, question, today)
-    const reply = readView(input.state)
+    const appView = kind === 'ride-apps' ? readRideAppView(input.state, question, today) : undefined
+    const reply = kind === 'movements' ? readView(input.state) : typeof appView === 'string' ? appView : appView?.reply
+    const focusQuestion = typeof appView === 'object' ? appView.questionForCommonPeriod : question
     if (reply) return withPendingAnswer(input, {
-      draft: null, focus: periodViewFocus(input.focus, kind, question, today),
+      draft: null, focus: periodViewFocus(input.focus, kind, focusQuestion, today),
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply },
     }, today, readView)
   }
@@ -3938,6 +3992,8 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     const settlement = prepareRideSettlement(input, caps, today)
     if (settlement) return settlement
     if (!input.draft && !input.pendingClarification) {
+      const rideStatus = prepareRideStatusReport(input, caps, today)
+      if (rideStatus) return rideStatus
       const rideGroups = readPricedRideGroups(input.message, today)
       if (rideGroups) {
         if (rideGroups.length + (input.pending?.length || 0) > MAX_ACTIONS_PER_BATCH) return {
@@ -4112,6 +4168,21 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     const corrected = await correctPendingKeepingClarification(input, command, pc, caps, today)
     return corrected || keepPendingClarification(input, pc, measures?.kind === 'days'
       ? 'A divisão por dia ainda não bate com o total informado. ' + pc.question : undefined)
+  }
+  if (caps.isDriver && pc?.field === 'shift-pause') {
+    const [work] = pc.pendingActions || []
+    if (work?.kind === 'work' && work.hours) {
+      const said = normalizeName(input.message).trim()
+        .replace(/^(?:na verdade\s*,?\s+)?(?:(?:foi|foram|era|deu)\s+)?/, '').replace(/[.!?]+$/, '')
+      const pause = readShiftPause('com pausa de ' + said)
+      if (said === 'sem pausa' || pause?.remaining === '') {
+        const minutes = said === 'sem pausa' ? 0 : pause?.minutes
+        const span = Math.round(work.hours * 60)
+        if (minutes === undefined || minutes >= span || input.message.includes('?')
+          || (input.pending?.length || 0) >= MAX_ACTIONS_PER_BATCH) return keepPendingClarification(input, pc)
+        return proposeDatedActions(input, [{ ...work, hours: (span - minutes) / 60 }], caps, today)
+      }
+    }
   }
   if (pc?.field === 'work-duration' && pc.pendingActions?.length) {
     const said = normalizeNumberWords(input.message).text.trim()
@@ -6014,7 +6085,7 @@ Confirmar?`,
       // parte da correção — e nada pode sugerir registro.
       // "Na verdade foi ontem", "muda pra alimentação" sem nada na tela: é
       // CORREÇÃO sem alvo, não negação. "Isso não aconteceu" era falso.
-      reply = negadas.every(c => looksNegated(c.text))
+      reply = negadas.every(c => looksNegated(c.text, caps.isDriver))
         ? 'Entendi que isso não aconteceu — não registrei nada. Se quiser lançar outra coisa, é só me dizer.'
         // Com proposta na tela, dizer que não há proposta é falso: o conserto
         // não foi entendido, e a proposta continua lá.

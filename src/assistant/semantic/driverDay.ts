@@ -143,6 +143,49 @@ export function readPricedRideGroups(message: string, today: string, requireApp 
   return trips <= 999 ? [...actions, { kind: 'work', trips, ...(date ? { date } : {}) }] : undefined
 }
 
+const RIDE_COUNT = String.raw`\d{1,3}`
+const RIDE_STATUS_UNIT = String.raw`(?:corridas?|viagens?)`
+const RIDE_STATUS_JOIN = String.raw`(?:\s*[,;]\s*|\s+)(?:e\s+)?`
+const COMPLETED_RIDE_WORD = String.raw`(?:concluidas?|completas?|finalizadas?|feitas?|pagas?)`
+const CANCELLED_RIDE_COUNT = String.raw`(?<cancelled>\d{1,3}|uma?|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\s+(?:(?:(?<subset>dessas|delas)(?:\s+(?<subsetTotal>${RIDE_COUNT}))?|${RIDE_STATUS_UNIT})\s+)?(?:que\s+)?(?:(?:foi|foram)\s+)?cancelad[ao]s?`
+const RIDES_PAID_AFTER_STATUS = String.raw`(?:${RIDE_STATUS_JOIN}(?:ganhei|recebi|faturei)\s+(?<paid>${REPORTED_MONEY})(?:\s+(?:de\s+corridas?|${PLATFORM_PREPOSITION}(?<app>${DRIVER_APP})))?)?`
+const RIDE_STATUSES = new RegExp([
+  String.raw`^(?:eu\s+)?(?<verb>fiz|conclui|completei)\s+(?<total>${RIDE_COUNT})\s+${RIDE_STATUS_UNIT}`,
+  String.raw`(?:\s+(?<qualified>${COMPLETED_RIDE_WORD}))?(?:\s+${PLATFORM_INCOME})?${RIDE_STATUS_JOIN}(?<excluded>sem\s+contar\s+)?${CANCELLED_RIDE_COUNT}`,
+  String.raw`(?:${RIDE_STATUS_JOIN}entao\s+(?:foram|ficaram)\s+(?<completed>${RIDE_COUNT})\s+(?:${RIDE_STATUS_UNIT}\s+)?${COMPLETED_RIDE_WORD})?${RIDES_PAID_AFTER_STATUS}$`,
+].join(''))
+const RIDE_STATUS_BREAKDOWN = new RegExp(String.raw`^(?<total>${RIDE_COUNT})\s+${RIDE_STATUS_UNIT}\s+(?:tocadas|oferecidas|chamadas)${RIDE_STATUS_JOIN}(?<completed>${RIDE_COUNT})\s+(?:${RIDE_STATUS_UNIT}\s+)?${COMPLETED_RIDE_WORD}${RIDE_STATUS_JOIN}${CANCELLED_RIDE_COUNT}${RIDES_PAID_AFTER_STATUS}$`)
+
+export function readRideStatusReport(message: string, today: string): {
+  date?: string; total: number; cancelled: number; completed?: number; income?: Extract<ParsedAction, { kind: 'income' }>
+} | undefined {
+  if (!/\bcancelad[ao]s?\b/i.test(message) || message.includes('?')) return undefined
+  let text = normalizeName(normalizeNumberWords(message).text)
+  const dates = findAllDates(text, today)
+  const [day] = dates
+  if (dates.length > 1 || (day && day.kind !== 'date')) return undefined
+  if (day) text = text.slice(0, day.start) + ' ' + text.slice(day.end)
+  text = text.replace(/^[, ]+|[.,! ]+$/g, '').replace(/\s+/g, ' ')
+  const fields = (text.match(RIDE_STATUSES) || text.match(RIDE_STATUS_BREAKDOWN))?.groups
+  if (!fields) return undefined
+  const total = Number(fields.total)
+  const cancelled = /^\d+$/.test(fields.cancelled) ? Number(fields.cancelled) : wordsToNumber([fields.cancelled])
+  if (!total || !cancelled || (fields.subsetTotal && Number(fields.subsetTotal) !== total)
+    || (fields.subset && cancelled > total)) return undefined
+  const completeAtStart = fields.verb && fields.verb !== 'fiz' || !!fields.qualified || !!fields.excluded
+  let completed: number | undefined
+  if (fields.completed !== undefined) {
+    completed = Number(fields.completed)
+    if (completed > total || (completeAtStart && completed !== total)) return undefined
+  } else if (completeAtStart) completed = total
+  else if (fields.subset) completed = total - cancelled
+  const date = day?.kind === 'date' ? day.date : undefined
+  const paid = fields.paid ? parseMoney(fields.paid) : undefined
+  const income = paid && paid > 0 ? { kind: 'income' as const, amount: paid, category: 'corridas',
+    description: fields.app ? ridePayoutPlatformName(fields.app) : undefined, date } : undefined
+  return { total, cancelled, completed, date, income }
+}
+
 const NEED_TO_DRIVE = /^(?:eu\s+)?(?:preciso|tenho\s+que|devo)\s+fazer\s+(.+)$/
 const RIDE_ESTIMATE_QUESTION = String.raw`(?:quanto\s+(?:da|(?:eu\s+)?(?:ganho|faturo|faco|vou\s+ganhar))|da\s+quanto)`
 const RIDES_THEN_ESTIMATE = new RegExp(String.raw`^se\s+(?:eu\s+)?fizer\s+(.+?)(?:,\s*|\s+)${RIDE_ESTIMATE_QUESTION}$`)
@@ -163,8 +206,8 @@ export function readPricedRideQuestion(message: string, today: string) {
   return { trips, gross, needsTarget: !!need }
 }
 
-const CLOSED_WORK_PERIOD = /^(?:(?:hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?:fechei|terminei|encerrei)\s+(?:a|o|uma|um)\s+(?<period>semana|mes)(?:\s+passad[ao])?(?:\s+de\s+trabalho)?\s+(?:com|em)\s+(?<totals>.+)$/
-const PERIOD_THEN_WORK = /^(?:nesta|nessa|esta|essa|na|no|neste|nesse|este|esse)\s+(?<period>semana|mes)(?:\s+passad[ao])?\s+(?:eu\s+)?(?:fiz|ganhei|faturei|rodei|trabalhei)\s+(?<totals>.+)$/
+const CLOSED_WORK_PERIOD = /^(?:(?:hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?:fechei|terminei|encerrei)\s+(?:a|o|uma|um|essa|esta|esse|este)\s+(?<period>semana|mes)(?:\s+(?:passad[ao]|inteir[ao]))?(?:\s+de\s+trabalho)?\s+(?:com|em)\s+(?<totals>.+)$/
+const PERIOD_THEN_WORK = /^(?:nesta|nessa|esta|essa|na|no|neste|nesse|este|esse)\s+(?<period>semana|mes)(?:\s+passad[ao])?\s+(?:ate\s+agora\s+)?(?:eu\s+)?(?:fiz|ganhei|faturei|rodei|trabalhei)\s+(?<totals>.+)$/
 
 export function readDriverPeriodReport(message: string, today: string): 'semana' | 'mês' | undefined {
   if (message.includes('?') || !/\b(?:semana|m[eê]s)\b/i.test(message)) return undefined

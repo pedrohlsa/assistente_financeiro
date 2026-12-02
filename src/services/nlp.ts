@@ -173,18 +173,37 @@ function parseKmValue(raw: string): number {
   return v
 }
 
+const MAINTENANCE_ACTION = new RegExp(String.raw`^\s*(?:eu\s+)?(?:j[áa]\s+)?(?:troquei|instalei|coloquei)\s+(?:o\s+|a\s+|os\s+|as\s+)?(${MAINT_ITEMS.join('|')})\b`, 'i')
+const MAINTENANCE_DISTANCE = String.raw`\d+(?:[.,]\d+)?\s*(?:mil\s*)?(?:km|quil[oô]metros?)(?![\wÀ-ÿ])`
+const MAINTENANCE_ODOMETER = new RegExp(String.raw`\b(?:com|aos|a|em|no|nos)\s+(${MAINTENANCE_DISTANCE})`, 'i')
+const MAINTENANCE_INTERVAL = new RegExp(String.raw`\b(?:a\s+)?cada\s+(${MAINTENANCE_DISTANCE})`, 'i')
+const NEXT_MAINTENANCE = new RegExp(String.raw`(?:[,;]\s*|\s+)(?:e\s+)?(?:a\s+)?pr[oó]xima\s+troca\s+(?:(?:[ée]|vai\s+ser|ser[áa])\s+)?(?:(?:com|aos|a|em)\s+(?<absolute>${MAINTENANCE_DISTANCE})|daqui\s+a\s+(?<relative>${MAINTENANCE_DISTANCE}))[.!]*\s*$`, 'i')
+
+function readMaintenanceMeasures(text: string): { remaining: string; km?: number; lifeKm?: number } {
+  const next = text.match(NEXT_MAINTENANCE)
+  const completed = next ? text.slice(0, next.index) : text
+  const odometer = completed.match(MAINTENANCE_ODOMETER)
+  const interval = completed.match(MAINTENANCE_INTERVAL)
+  const km = odometer ? parseKmValue(odometer[1]) : undefined
+  const nextAt = next?.groups?.absolute ? parseKmValue(next.groups.absolute) : undefined
+  const untilNext = km === undefined ? undefined : nextAt !== undefined ? nextAt - km
+    : next?.groups?.relative ? parseKmValue(next.groups.relative) : undefined
+  const lifeKm = interval ? parseKmValue(interval[1])
+    : untilNext !== undefined && untilNext > 0 && untilNext <= 999_999 ? untilNext : undefined
+  let remaining = completed
+  if (odometer) remaining = remaining.replace(odometer[0], ' ')
+  if (interval) remaining = remaining.replace(interval[0], ' ')
+  return { remaining, km, lifeKm }
+}
+
 /** Registro de manutenção iniciado sem custo. O hodômetro nunca é o preço. */
 export function maintenanceWithoutCost(text: string): Omit<Extract<ParsedAction, { kind: 'maintenance' }>, 'cost'> | null {
-  const item = text.match(new RegExp(String.raw`^\s*(?:eu\s+)?(?:j[áa]\s+)?(?:troquei|instalei|coloquei)\s+(?:o\s+|a\s+|os\s+|as\s+)?(${MAINT_ITEMS.join('|')})\b`, 'i'))
+  const item = text.match(MAINTENANCE_ACTION)
   if (!item) return null
-  const km = text.match(/\b(?:com|aos|a|em|no|nos)\s+(\d+(?:[.,]\d+)?\s*(?:mil)?)\s*(?:km|quil[oô]metros?)\b/i)
-  const vida = text.match(/\b(?:a\s+)?cada\s+(\d+(?:[.,]\d+)?\s*(?:mil)?)\s*(?:km|quil[oô]metros?)\b/i)
-  let semMedidas = text
-  if (km) semMedidas = semMedidas.replace(km[0], ' ')
-  if (vida) semMedidas = semMedidas.replace(vida[0], ' ')
-  if (/\d/.test(semMedidas)) return null
+  const { remaining, km, lifeKm } = readMaintenanceMeasures(text)
+  if (/\d/.test(remaining)) return null
   return { kind: 'maintenance', item: normalizeMaint(item[1]),
-    ...(km ? { km: parseKmValue(km[1]) } : {}), ...(vida ? { lifeKm: parseKmValue(vida[1]) } : {}) }
+    ...(km !== undefined ? { km } : {}), ...(lifeKm !== undefined ? { lifeKm } : {}) }
 }
 
 // Verbos que iniciam um novo comando — usados para quebrar frases compostas
@@ -383,8 +402,8 @@ function aparelhoComprado(texto: string, actions: ParsedAction[]): ParsedAction[
     ? { ...a, category: 'compras' } : a)
 }
 
-function splitClauses(input: string): string[] {
-  const platformLead = input.match(INCOME_PLATFORM_PREFIX)?.[0] || ''
+function splitClauses(input: string, driver?: boolean): string[] {
+  const platformLead = readIncomePlatformPrefix(input, driver)?.[0] || ''
   const marked = input.slice(platformLead.length)
     .toLowerCase()
     .replace(new RegExp(String.raw`[\s,;]+(?:${CONNECTOR})?(?:e\s+)?(?=(?:${COMMAND_VERBS.join('|')})\b)`, 'g'), '\n')
@@ -669,7 +688,7 @@ function valorNoFim(input: string): string {
   return `${m[1]}${m[2]} ${m[5]} ${m[3].trim()}${m[6] || ''}`
 }
 
-export function parseNatural(input: string): ParsedAction[] {
+export function parseNatural(input: string, driver?: boolean): ParsedAction[] {
   if (soNumeroDeNome(input)) return []
   input = verboDeConsumo(cobrancaRecebida(fontePagou(mePagou(vendaPorUnidade(valorNoFim(voltaSemUnidade(contagemDeItens(tanqueCheio(dividaPaga(somaEscrita(input.replace(DECIMO_TERCEIRO, 'décimo terceiro').replace(GIRIA_DE_COMBUSTIVEL, 'gasolina').replace(PAGO_NO_DEBITO, 'paguei $1')))))).replace(FRACAO_DE, 'parte')))))))
   // Operações de cartão são analisadas na frase INTEIRA antes de qualquer
@@ -682,15 +701,15 @@ export function parseNatural(input: string): ParsedAction[] {
   // Cláusula que é só a palavra de pergunta volta para a seguinte: cortada no
   // verbo, "quanto | paguei de fatura" deixava a segunda metade sem o que a faz
   // pergunta, e ela virava pagamento de fatura (regra 33).
-  const clauses = splitClauses(input).reduce<string[]>((acc, c) => {
+  const clauses = splitClauses(input, driver).reduce<string[]>((acc, c) => {
     const anterior = acc[acc.length - 1]
     if (anterior !== undefined && SO_PALAVRA_DE_PERGUNTA.test(anterior)) acc[acc.length - 1] = `${anterior} ${c}`
     else acc.push(c)
     return acc
   }, [])
   let actions = clauses.length > 1
-    ? clauses.flatMap(c => aparelhoComprado(c, parseClause(c)))
-    : aparelhoComprado(clauses[0] ?? input, parseClause(clauses[0] ?? input))
+    ? clauses.flatMap(c => aparelhoComprado(c, parseClause(c, driver)))
+    : aparelhoComprado(clauses[0] ?? input, parseClause(clauses[0] ?? input, driver))
 
   // funde múltiplos registros de trabalho (km + viagens + horas) em um só
   const works = actions.filter(a => a.kind === 'work') as Extract<ParsedAction, { kind: 'work' }>[]
@@ -987,12 +1006,16 @@ export const RIDE_CONDITIONAL = /^(?:eu\s+)?(?:tiraria|ganharia|receberia|render
 export const NEXT_RIDE_DISTANCE = /^\s*(?:a\s+)?outra(?=\s+(?:de|por)\s+[^.;!?]*\d\s*(?:kms?|quil[oô]metros?)\b)/i
 
 const APP_DE_CORRIDA = String.raw`(?:uber|99|in\s*drive[r]?)`
-export const INCOME_PLATFORM_PREFIX = new RegExp(
-  // "A UBER caiu 820", "o REPASSE DA 99 caiu 650": a plataforma como sujeito
-  // ou dona do repasse. Só "na/da Uber" era reconhecido, e o repasse semanal
-  // entrava sem app — fora da divisão por plataforma.
-  String.raw`^\s*(?:(?:hoje|ontem|anteontem|eu|j[áa])\s+){0,3}(?:n[ao]\s+|pel[ao]\s+|d[ao]\s+|[ao]\s+|(?:o\s+)?(?:repasse|pagamento|saldo|dep[óo]sito|pix|semanal)(?:\s+semanal|\s+da\s+semana(?:\s+passada)?)?\s+d[ao]\s+|(?=(?:uber|in\s*driver?)\s))(${APP_DE_CORRIDA})\s+(?:(?:hoje|ontem|anteontem|eu|j[áa])\s+){0,3}(?=(?:me\s+)?(?:fiz|ganhei|recebi|faturei|entrou|caiu|pingou|depositou|pagou|enviou|mandou|transferiu|repassou)\b)`, 'i',
-)
+// "A UBER caiu 820", "o REPASSE DA 99 caiu 650": a plataforma como sujeito
+// ou dona do repasse. Só "na/da Uber" era reconhecido, e o repasse semanal
+// entrava sem app — fora da divisão por plataforma.
+const APP_INCOME_SOURCE = String.raw`(?:n[ao]\s+|pel[ao]\s+|d[ao]\s+|[ao]\s+|(?:o\s+)?(?:repasse|pagamento|saldo|dep[óo]sito|pix|semanal)(?:\s+semanal|\s+da\s+semana(?:\s+passada)?)?\s+d[ao]\s+|(?=(?:uber|in\s*driver?)\s))(${APP_DE_CORRIDA})\s+(?:(?:hoje|ontem|anteontem|eu|j[áa])\s+){0,3}(?=(?:me\s+)?(?:fiz|ganhei|recebi|faturei|entrou|caiu|pingou|depositou|pagou|enviou|mandou|transferiu|repassou)\b)`
+const INCOME_PLATFORM_PREFIX = new RegExp(String.raw`^\s*(?:(?:hoje|ontem|anteontem|eu|j[áa])\s+){0,3}${APP_INCOME_SOURCE}`, 'i')
+const DRIVER_INCOME_PLATFORM_PREFIX = new RegExp(String.raw`^\s*(?:(?:hoje|hj|ontem|anteontem|eu|j[áa]|s[óo]|apenas|somente)\s+){0,4}${APP_INCOME_SOURCE}`, 'i')
+
+export function readIncomePlatformPrefix(input: string, driver?: boolean) {
+  return input.match(driver ? DRIVER_INCOME_PLATFORM_PREFIX : INCOME_PLATFORM_PREFIX)
+}
 const DISTINCT_INCOME_SOURCE = /^\s*d[aoe]\s+(?!(?:pix|dinheiro|transfer[eê]ncia|corridas?|semana|quinzena|m[eê]s|dia|hoje|ontem|repasse)\b)\p{L}/iu
 const AVISO_DE_CORRIDA = String.raw`(?:oferta|chamada|proposta|solicita[çc][ãa]o)`
 const UMA_OFERTA = String.raw`(?:(?:uma|a|outra|nova|essa|esta)\s+)?`
@@ -1148,7 +1171,7 @@ export function parseNaturalFull(
     return { actions: [] }
   }
   if (REAJUSTE.test(input) && !/\b(?:paguei|gastei|recebi|ganhei)\b/i.test(input)) return { actions: [] }
-  let actions = descricaoComItens(input, parseNatural(input))
+  let actions = descricaoComItens(input, parseNatural(input, opts?.driver))
   let dayAsk: DayResult['ask']
   let doDia = false
 
@@ -1601,7 +1624,7 @@ function distanceWorked(text: string, distance: RegExpMatchArray | null): number
   return km + extra || undefined
 }
 
-function parseClause(input: string): ParsedAction[] {
+function parseClause(input: string, driver?: boolean): ParsedAction[] {
   const duration = workDuration(input)
   const text = duration.remaining.toLowerCase().trim()
   const actions: ParsedAction[] = []
@@ -1639,19 +1662,22 @@ function parseClause(input: string): ParsedAction[] {
   // A quilometragem da troca ("com 45 mil km", "aos 45000 km") é lida e
   // RETIRADA antes do custo: "troquei o óleo com 45 mil km" virava manutenção
   // de R$ 45.000,00, e "aos 45 mil km por 180" perdia os R$ 180,00.
-  const kmDaTroca = text.match(/\b(?:com|aos|a|em|no|nos)\s+(\d+(?:[.,]\d+)?\s*(?:mil)?)\s*(?:km|quil[oô]metros?)\b/i)
-  const m = (kmDaTroca ? text.replace(kmDaTroca[0], ' ') : text).match(maintRe)
+  const measures = driver && MAINTENANCE_ACTION.test(text) ? readMaintenanceMeasures(text) : undefined
+  const kmDaTroca = measures ? null : text.match(MAINTENANCE_ODOMETER)
+  const maintenanceText = measures?.remaining ?? (kmDaTroca ? text.replace(kmDaTroca[0], ' ') : text)
+  const m = maintenanceText.match(maintRe)
+  if (!m && measures && !/\d/.test(maintenanceText)) return []
   if (m) {
     const item = normalizeMaint(m[1])
     // De quantos em quantos km a peça é trocada. Sem isso o lembrete não tem
     // como calcular a próxima troca — e é o usuário quem sabe, então basta
     // ouvir quando ele diz: "troco a cada 10 mil km".
-    const vidaM = text.match(new RegExp(String.raw`(?:a\s+)?cada\s+${NUM}\s*(?:mil\s*)?(?:km|quil[oô]metros?)`, 'i'))
+    const vidaM = measures ? null : text.match(MAINTENANCE_INTERVAL)
     actions.push({
       kind: 'maintenance', item,
       cost: parseNum(m[2]),
-      km: kmDaTroca ? parseKmValue(kmDaTroca[1]) : m[3] ? parseKmValue(m[3]) : undefined,
-      lifeKm: vidaM ? parseKmValue(vidaM[0]) : undefined,
+      km: measures?.km ?? (kmDaTroca ? parseKmValue(kmDaTroca[1]) : m[3] ? parseKmValue(m[3]) : undefined),
+      lifeKm: measures?.lifeKm ?? (vidaM ? parseKmValue(vidaM[1]) : undefined),
     })
   }
 
@@ -1792,8 +1818,13 @@ function parseClause(input: string): ParsedAction[] {
   const fuelRe6 = new RegExp(String.raw`(?:^|[,;]\s*|\s+e\s+|(?<=\b(?:uber|99|indrive)\s))(?:de\s+)?${COMBUSTIVEL}\s+(?:r\$)?\s*${NUM}(?!\d|[.,]\d|\s*(?:l|litros?|km|%)\b|\s*(?:o|por|cada|\/)\s*(?:litro|l)\b)`, 'i')
   const f = text.match(fuelRe) || text.match(fuelRe2) || (fuelRe3 && text.match(fuelRe3)) || text.match(fuelRe5) || text.match(fuelRe6)
     || (tanque ? Object.assign([tanque[0], tanque[1] ?? tanque[2]], { index: tanque.index }) as unknown as RegExpMatchArray : null)
-  const litersM = text.match(new RegExp(String.raw`${NUM}\s*litros?`, 'i'))
-  if (f || (litersM && /(coloquei|botei|abasteci|posto)/.test(text))) {
+  const refuelVerb = /(coloquei|botei|abasteci|posto)/.test(text)
+  const hasFuel = driver && new RegExp(COMBUSTIVEL, 'i').test(text)
+  const shortVolume = driver && (/\babasteci\b/i.test(text)
+    || (hasFuel && (refuelVerb || /\b(?:completei|enchi)\b/i.test(text))))
+    ? text.match(new RegExp(String.raw`${NUM}\s*l(?![\wÀ-ÿ/])`, 'i')) : undefined
+  const litersM = text.match(new RegExp(String.raw`${NUM}\s*litros?`, 'i')) || shortVolume
+  if (f || (litersM && (refuelVerb || shortVolume))) {
     // "Abasteci 24 litros POR 180": com os litros ditos, o preço vinha depois e
     // era descartado — o abastecimento entrava sem valor nenhum.
     // O número logo depois de "abasteci" pode ser a QUANTIDADE, não o preço:
@@ -1818,8 +1849,11 @@ function parseClause(input: string): ParsedAction[] {
         : porValor ? parseNum(porValor[1]) : undefined
     // "Abasteci 100 de etanol A 3,99": o total e o preço do litro. Os litros
     // saem da conta; antes o 3,99 virava um segundo abastecimento.
+    const detalheDoCombustivel = driver
+      ? String.raw`(?:(?:de|d[eo]|n[oa]|em)\s+${COMBUSTIVEL}(?:\s+(?:aditivada|comum))?\s+)?`
+      : String.raw`(?:(?:de|d[eo])\s+(?:gasolina|etanol|[áa]lcool|diesel|gnv)\s+)?`
     const precoDepoisDoTotal = f && !fSaoLitros && !liters
-      ? text.slice((f.index || 0) + f[0].length).match(new RegExp(String.raw`^\s*(?:reais\s+)?(?:(?:de|d[eo])\s+(?:gasolina|etanol|[áa]lcool|diesel|gnv)\s+)?a\s+(?:r\$\s*)?(\d{1,2}[.,]\d{1,3})(?:\s*(?:o|por|cada)\s+litro)?(?![\d.,])`, 'i'))
+      ? text.slice((f.index || 0) + f[0].length).match(new RegExp(String.raw`^\s*(?:reais\s+)?${detalheDoCombustivel}a\s+(?:r\$\s*)?(\d{1,2}[.,]\d{1,3})(?:\s*(?:o|por|cada)\s+litro)?(?![\d.,])`, 'i'))
       : null
     const precoUnit = precoDepoisDoTotal ? parseNum(precoDepoisDoTotal[1]) : NaN
     if (amount && precoUnit > 0 && precoUnit < 20) {
@@ -1954,7 +1988,7 @@ function parseClause(input: string): ParsedAction[] {
       String.raw`(?:\b(?:ganhei|recebi|faturei|lucrei|entrou|caiu|cairam|pingou|fiz|me\s+(?:deu|deram|mandou|mandaram)|(?<=\b(?:uber|99|indrive)\s+(?:me\s+)?)(?:enviou|mandou|transferiu|repassou|depositou))\s*(?:mais\s+)?(?:(?:uns|umas|uns\s+de|cerca\s+de|quase|aproximadamente|tipo)\s+)?|\bmais\s+)(?:r\$)?\s*${NUM}\s*${MOEDA}?(?:\s+(?:(?:d[ao]|de|n[ao]|pel[ao]|via|em|numa?|uma)\s+){0,2}(${APP_DE_CORRIDA}|corrida(?:\s+privada)?)\b)?`,
       'gi',
     )
-    const prefixPlatform = text.match(INCOME_PLATFORM_PREFIX)
+    const prefixPlatform = readIncomePlatformPrefix(text, driver)
     for (const inc of text.matchAll(incRe)) {
       const at = inc.index || 0
       const tail = text.slice(at)

@@ -436,13 +436,18 @@ export interface RideOfferCharge {
   treatment: 'deduct' | 'included' | 'covered' | 'waived' | 'unknown'
 }
 
-export interface PendingRideOffer {
+export interface RideOfferQuote {
   value?: number
   tip?: { amount: number; conditional: boolean }
   charges?: RideOfferCharge[]
   distance?: RideOfferMeasures
   duration?: RideOfferMeasures
-  missing: 'value' | 'distance' | 'pickup' | 'trip' | 'charge'
+}
+
+export interface PendingRideOffer extends RideOfferQuote {
+  missing: 'value' | 'distance' | 'pickup' | 'trip' | 'charge' | 'route-unit'
+  comparison?: { offers: RideOfferQuote[]; question: string }
+  routeLegs?: { pickup: number; trip: number }
 }
 
 export interface AssistantClarification {

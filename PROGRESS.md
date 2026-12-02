@@ -8513,3 +8513,207 @@ Ainda por fazer (lista do dono em 02/12): apagar tudo só depois do backup; 13º
 
 Dúvidas para o dono: "adiar fatura" quer dizer pagar depois (a fatura fica em aberto e vira atrasada), pagar o mínimo ou parcelar a fatura no banco?
 
+
+### Pedágio da ida e da volta (`GAJ`)
+
+- “Gastei dezesseis e oitenta no pedágio da ida e doze e vinte no da volta” propõe duas despesas de pedágio, uma para cada trecho. Antes, a volta podia cair em Outros ou ficar descrita como pedágio da ida.
+- Quando o motorista diz um dia para a ida e outro para a volta, a proposta conserva as duas datas e os respectivos valores.
+- Uma sondagem avulsa passou em 48 combinações de valor e data, com verificação das duas despesas após confirmar.
+
+### Saldo de ontem e saldo atual (`GAK`)
+
+- “Quanto no saldo ontem e quanto hoje?” e “quanto tinha na minha conta ontem?” mostram os dias pedidos pelo cálculo de saldo do app. Antes, podiam repetir o saldo atual como se fosse o de ontem ou responder sobre vencimentos.
+- O saldo histórico considera as movimentações confirmadas até aquele dia e exige um saldo de referência válido anterior ou do próprio dia. Se a referência foi atualizada hoje, ou falta no backup, o assistente explica por que o saldo de ontem está indisponível.
+
+### Variações faladas de fechamento semanal ou mensal (`GAL`)
+
+- “Fechei essa semana”, “encerrei o mês inteiro” e “nesta semana até agora” passaram a identificar totais do período quando o motorista informa corridas, horas ou distância. Antes, a variação de frase podia fazer a proposta concentrar as medidas no dia.
+- A resposta pede os dados de cada dia, como no lote GAE.
+- Uma sondagem avulsa passou em 36 formas de fechar a semana ou o mês. Antes da correção, 18 dessas formas pediam os dados por dia.
+
+### Pagador ausente no relato de pedágio ou estacionamento (`GAM`)
+
+- “Pagou ontem nove e setenta e cinco de estacionamento” pergunta se foi o motorista quem pagou. Antes, oferecia transformar o valor em receita ou despesa sem conservar a categoria e a data.
+- Se o motorista diz que pagou, a despesa fica pronta para confirmar com o tipo e a data ditos. Se outra pessoa pagou, a resposta encerra a dúvida sem ações.
+- Uma sondagem avulsa passou em 54 variações de valor e posição da data. A confirmação gravou a despesa correta e a resposta negativa ficou sem proposta em todas.
+
+### Pausa informada dentro da jornada (`GAN`)
+
+- “Ontem rodei das 7 às 15 com uma hora de pausa” prepara 7 horas trabalhadas. Antes, a proposta contava 8 horas. A duração dita continua separada de ganhos e quilômetros.
+- Quando a pausa é inválida ou ocupa toda a faixa, o assistente pede que o motorista repita os horários e a pausa. A receita já entendida fica na proposta.
+- Após confirmar, 108 sondagens avulsas verificaram data, duração, receita e distância salvas, variando os horários e o jeito de dizer a pausa.
+
+### Correção da pausa em uma resposta curta (`GAO`)
+
+- Depois de uma pausa inválida, “45 minutos”, “foi meia hora” e “sem pausa” retomam a duração e o dia da jornada. Antes, o assistente caía na ajuda ou precisava receber a jornada inteira de novo.
+- O ganho já entendido continua na mesma proposta. Uma nova pausa maior ou igual à jornada, um número inválido ou uma pergunta não preparam horas.
+- Em 60 conversas avulsas, uma pausa inválida seguida de uma válida deixou a receita intacta e salvou a duração correta após confirmação.
+
+### Início e fim da jornada ditos separadamente (`GAP`)
+
+- “Ontem saí pra rodar às 7 da manhã e parei às 3 da tarde” prepara 8 horas de trabalho no dia informado. Antes, o assistente podia cair na ajuda ou só propor o ganho dito junto.
+- O assistente pede os dias e horários se o fim parece cair no dia seguinte. Se a hora de parar ainda é planejada, pede o horário real depois da jornada.
+- Uma sondagem avulsa passou em 72 confirmações. Variou as frases de início, a posição da data, as horas e os números de ganho e quilometragem, e conferiu as ações salvas.
+
+### Um dia por plataforma na mesma consulta (`GAQ`)
+
+- “Quanto fiz na Uber ontem e na 99 hoje?” consulta cada plataforma no próprio dia. Antes, a resposta podia usar ontem para as duas ou recorrer ao mês em perguntas com “dia 24” e “dia 22”.
+- A resposta mostra o valor confirmado de cada plataforma com a data correspondente. Quando falta receita registrada para uma delas no dia pedido, avisa nessa linha.
+- Uma sondagem de 288 consultas variou os apps, os dias, a frase e a ausência de receita. Todas retornaram apenas os valores do aplicativo e do dia pedidos.
+
+### Negação depois de horário ou plataforma (`GAR`)
+
+- “Hoje cedo não fiz 240,70 na 99” já não propõe receita. O mesmo vale quando a frase começa pelo turno ou pela plataforma. Antes, a palavra antes do “não” permitia interpretar um fato negado como receita, abastecimento ou jornada.
+- Em “ontem de manhã não rodei 160 km, só rodei 110 km”, a proposta conserva os 110 km e o dia. Um ganho afirmado depois de “mas” também fica na proposta, enquanto o ganho negado fica de fora.
+- Em 96 sondagens avulsas, nenhuma parte negada gerou lançamento. Quando havia um ganho afirmado em seguida, a confirmação salvou só esse valor.
+
+### Total e preço por litro ditos no mesmo abastecimento (`GAS`)
+
+- “Abasteci 100,00 no etanol a 4,09” propõe R$ 100,00, R$ 4,09 por litro e 24,45 L calculados. Antes, o preço unitário ficava sem destino e abria uma pergunta sobre os R$ 4,09.
+- A leitura aceita variações como “na gasolina”, “em etanol” e “no diesel”. Quilômetros e pedágios ditos à parte permanecem na proposta com seus próprios valores.
+- Em 144 confirmações de teste, o total, o preço por litro, o volume calculado e o dia ficaram corretos no registro de abastecimento.
+
+### Plataforma antes do verbo de ganho (`GAT`)
+
+- “Na 99 fiz 240,70” prepara a receita da 99. Antes, a plataforma podia ficar solta e a receita entrava sem a origem informada.
+- A mesma leitura mantém o ganho na plataforma quando ele vem depois de distância, abastecimento, despesa ou outra receita. Cada ação conserva o dia aplicável.
+- Após 162 confirmações simuladas, a receita conservou o dia e a plataforma em todas as combinações testadas.
+
+### Despesa que ainda vai acontecer (`GAU`)
+
+- “Botei 100 de gasolina e ainda vou pagar 30 no pedágio” prepara só o abastecimento. Antes, podia propor também o pedágio.
+- A explicação separa o gasto futuro de outras ações já realizadas, como uma receita ou a distância rodada. O valor futuro fica fora da confirmação, mesmo quando a frase informa o dia em que será pago.
+- Em 72 confirmações simuladas, só o fato realizado foi salvo. Variei a separação da frase, o tipo de despesa e o dia de pagamento.
+
+### Comparação curta de duas ofertas de corrida (`GAV`)
+
+- “O que compensa mais 30 por 10 km ou 40 por 15 km?” e “compare a corrida de 30 por 10 km com a corrida de 40 por 15 km” mostram os dois valores e as duas distâncias. Antes, caíam na ajuda ou pediam os dados que já estavam na pergunta.
+- O assistente usa o cálculo de oferta que já existia, mostra o critério e reconhece empate. Consultar as ofertas não gera lançamentos.
+- Em 48 sondagens, o assistente mostrou os valores e distâncias corretos, incluindo perguntas com centavos e empate no valor por km.
+
+### Custo pendente numa comparação de duas ofertas (`GAW`)
+
+- A resposta curta “eu pago”, “já descontou” ou “o passageiro cobre” conclui a comparação que perguntou pelo custo. Antes, o assistente perdia as duas ofertas e caía na ajuda.
+- Quando as duas ofertas têm custos em aberto, o assistente pergunta sobre cada uma e deduz apenas o custo que sai do bolso do motorista. A comparação não gera lançamentos.
+
+### Jornada concluída com repasse futuro (`GAX`)
+
+- “Rodei 180 hoje mas só recebo 240 amanhã” conserva a distância e explica que o pagamento ainda é futuro. Antes, o assistente perguntava se o valor era ganho ou gasto e oferecia registrar no dia errado.
+- O mesmo vale para horas trabalhadas e para datas como “daqui a 2 dias”. Ao confirmar, apenas o trabalho entra no histórico.
+- Nas 72 confirmações simuladas, a data e a medida da jornada ficaram certas e o repasse futuro ficou sem lançamento.
+
+### Repasse que ainda falta liberar (`GAY`)
+
+- Em “já caiu 130 da 99 e falta a 99 liberar 110”, a proposta fica com os R$ 130 recebidos. Antes, o saldo a liberar abria uma pergunta genérica.
+- Uma jornada junto de “a 99 ainda não liberou 110” conserva só a jornada e explica o repasse pendente. Quando o motorista diz “já fiz 130”, o assistente pergunta se o valor pendente faz parte do total.
+- Uma sondagem de 72 confirmações variou os três apps, a data, os centavos e a forma de dizer o saldo a liberar. Em todas, só o valor recebido foi salvo.
+
+### Trechos da oferta em quilômetros ou minutos (`GAZ`)
+
+- Depois de “corrida de 35 por 12 km, compensa?”, “só 3 pra pegar e 9 até lá” pede a unidade. Antes, a resposta caía na ajuda e perdia a oferta.
+- A resposta curta em quilômetros ou minutos retoma a análise. O assistente também aceita a unidade dita nos dois trechos e preserva o valor original da oferta.
+- Em 72 conversas avulsas, os dois trechos conservaram suas medidas após a resposta da unidade, e a oferta ficou sem lançamento.
+
+### Plataforma em frases com “só”, “apenas” ou “somente” (`GBA`)
+
+- “Só na 99 fiz 65,50” prepara R$ 65,50 de receita da 99. Antes, podia separar a plataforma do ganho ou deixar a origem em branco.
+- As mesmas formas mantêm dias explícitos e preservam outros dados da mensagem, como a quilometragem.
+- Em 108 confirmações simuladas, a receita manteve o aplicativo e o dia, inclusive em ditados com “hj” e quilometragem.
+
+### Semanas e meses diferentes por plataforma (`GBB`)
+
+- “Quanto fiz na Uber essa semana e na 99 semana passada?” soma a receita de cada plataforma no período correspondente. Antes, as duas podiam usar a semana passada.
+- O mesmo vale para meses e para uma consulta que combina um dia com uma semana. A linha informa quando não há receita registrada para o aplicativo no período.
+- Uma sondagem de 96 consultas variou os aplicativos, os períodos e a ausência de receitas. Todos os totais foram conferidos contra o histórico simulado.
+
+### Gorjeta ou bônus ainda prometido (`GBC`)
+
+- “Fiz 40 na Uber e o passageiro falou que vai mandar 5 de gorjeta amanhã” conserva a receita de R$ 40 e explica que a gorjeta está pendente. Antes, amanhã podia ficar ligado à corrida paga.
+- Promessas de gorjeta e avisos de bônus ficam sem proposta de receita até o recebimento ser informado.
+- Nas 48 confirmações simuladas, foi salva apenas a receita já recebida, com a data e o aplicativo informados.
+
+### Período futuro na receita por plataforma (`GBD`)
+
+- “Quanto fiz na Uber ontem e na 99 amanhã?” mostra o histórico da Uber de ontem e indica amanhã como período futuro da 99. Antes, os valores de ontem podiam sair como resposta para as duas.
+- A regra vale para dias, semanas e meses futuros. Quando a mesma data futura é pedida para os dois aplicativos, a consulta avisa sobre o período e fica sem lançamentos.
+- Em 144 consultas simuladas, a plataforma e o dia realizados ficaram corretos. Nenhuma mostrou valores carregados no período futuro.
+
+### Novo período na continuação de uma comparação (`GBE`)
+
+- Após comparar “Uber essa semana e 99 semana passada”, “e hoje?” consulta as duas plataformas em hoje. Antes, a Uber podia continuar com a semana e só a 99 mudar de dia.
+- O mesmo acontece com “e ontem?” ou “e no mês passado?”. “E amanhã?” explica que o período ainda é futuro.
+- Foram 72 conversas avulsas com combinações de app, período inicial e novo período. Os valores de cada aplicativo foram conferidos contra o histórico.
+
+### Pagamento explícito do abastecimento (`GBF`)
+
+- “Botei 20 litros de etanol a 4,09 e paguei 81,80 no Pix” prepara uma única despesa de combustível. Antes, o pagamento podia virar uma segunda saída.
+- Se o total pago diverge da conta, o assistente mostra os dois valores e pede confirmação. Ao confirmar o total pago, o registro conserva o volume e calcula o preço efetivo por litro.
+- Nas 54 confirmações simuladas, o pagamento ficou ligado ao abastecimento quando descrevia a mesma compra. Pedágio de valor igual continuou como uma despesa separada.
+
+### “L” como abreviação de litros (`GBG`)
+
+- “Abasteci 20 L a 5,89” prepara 20 litros e R$ 117,80. Antes, o volume podia entrar como R$ 20 e o preço por litro ficar sem destino.
+- A leitura também aceita “22l de etanol”, volumes decimais e o total dito depois de “por”. Data, tipo de combustível e quilometragem ficam ligados às ações correspondentes.
+- Em 108 confirmações simuladas, a quantidade, o total, o preço unitário, a data e o tipo de combustível foram conferidos no registro salvo.
+
+### GNV medido em metros cúbicos (`GBH`)
+
+- “Abasteci 12 m³ de GNV e paguei 54,00” prepara uma despesa de R$ 54,00 em Combustível. Antes, os 12 m³ podiam virar um abastecimento de R$ 12,00 além da despesa paga.
+- A descrição conserva o volume em m³. O histórico de abastecimentos medidos em litros mantém sua unidade. O assistente pede o total quando só recebe o volume e pede confirmação quando a conta pelo preço unitário diverge do total informado.
+- Os dez casos reproduziram o defeito antes das correções. A guarda cobre pagamento ditado depois de vírgula, hipótese e datas conflitantes. Em 216 confirmações simuladas, o valor e a data da despesa ficaram corretos com `m³`, `m3`, `m^3` ou “metros cúbicos”.
+
+### Despesa paga e valor futuro com um só verbo (`GBI`)
+
+- “Paguei 69,75 do seguro hoje e 54,80 amanhã” prepara só os R$ 69,75. Antes, a proposta podia incluir os dois valores com a data de hoje e dar um aviso separado sobre amanhã.
+- A mesma guarda cobre quantias por extenso, vírgula como separador e valores previstos para outro mês ou semana. A condição “se eu trabalhar” vale para o valor previsto quando aparece ligada a ele.
+- Os 13 casos reproduziram o erro antes da correção. Em 360 confirmações simuladas, categoria, data e valor da despesa paga foram preservados. A prévia da confirmação também usa apenas a despesa paga.
+
+### Quilometragem da próxima troca (`GBJ`)
+
+- “Troquei o óleo com 87.500 km e a próxima troca é com 92.500 km” pede o custo. Antes, os 92.500 km podiam virar R$ 92.500,00 ou substituir o hodômetro da troca já feita.
+- Com os dois marcos explícitos, o lembrete usa a diferença. Quando falta o hodômetro da troca, o relato da próxima revisão não altera o hodômetro do veículo. “A cada 5 mil km” fica no intervalo da peça.
+- Os nove casos novos falharam antes da correção. As 72 confirmações simuladas conferiram custo, data, hodômetro e intervalo para óleo, pastilhas e pneus.
+
+### Pedágio e estacionamento pagos pelo passageiro (`GBK`)
+
+- “O pedágio deu 12,90 mas o passageiro pagou” explica quem assumiu o pedágio. Antes, podia propor R$ 12,90 de despesa do motorista.
+- Se o relato também traz o ganho da corrida, a receita continua na proposta com o aplicativo e a data informados. O pagamento direto fica fora do caixa do motorista.
+- Os dez casos falharam antes da correção. A varredura de 180 relatos conferiu pagamento direto, receita junto do relato e despesas efetivamente pagas pelo motorista.
+
+### Corridas concluídas e canceladas na mesma frase (`GBL`)
+
+- “Concluí 9 corridas na Uber e uma corrida foi cancelada” prepara nove viagens. Antes, o cancelamento podia descartar o relato inteiro.
+- Se a pessoa diz que a cancelada estava dentro do total, o assistente usa essa relação. Quando a frase deixa isso em aberto, pergunta quantas foram concluídas e mantém o dinheiro já recebido na proposta.
+- Os dez casos falharam antes da correção. Em 144 confirmações simuladas, os totais, as datas e o faturamento informado ficaram ligados ao relato original.
+
+### Datas no ditado sem pontuação (`GBM`)
+
+- “Ontem paguei 10 hoje paguei 20” atribui uma despesa a cada dia. Antes, “hoje” podia ficar na primeira parte e a segunda despesa herdava “ontem”.
+- A separação também vale para receitas de plataformas, distâncias e abastecimentos quando cada fato tem seu próprio dia e verbo. Dois pagamentos de valor igual conservam seus respectivos dias.
+- Os nove casos reproduziram a falha antes da correção. Em 96 confirmações simuladas, as datas e os valores ficaram corretos com dias em linguagem natural, “hj” e datas numéricas.
+
+### Resultado líquido por plataforma (`GBN`)
+
+- “Qual foi melhor no mês a Uber ou a 99 descontando gasolina?” explica que faltam custos separados por plataforma. Antes, a resposta podia classificar os aplicativos pelo total recebido.
+- A mesma limitação aparece em perguntas sobre “quanto sobrou”, pedágio e comparação entre valores brutos e líquidos. A continuação “e na semana passada?” conserva o pedido de resultado líquido.
+- Os nove casos falharam antes da correção. A varredura passou em 84 conversas, incluindo as consultas explícitas de faturamento antes dos custos.
+
+### Tempo e distância até o cliente na oferta (`GBO`)
+
+- “Corrida de 18,50, 3 km até o cliente e 8 km de viagem” usa 11 km. Se a frase informa 5 minutos para buscar e 16 de viagem, a projeção por hora usa 21 minutos.
+- “Com o cliente” e “levando a cliente” identificam o trecho com passageiro. Uma correção posterior de quilometragem da busca altera só esse trecho.
+- Os seis casos falharam antes da correção. Em 72 conversas simuladas, distância, duração e valor bruto por km bateram com a conta dos valores informados, inclusive após a correção.
+
+### Pergunta curta sobre uma oferta (`GBP`)
+
+- “Corrida de 18,50 por 11 km totais em 21 min no total, aceita?” entrega a análise. Antes, podia propor o registro de 11 km e uma viagem que ainda era só uma oferta.
+- “É boa?”, “pegaria?” e “recuso?” também vão para a avaliação com os dados informados. A decisão continua com o motorista.
+- Os sete casos falharam antes da correção. As 72 simulações conferiram distância, tempo e valor por km, com zero propostas de registro.
+
+### Total dos dias com registros (`GBQ`)
+
+- “Quanto gastei de estacionamento no sábado e domingo?” informa a ausência de registros por dia quando o histórico está vazio. Antes, terminava com “Total dos dois dias” de R$ 0,00.
+- Se só um dos dias tem dados, o total informa a cobertura. Um resultado realmente apurado em R$ 0,00 continua aparecendo. A mesma regra cobre quilômetros, horas e viagens registradas.
+- Os 12 casos falharam antes da correção. A varredura de 72 consultas conferiu períodos sem dados, com dados parciais e com todos os dias preenchidos.
+- Oito sondagens adicionais em 01/01/2027 e 29/02/2028 passaram. Foram conferidos os totais na virada do ano, no dia bissexto e com resultado apurado igual a zero.
+- O caso ZV manteve a soma de R$ 466,00 e explicita que o dia 22 estava sem registro. O caso UG passou a conferir os quilômetros e a cobertura conforme os dias com registro em cada data da matriz.

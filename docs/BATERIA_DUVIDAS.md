@@ -3,10 +3,6 @@
 | Frase | Resposta observada | Questão em aberto |
 |---|---|---|
 | “fiz 250 ontem e 200 hoje na Uber” | Propôs R$ 250 ontem sem plataforma e R$ 200 hoje na Uber. | A plataforma no fim pode qualificar os dois valores. Falta evidência para atribuir a Uber aos R$ 250. |
-| “só 3 pra pegar e 9 até lá”, após uma oferta de 12 km | Caiu na ajuda. | A unidade implícita depende da oferta anterior e precisa de reconciliação com o total. |
-| “compare corrida de 40 por 12km no total com pedágio de 10 ou corrida de 35 por 12km no total sem pedágio” | Perguntou quem cobre o pedágio antes de comparar. | A comparação ainda precisa carregar as duas ofertas para aceitar uma resposta curta. |
-| “quanto no saldo ontem e quanto hoje?” | Respondeu apenas o saldo atual e os próximos vencimentos. | O histórico pode não ter o saldo de ontem quando há ajuste manual. |
-| “pagou ontem nove e setenta e cinco de estacionamento” | No perfil motorista, perguntou “Esses R$ 9,75 foram o que você ganhou ou o que você gastou?”. | A taxa de estacionamento de ontem sugere despesa, mas o sujeito e a origem do pagamento podem estar cortados no ditado. |
 | “ontem rodei 170 km e hj 200 km”, com relógio injetado no dia 25 e o ambiente no dia 26 | As datas das ações foram dia 24 e 25. Os rótulos na proposta foram “anteontem” e “ontem”. | A data de referência dos rótulos deve ser a mesma usada para interpretar a mensagem. |
 | “rodei 230 km hoje, quanto gastei de gasolina?” | Propôs os 230 km e respondeu o combustível do MÊS. | O “hoje” foi consumido pelo registro; a pergunta sem período cai no mês. Não está claro se a data do registro deve passar para a pergunta. (Claude, 29/11) |
 | “quanto fica uma corrida de 18 reais com 9 km?”, perfil autônomo | Pergunta o que aconteceu com os R$ 18 e diz que trabalho é registro do motorista. | Não registra nada, mas a resposta não explica que a análise de corrida é do perfil motorista. (Claude, 29/11) |
@@ -15,6 +11,14 @@
 | “o aluguel da casa 1 é 1800 por mês”, perfil autônomo | Pergunta o que aconteceu com os R$ 1.800. | Valor de uma entrada recorrente dito no presente: deveria apontar o Planejamento, como no motorista. Perfil do GPT. (Claude, 29/11) |
 | “Gastei dezesseis e oitenta no pedágio da ida e doze e vinte no da volta” | A ida foi classificada como Pedágio e a volta caiu em Outros. | A frase precisa recuperar o pedágio para o segundo valor e manter ida e volta distintas. |
 
+| “vale a pena alugar carro ou comprar?” | Cai na ajuda. | Conselho que depende de valores que o app não tem; falta decidir a resposta honesta. (Claude, 29/11) |
+| “abasteci 12 m³ de GNV e paguei 54,00” | GBH passou a propor uma despesa de R$ 54,00 em Combustível e guardar 12 m³ na descrição. | Um histórico próprio de consumo e preço por m³ exigiria suporte à unidade no modelo de abastecimento. |
+| “paguei 20 de estacionamento e 15 amanhã”, sem data no primeiro item | A proposta pede a data e mantém os dois valores como candidatos à correção. | GBI separou as quantias quando o primeiro item tem data explícita. Ainda falta esclarecer a qual item pertence “amanhã” quando essa é a única data dita. |
+| “troquei o óleo ontem, ficou 140 e a próxima troca é aos 92.500 km” | GBJ preservou o custo e manteve o hodômetro atual do cadastro. | Para criar o lembrete, pedir o hodômetro da troca em uma conversa posterior ou aceitar um marco absoluto no modelo. |
+| “troquei o óleo aos 87.500 e paguei 185,50” | Propôs manutenção de R$ 87.500,00 e despesa de R$ 185,50. | A unidade ficou implícita. Ver como associar o pagamento à troca e esclarecer a quilometragem sem reclassificar valores ambíguos. |
+| “paguei 12,90 de pedágio e a Uber ressarciu 12,90” | Prepara o pedágio e pergunta o que aconteceu com o valor do reembolso. | GBK tratou pagamento direto do passageiro. Ainda falta reconhecer o ressarcimento realizado e ligar os dois fatos sem somá-lo à receita de corridas. |
+| “fiz 10 corridas e ganhei 220 na Uber, a 11ª foi cancelada” | Preserva as dez viagens e a receita, mas pergunta o que aconteceu com R$ 11. | GBL separou as contagens explícitas. Ainda falta reconhecer o ordinal como referência à corrida cancelada. |
+| “quanto ganho por km sem o caminho até o cliente?” | Calcula com todos os km, mas dá à resposta um rótulo que sugere exclusão do trajeto até o cliente. | Os registros guardam km por dia. Explicar a diferença entre a consulta do histórico e a simulação de uma oferta com as distâncias informadas. |
 
 ## Negócio próprio
 
