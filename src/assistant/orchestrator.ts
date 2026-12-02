@@ -15,7 +15,7 @@ import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
 import { answerBillDueStatement, answerFutureDailyGoal, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
 import { answerRentVsOwn } from './rentVsOwnQuestion'
-import { readBusinessQuote } from './businessQuote'
+import { readBusinessQuote, readBusinessSignalEstimate } from './businessQuote'
 import { answerBusinessReceiptCheck } from './businessReceiptQuery'
 import { answerGoalFitQuestion, goalNamedIn, resolveGoalReference } from './goalFitQuestion'
 import { goalInFocus, rememberGoal } from './conversation/focus'
@@ -3902,7 +3902,8 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   if (autoCorrigida && autoCorrigida !== input.message) input = { ...input, message: autoCorrigida }
   if (isBusiness(input.state.settings)) {
     const receiptToday = input.today || todayISO()
-    const readReceipt = (state: AppState) => answerBusinessReceiptCheck(state, input.message, receiptToday, spokenPayerName)
+    const estimate = readBusinessSignalEstimate(input.message)
+    const readReceipt = (state: AppState) => estimate || answerBusinessReceiptCheck(state, input.message, receiptToday, spokenPayerName)
     const receiptCheck = readReceipt(input.state)
     if (receiptCheck?.independent) {
       const turn = await orchestrate({ ...input, message: receiptCheck.independent })

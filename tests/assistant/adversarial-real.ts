@@ -22575,6 +22575,81 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && /^Encontrei/i.test(history.response.reply) && history.response.reply.includes(fmtBRL(120)) && /01\/12\/2026/.test(history.response.reply)))
   }
 
+  // NML — cenários com percentual calculam sinal e restante sem afetar o caixa.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'negocio', transactions: [
+      { type: 'income', amount: 180, date: today, category: 'atendimentos', origin: 'Ana', description: 'Extensão de cílios' },
+      { type: 'expense', amount: 54.5, date: today, category: 'material-produtos', description: 'Cola' },
+    ] })
+    const say = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>) => orchestrate({
+      state, message, today, remoteEnabled: false,
+      pending: previous?.correctedPending ?? previous?.response.actions,
+      pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+      draft: previous?.draft ?? undefined, focus: previous?.focus,
+    })
+    for (const [i, [message, signal, left, prefix]] of ([
+      ['se a Ana pagar 50 por cento de sinal dos 180 quanto falta', 90, 90, ''],
+      ['se ela pagar vinte e cinco por cento de 200 qual o resto', 50, 150, ''],
+      ['atendimento custa trezentos e vinte e cinco se ela pagar 40 porcento quanto sobra', 130, 195, ''],
+      ['sinal de metade de cento e oitenta quanto que falta ainda', 90, 90, ''],
+      ['quanto seria o sinal de 50% de 180,90 da unha?', 90.45, 90.45, ''],
+      ['180 de cilios com 30 por cento de sinal cliente paga qnto', 54, 126, ''],
+      ['se a bia der trinta por cento de sinal de 99,99 quanto fica', 30, 69.99, ''],
+      ['se a ana pagar 50 por cento dos 180 de sinal ainda faltam 90?', 90, 90, 'Sim.'],
+      ['se a ana pagar 50 por cento dos 180 de sinal ainda faltam 100?', 90, 90, 'Não.'],
+      ['SE A BIA DER 20% DOS 150 DA UNHA QTO FALTA', 30, 120, ''],
+      ['se a Ana der zero por cento de 180 quanto resta?', 0, 180, ''],
+      ['se a Ana der 100 por cento de 180 quanto resta?', 180, 0, ''],
+      ['se a Ana der 12,50 por cento de 180 quanto ainda falta?', 22.5, 157.5, ''],
+      ['se eu receber vinte por cento dos cento e oitenta do sinal quanto fica?', 36, 144, ''],
+    ] as const).entries()) {
+      const turn = await say(message)
+      out.push(result('NML-percentual-calcula-sinal-e-restante-' + i, { message, turn }, { signal, left, prefix },
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && !turn.response.unresolved.length
+        && turn.response.reply.includes(fmtBRL(signal)) && turn.response.reply.includes(fmtBRL(left))
+        && /sinal/i.test(turn.response.reply) && /falt|resta|a receber/i.test(turn.response.reply)
+        && (!prefix || turn.response.reply.startsWith(prefix))
+        && (i !== 6 || /aproximad|arredond/i.test(turn.response.reply)) && state.transactions.length === 2))
+    }
+    for (const [i, [message, detail]] of ([
+      ['se a Ana pagar 50 por cento quanto fica?', /valor total/i],
+      ['se a Ana der 150 por cento de 180 quanto resta?', /percentual|por cento/i],
+      ['se a Ana der -10 por cento de 180 quanto resta?', /percentual|por cento/i],
+    ] as const).entries()) {
+      const turn = await say(message)
+      out.push(result('NML-dados-incompletos-ou-percentual-invalido-' + i, turn, 'Pede os dados exatos sem puxar o histórico nem propor pagamento',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && detail.test(turn.response.reply)
+        && !turn.response.reply.includes(fmtBRL(54.5))))
+    }
+    const wallet = await say('se a Ana pagar 50 por cento de 180 hoje entra no saldo?')
+    out.push(result('NML-sinal-hipotetico-nao-soma-caixa', wallet, 'R$ 90 ficam fora do saldo até o recebimento e a confirmação',
+      wallet.response.mode === 'answer' && wallet.response.actions.length === 0 && /receb.*confirm|confirm.*receb/i.test(wallet.response.reply)
+      && wallet.response.reply.includes(fmtBRL(90))))
+    for (const [i, [message, left]] of ([
+      ['comprei 20 de cola hj; se a Bia pagar 40 por cento de duzentos quanto falta?', 120],
+      ['se a Ana pagar 50 por cento de sinal de 180 e paguei 20 de cola hoje quanto falta pra Ana?', 90],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const action = turn.response.actions[0]?.action
+      out.push(result('NML-simulacao-nao-engole-gasto-real-' + i, turn, 'Calcula a hipótese e mantém só a compra real de R$ 20',
+        turn.response.mode === 'answer_and_actions' && turn.response.actions.length === 1
+        && action?.kind === 'expense' && action.amount === 20 && action.category === 'material-produtos' && action.date === today
+        && turn.response.reply.includes(fmtBRL(left)) && /a receber/i.test(turn.response.reply)))
+    }
+    const proposal = await say('comprei 20 de cola hoje')
+    const preview = await say('se a Ana pagar 50 por cento de sinal dos 180 quanto falta', proposal)
+    out.push(result('NML-simulacao-preserva-proposta-anterior', { proposal, preview }, 'Calcula R$ 90 e mantém a compra pendente',
+      proposal.response.actions.length === 1 && preview.response.mode === 'answer'
+      && preview.response.actions.length === 0 && preview.keepPending === true && preview.response.reply.includes(fmtBRL(90))))
+    const historical = await say('a Ana pagou 50 por cento de sinal dos 180 ontem?')
+    const actual = await say('a Ana pagou 50 por cento de sinal dos 180 ontem')
+    out.push(result('NML-controle-de-pergunta-e-afirmacao', { historical, actual }, 'Preserva a consulta de histórico e a confirmação de recebimento',
+      historical.response.mode === 'answer' && historical.response.actions.length === 0 && /não encontrei/i.test(historical.response.reply)
+      && actual.response.mode === 'propose_actions' && actual.response.actions[0]?.action.kind === 'income'
+      && actual.response.actions[0].action.amount === 90))
+  }
+
   return out
 }
 
