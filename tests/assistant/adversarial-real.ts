@@ -21745,6 +21745,73 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
         && turn.response.actions[0].action.kind === 'income' && turn.response.actions[0].action.category !== 'aluguel')))
   }
 
+
+  // NME — preço combinado e saldo futuro não entram como dinheiro do salão.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'negocio', transactions: [
+      { type: 'expense', category: 'material-produtos', amount: 42.5, description: 'Cola', date: today },
+    ] })
+    const say = (message: string) => orchestrate({ state, message, today, remoteEnabled: false })
+    const contracted = [
+      ['o combinado da Bia foi 180 mas entrou só 90 de sinal e paguei 20 de fio', 90, 'bia', undefined, 20, false],
+      ['o combinado da clara foi cento e oitenta reais mas ela me pagou só cinquenta de sinal ontem', 50, 'clara', yesterday, undefined, false],
+      ['eu fiz uma extensao de cilios de cento e oitenta e a ana pagou so metade hoje', 90, 'ana', today, undefined, true],
+      ['a unha da Bia deu 120 ela deixou 60 de entrada e o resto semana que vem', 60, 'bia', undefined, undefined, true],
+      ['fiz uma manutenção de 150 a Ana me deu 20 de sinal e ficou de pagar o resto', 20, 'ana', undefined, undefined, true],
+      ['fiz unhas da Bia por 180 e recebi 90 de sinal, quanto gastei de produto esse mes?', 90, 'bia', undefined, undefined, true],
+    ] as const
+    for (const [i, [message, amount, name, date, expenseAmount, service]] of contracted.entries()) {
+      const turn = await say(message)
+      const actions = turn.response.actions.map(c => c.action)
+      const income = actions.find(a => a.kind === 'income')
+      const expense = actions.find(a => a.kind === 'expense')
+      out.push(result('NME-contrato-e-sinal-' + i, { message, turn }, { amount, name, date, expenseAmount },
+        [ 'propose_actions', 'answer_and_actions' ].includes(turn.response.mode) && actions.length === (expenseAmount ? 2 : 1)
+        && income?.amount === amount && normalizeName(income.origin) === name && (!service || income.category === 'atendimentos')
+        && (!date || income.date === date) && (!expenseAmount || (expense?.amount === expenseAmount && expense.category === 'material-produtos'))
+        && (i !== 5 || turn.response.reply.includes(fmtBRL(42.5))) && state.transactions.length === 1))
+    }
+    for (const [i, [message, amount, name, date]] of ([
+      ['a cliente ja pagou 60 de sinal pra extensao de cilios', 60, undefined, undefined],
+      ['tipo a bia pagou vinte e cinco reais e trinta centavos do sinal de cilios ontem ne', 25.3, 'bia', yesterday],
+      ['a Ana deu cinquenta de sinal hoje pra extensão de cílios que vai custar 180', 50, 'ana', today],
+      ['caiu só 90 do sinal dos cílios da Bia no pix, paguei doze e oitenta de cola ontem', 90, 'bia', undefined],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const actions = turn.response.actions.map(c => c.action)
+      const income = actions.find(a => a.kind === 'income')
+      const expense = actions.find(a => a.kind === 'expense')
+      out.push(result('NME-sinal-com-servico-' + i, { message, turn }, { amount, name, date },
+        [ 'propose_actions', 'answer_and_actions' ].includes(turn.response.mode) && actions.length === (i === 3 ? 2 : 1)
+        && income?.category === 'atendimentos' && income.amount === amount && (!name || normalizeName(income.origin) === name)
+        && (!date || income.date === date) && (i !== 3 || (expense?.amount === 12.8 && expense.date === yesterday && expense.category === 'material-produtos'))))
+    }
+    // Com 12 em algarismos, o leitor geral mantém a distinção entre um decimal e dois gastos.
+    const mixedNotation = await say('caiu só 90 do sinal dos cílios da Bia no pix, paguei 12 e oitenta de cola ontem')
+    const retained = mixedNotation.response.actions[0]?.action
+    out.push(result('NME-notacao-mista-preserva-sinal', mixedNotation, 'Confirma o significado de 12 e oitenta e mantém só o sinal proposto',
+      mixedNotation.response.mode === 'clarify' && mixedNotation.response.actions.length === 1
+      && retained?.kind === 'income' && retained.amount === 90 && retained.category === 'atendimentos' && normalizeName(retained.origin) === 'bia'
+      && mixedNotation.response.clarification.question.includes(fmtBRL(12.8)) && /dois gastos/i.test(mixedNotation.response.clarification.question)))
+    const more = await say('entrou 90 de sinal de unha hj e mais 20 da venda de esmalte')
+    const [deposit, sale] = more.response.actions.map(c => c.action)
+    out.push(result('NME-sinal-e-venda-separada', more, 'R$ 90 de atendimento e R$ 20 de esmalte em duas receitas',
+      more.response.mode === 'propose_actions' && more.response.actions.length === 2
+      && deposit?.kind === 'income' && deposit.amount === 90 && deposit.category === 'atendimentos' && deposit.date === today
+      && sale?.kind === 'income' && sale.amount === 20 && sale.category === 'venda-produtos' && sale.date === today
+      && /esmalte/i.test(sale.description || '')))
+    const noPayment = await say('o combinado da ana e de cento e oitenta mas não entrou nada')
+    const expected = await say('ela prometeu cinquenta de sinal amanhã e comprei 12 de cola hoje')
+    const financialQuestion = await say('se a Ana mandar 50 de sinal quanto fica faltando de 180?')
+    out.push(result('NME-promessa-e-pergunta-ficam-fora', { noPayment, expected, financialQuestion },
+      'Sem crédito, a compra independente de cola continua na proposta',
+      noPayment.response.actions.length === 0 && financialQuestion.response.actions.length === 0
+      && expected.response.actions.length === 1 && expected.response.actions[0].action.kind === 'expense'
+      && expected.response.actions[0].action.amount === 12))
+  }
+
   return out
 }
 
