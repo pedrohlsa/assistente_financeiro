@@ -21415,6 +21415,46 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOC — sugestões também são perguntas locais quando a pessoa as digita.
+  {
+    const { suggestionPoolFor } = await import('../../src/assistant/suggestions')
+    const today = todayISO()
+    const failures: { profile: string; message: string; reply: string }[] = []
+    for (const profile of ['autonomo', 'negocio', 'clt', 'other', 'driver'] as const) {
+      const state = profile === 'driver' ? motoristaRico(today) : profile === 'autonomo' ? autonomoRico(today) : buildState({ profile })
+      for (const { text, topic } of suggestionPoolFor(profile).filter(x => x.kind === 'question')) {
+        const plain = normalizeName(text).replace(/\?$/, '')
+        const short = plain.replace(/\b(?:para|esta)\b/g, word => word === 'para' ? 'pra' : 'ta')
+          .replace(/\bproxim[ao]s\b/g, 'prox').replace(/^qual\b/, 'ql').replace(/^quando\b/, 'qnd')
+          .replace(/^quanto\b/, topic === 'folga' ? 'quanto' : 'qnto').replace(/\bhoje\b/g, 'hj')
+        for (const message of new Set([text, plain, short])) {
+          const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+          if (response.engine !== 'local' || response.actions.length || /Posso te ajudar com coisas como/i.test(response.reply)
+            || (/^tenho saldo/.test(plain) && /quanto custa|preco de/i.test(normalizeName(response.reply)))) {
+            failures.push({ profile, message, reply: response.reply })
+          }
+        }
+      }
+    }
+    out.push(result('NOC-sugestoes-digitadas-em-todos-os-perfis', failures, 'Sugestões literais e digitadas são respondidas localmente', failures.length === 0))
+
+    for (const [i, [message, profile, balance, lead]] of ([
+      ['Tenho saldo para as próximas contas?', 'autonomo', 500, 'Sim.'],
+      ['tenho saldo pra pagar as prox contas', 'autonomo', 80, 'Não.'],
+      ['meu saldo da pras proximas contas', 'other', 500, 'Sim.'],
+    ] as const).entries()) {
+      const state = buildState({ profile, balance })
+      state.settings.balanceAsOf = today
+      const due = addDays(today, 3)
+      state.recurring = [{ id: 'light', name: 'Luz', amount: 127.9, frequency: 'monthly', interval: 1, intervalUnit: 'month',
+        dueDay: Number(due.slice(-2)), category: 'casa', kind: 'expense', startDate: due, occurrences: [] }]
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('NOC-saldo-cobre-contas-' + i, { message, response }, 'Consulta os vencimentos cadastrados e começa por sim ou não',
+        response.mode === 'answer' && !response.actions.length && response.reply.startsWith(lead)
+        && response.reply.includes(fmtBRL(127.9)) && response.reply.includes(fmtBRL(balance))))
+    }
+  }
+
   return out
 }
 

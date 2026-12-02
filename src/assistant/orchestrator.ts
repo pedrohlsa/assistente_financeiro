@@ -1297,6 +1297,7 @@ function respostaLocal(
 }
 
 const DAILY_MONEY_CHECK = /^(?:sera\s+(?:que|q)\s+)?(?:(?<before>hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?<verb>fiz|ganhei|faturei|recebi|gastei|paguei)\s+(?:(?<comparison>mais de|menos de|pelo menos|no maximo)\s+)?(?:r\$\s*)?(?<value>\d+(?:[.,]\d+)*)(?:\s+reais?)?(?:\s+(?<scope>(?:de|do|da|em|no|na|com|pela|pelo)\s+[\p{L}\d' -]{1,60}?))?(?:\s+(?<after>hoje|hj|ontem|anteontem))?\s*\?+$/u
+const SPOKEN_BILL_COVERAGE = /^(?:(?:e|eu)\s+)*(?:(?:tenho|tem)\s+saldo(?:\s+suficiente)?\s+(?:para|pra|pras)|(?:meu|o)\s+saldo\s+da\s+(?:para|pra|pras))\s+(?:pagar\s+)?(?:as\s+)?(?:proximas|prox)\s+contas[.!?]*$/
 
 function answerDailyMoneyCheck(state: AppState, message: string, today: string): string | undefined {
   if (!isDriver(state.settings)) return undefined
@@ -3839,6 +3840,10 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     .replace(/(\d)(?:\.{2,}|,{2,})/g, '$1').replace(/\.{3,}|,{2,}/g, ' ')
     .replace(/(?<![\p{L}\d])ont(?=\s)/giu, 'ontem')
   if (semVdd !== input.message) input = { ...input, message: semVdd }
+  if (!isDriver(input.state.settings) && !input.pendingClarification && !input.draft
+    && SPOKEN_BILL_COVERAGE.test(normalizeName(input.message))) {
+    input = { ...input, message: 'O saldo vai cobrir as próximas contas?' }
+  }
   if (isDriver(input.state.settings)) {
     const shorthand = normalizeDriverShorthand(input.message)
     if (shorthand !== input.message) input = { ...input, message: shorthand }
