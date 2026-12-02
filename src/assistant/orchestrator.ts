@@ -50,7 +50,10 @@ import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout,
 import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
 import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
 import { respostaDeChegada } from './arrival'
+import { cardLimits } from '../services/cards'
 import { readCardTalk } from './cardTalk'
+import { readSalonDeposit } from './salonDeposit'
+import { answerSalonSchedule } from './salonSchedule'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
@@ -3121,6 +3124,17 @@ function goalPaceWarning(state: AppState, action: ParsedAction, today: string): 
   return msg.text.replace(/ Quer estender o prazo\?$/, f.suggestedDeadline ? ` Com prazo até ${monthYearLabel(f.suggestedDeadline)}, fica perto de 30%.` : '')
 }
 
+/** Compra no cartão acima do limite disponível: avisa, não bloqueia (regra 38). */
+function cardLimitWarning(state: AppState, action: ParsedAction): string | undefined {
+  if (action.kind !== 'card-purchase' || !action.cardName) return undefined
+  const card = (state.cards || []).find(c => c && !c.archived && normalizeName(c.name) === normalizeName(action.cardName))
+  if (!card || !(card.limit > 0)) return undefined
+  const { available } = cardLimits(state, card)
+  return action.total > available + 0.009
+    ? `Limite do ${card.name} excedido: disponível ${fmtBRL(available)}, e a compra é de ${fmtBRL(action.total)}. Tem certeza de que foi esse valor?`
+    : undefined
+}
+
 function proposalWarnings(state: AppState, candidates: AssistantCandidateAction[], today: string,
   previous: AssistantCandidateAction[] = []): AssistantCandidateAction[] {
   // A origem e o dia distinguem repasses no mesmo valor.
@@ -3143,7 +3157,7 @@ function proposalWarnings(state: AppState, candidates: AssistantCandidateAction[
     const odometer = action.kind === 'odometer' ? action.value : action.kind === 'fuel' ? action.odometer : undefined
     const pattern = typeof odometer === 'number' && currentOdometer > 0 && odometer < currentOdometer
       ? `O hodômetro registrado é ${currentOdometer.toLocaleString('pt-BR')} km, e ${odometer.toLocaleString('pt-BR')} km é menor. Confira o número — se trocou de veículo, atualize na tela Veículo.`
-      : goalPaceWarning(state, action, today) || outOfPatternWarning(state, action, today)
+      : cardLimitWarning(state, action) || goalPaceWarning(state, action, today) || outOfPatternWarning(state, action, today)
     return { ...c, ...(warn ? { duplicateWarning: warn } : {}), ...(pattern ? { patternWarning: pattern } : {}) }
   })
 }
@@ -4116,7 +4130,14 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   if (semTotalDito !== input.message) input = { ...input, message: semTotalDito }
   const caps = buildCapabilities(input.state)
   if (isBusiness(caps) && !input.pendingClarification && !input.draft) {
-    const reply = readBusinessSchedule(input.state, input.message, today)
+    const sinal = readSalonDeposit(input.state, input.message, today)
+    if (sinal) {
+      const output = proposeDatedActions(input, [sinal.action], caps, today)
+      if (!output.response.actions.length) return output
+      const reply = output.response.reply.replace(/(\n\n)?(Confirmar\??|Confirmar os registros\?)$/, `\n\n${sinal.note}$1$2`)
+      return { ...output, response: { ...output.response, reply } }
+    }
+    const reply = answerSalonSchedule(input.state, input.message, today) ?? readBusinessSchedule(input.state, input.message, today)
     if (reply) return {
       draft: null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply },

@@ -13,7 +13,7 @@ import {
 } from '../models/types'
 import { fmtBRL, fmtDateShort, nowPaymentTime, parseMoney, todayISO, uid } from '../utils/format'
 import {
-  activeCards, buildInstallments, cardInvoice, cardById, findCardByExactName, planInstallments,
+  activeCards, buildInstallments, cardInvoice, cardById, cardLimits, findCardByExactName, planInstallments,
   futureInvoicePaymentDate, round2, settleableInstallmentIds, simulatePurchase, splitInstallmentAmounts,
   suggestedDueDay, suggestedFirstDueDate, validPaymentDate,
 } from '../services/cards'
@@ -290,7 +290,12 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
   const amounts = financedV > 0 && n ? splitInstallmentAmounts(financedV, n) : []
 
   const cats = profileCategories(state.categories, state.settings, 'expense')
-  const valid = principalV > 0 && n !== null && dateValid && !!firstDue && !invalidDue
+  // Passou do limite? O banco teria recusado ou o valor está errado: pergunta
+  // antes de comer o limite em silêncio.
+  const limites = card && card.limit > 0 ? cardLimits(state, card) : undefined
+  const passaLimite = !!limites && financedV > limites.available + 0.009
+  const [confirmaLimite, setConfirmaLimite] = useState(false)
+  const valid = principalV > 0 && n !== null && dateValid && !!firstDue && !invalidDue && (!passaLimite || confirmaLimite)
 
   const save = () => {
     if (!valid || !validPaymentDate(purchaseDate)) return
@@ -378,6 +383,17 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
           <p className="tiny" style={{ margin: '4px 0 0' }}>
             Sua projeção mensal será reduzida em {fmtBRL(preview.installmentAmount)} pelos próximos {n} mês(es).
           </p>
+        </div>
+      )}
+      {passaLimite && (
+        <div className="card" role="alert" style={{ padding: '10px 14px', borderColor: 'var(--warning)', borderWidth: 1.5 }}>
+          <p className="tiny" style={{ margin: 0 }}>
+            Limite do {card!.name} excedido: disponível {fmtBRL(limites!.available)}, e esta compra é de {fmtBRL(financedV)}. Tem certeza de que foi esse valor?
+          </p>
+          <label className="row" style={{ gap: 8, marginTop: 6, cursor: 'pointer' }}>
+            <input type="checkbox" checked={confirmaLimite} onChange={e => setConfirmaLimite(e.target.checked)} />
+            <span className="tiny">Sim, foi esse valor.</span>
+          </label>
         </div>
       )}
       <button className="btn btn-primary btn-block" disabled={!valid} onClick={save}>Registrar compra</button>

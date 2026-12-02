@@ -8983,3 +8983,44 @@ Entregue (cada item com teste no fim de `runAdversarialReal()` e conferido na te
   qualquer ordem, vira entrada financiada + pagamento (antes RECEITA, regra 11),
   tudo ou nada; "qnd fecha o Nubank" responde o dia; "dá pra adiantar?" diz se
   a fatura já fechou. Só com o nome de um cartão cadastrado e fora do motorista.
+
+## Pedidos de 02/12 — terceira parte (agenda, sinal, cartões)
+
+- **Agenda**: "Terminei" virou **Recebi / Não recebi / Desmarcou** (agenda e tela
+  inicial). "Não recebi" marca `payLater` e a cliente entra em **"Quem ainda não
+  pagou"** ("Fulana pagou?") na agenda e no início, com lembrete no celular no
+  dia seguinte e uma semana depois (`syncNotifications`). Ao pagar depois, entra
+  só o restante, com a data do pagamento.
+- **Desmarcou com sinal pergunta**: ficar com o sinal ou devolver (a entrada do
+  sinal sai; sinal antigo sem vínculo vira saída). `store/agendaOps.ts`.
+- **Sinal ligado ao horário**: `Transaction.businessDepositFor` (opcional). Toda
+  entrada "Sinal…" de uma cliente marca o sinal no próximo horário dela
+  (`linkDeposits`, aplicado no reducer depois de addTx/lote/horário), venha do
+  chat, do "Entrou dinheiro" (que agora pergunta "É sinal de algum horário?")
+  ou da agenda.
+- **Sinal pelo chat** (`assistant/salonDeposit.ts`): "sinal de 90 do Jacare",
+  "recebi 90 de sinal da Ana", "a Ana deixou 50 de sinal" viram entrada local,
+  com o serviço do próximo horário. Antes ia para a IA remota.
+- **Cliente nova no próprio atendimento** ("+ Cliente nova" primeiro), **serviços
+  cadastrados** (`settings.businessServices`, toque para escolher nome e valor)
+  e **sinal configurável** (`settings.depositFreeAfterVisits`); para cliente fixa
+  ou que já passou das visitas, o sinal é opcional.
+- **Horário 24h** (`components/TimeField.tsx`): "14", "1430", "9:5" → "14:00",
+  "14:30", "09:05". O campo nativo mostrava "02:00 PM".
+- **Painel de clientes**: quem mais gastou, quem mais desmarca (≥ 2), quem
+  demora para pagar (média com ≥ 2 pagamentos depois — regra 43), quanto deve.
+- **Agenda pela IA** (`assistant/salonSchedule.ts`): toda resposta escreve o dia
+  por extenso ("hoje, quarta-feira, 02/12"); dia da semana é o PRÓXIMO; "às 15h"
+  mostra o que está marcado perto e nunca garante que cabe; "quando a Juliana
+  vem?" responde o próximo horário; quem desmarcou não ocupa horário. 47 casos
+  `AGD-`/`AGO-`.
+- **Cartões**: compra acima do limite disponível avisa e pede "Sim, foi esse
+  valor" (formulário) e aviso no chat (todos os perfis). Pagamentos feitos
+  aparecem no detalhe do cartão ("Fatura de dez/2026 · adiantado"). Mês sem
+  saída nenhuma não é mais "mês mais apertado": explica que o negativo vem das
+  parcelas anteriores e leva para "Contas e entradas".
+- **Chat**: respostas que citam uma tela ganham botão para ir até ela; exemplos
+  do negócio giram (sem os dois atalhos fixos) e mudam a cada mensagem.
+- Erro "não consegui falar com o assistente por IA": nesta máquina não há `.env`
+  com `DEEPSEEK_API_KEY`, então no servidor de dev toda frase não entendida
+  localmente falha no remoto. No APK o remoto vai pela Vercel.

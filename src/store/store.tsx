@@ -10,7 +10,7 @@ import {
   AssistantJournalEntry, AssistantPreference, BusinessClient, BusinessAppointment, VehicleDoc, Debt, Receivable,
 } from '../models/types'
 import { DEFAULT_CATEGORIES, mergeDefaultCategories } from '../data/categories'
-import { businessClientError, businessAppointmentError, validBusinessClient, validBusinessAppointment } from '../services/businessCalendar'
+import { businessClientError, businessAppointmentError, linkDeposits, validBusinessClient, validBusinessAppointment } from '../services/businessCalendar'
 import { buildDemoData } from '../data/demo'
 import { validVehicleDoc } from '../services/vehicleDocs'
 import { validDebt, validReceivable } from '../services/debts'
@@ -81,6 +81,15 @@ function normalizeState(raw: any): AppState {
   const arr = <T,>(v: any, fallback: T[] = []): T[] =>
     (Array.isArray(v) ? v.filter(x => x !== null && x !== undefined) : fallback)
   const settings = { ...defaultSettings, ...raw?.settings, workPreferences:normalizeWorkPreferences(raw?.settings?.workPreferences), profile: normalizeProfile(raw?.settings?.profile ?? defaultSettings.profile) }
+  // Serviços e visitas sem sinal vêm de backup: só o que tem a forma certa entra.
+  const servicos = Array.isArray(settings.businessServices)
+    ? settings.businessServices.filter((x: unknown): x is { name: string; price?: number } => !!x && typeof x === 'object'
+      && typeof (x as { name?: unknown }).name === 'string' && !!(x as { name: string }).name.trim() && (x as { name: string }).name.length <= 60
+      && ((x as { price?: unknown }).price === undefined || (typeof (x as { price?: unknown }).price === 'number' && Number.isFinite((x as { price: number }).price) && (x as { price: number }).price > 0)))
+    : undefined
+  settings.businessServices = servicos?.length ? servicos : undefined
+  const visitas = settings.depositFreeAfterVisits
+  settings.depositFreeAfterVisits = typeof visitas === 'number' && Number.isInteger(visitas) && visitas >= 1 && visitas <= 50 ? visitas : undefined
   return {
     ...initialState,
     ...raw,
@@ -150,7 +159,7 @@ type ConfirmRecurring = {
   type: 'confirmRecurring'; action: Extract<ParsedAction, { kind: 'recurring-confirm' }>; id: string; stamp: string
 }
 
-type Action =
+export type Action =
   | { type: 'hydrate'; state: AppState }
   | { type: 'settings'; patch: Partial<Settings> }
   | { type: 'saveBusinessClient'; client: BusinessClient }
@@ -238,7 +247,17 @@ function saveById<T extends { id: string }>(current: T[], item: T): T[] {
     : [...current, item]
 }
 
+/**
+ * Entrada de sinal (chat, "Entrou dinheiro" ou agenda) fica ligada ao próximo
+ * horário da cliente. É feito depois de qualquer ação que crie entrada ou
+ * horário, para valer igual em todos os caminhos.
+ */
 export function reducer(s: AppState, a: Action): AppState {
+  const next = baseReducer(s, a)
+  return next !== s && (a.type === 'addTx' || a.type === 'assistantBatch' || a.type === 'saveBusinessAppointment') ? linkDeposits(next) : next
+}
+
+function baseReducer(s: AppState, a: Action): AppState {
   switch (a.type) {
     // Backup antigo (sem cartões/parcelas) precisa ser normalizado, senão o app quebra.
     case 'hydrate': return hydrateForTest(a.state)
@@ -520,7 +539,7 @@ export function reducer(s: AppState, a: Action): AppState {
       let updated = s
       for (const id of a.ids) {
         if (!updated.installments.some(i => i.id === id && i.planId === plan.id)) return s
-        const next = reducer(updated, { type: 'payInstallment', id, paidAt: a.paidAt })
+        const next = baseReducer(updated, { type: 'payInstallment', id, paidAt: a.paidAt })
         if (next === updated) return s
         updated = next
       }

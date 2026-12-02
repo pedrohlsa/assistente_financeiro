@@ -78,8 +78,8 @@ const BASE_POR_PERFIL: Record<string, Suggestion[]> = {
     q('Quanto lucrei no salão este mês?', 'lucro'),
     q('Quanto gastei de produto?', 'produtos'),
     q('Quanto saiu em gastos do salão?', 'despesas'),
-    s('Comprei cola', 'registro-material'),
-    s('Atendi clientes', 'registro-entrada'),
+    s('Fiz uma extensão de cílios por 180', 'registro-entrada'),
+    s('Comprei cola por 45', 'registro-material'),
   ],
   other: [
     q('Como está meu mês?', 'mes'),
@@ -125,6 +125,9 @@ const EXTRAS_POR_PERFIL: Record<string, Suggestion[]> = {
     q('Qual foi minha maior despesa?', 'maior-gasto'),
     q('Quais contas vencem nos próximos dias?', 'contas'),
     q('Quanto entrou na semana passada?', 'semana'),
+    s('Fiz uma manutenção de cílios por 120', 'registro-manutencao'),
+    s('Comprei fio por 60', 'registro-fio'),
+    s('Recebi um sinal de 90', 'registro-sinal'),
   ],
   other: [
     q('Quanto gastei este mês?', 'gasto-mes'),

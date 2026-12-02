@@ -93,7 +93,7 @@ function Shell() {
   // Reagenda as notificações de contas/entradas quando algo relevante muda.
   useEffect(() => {
     if (state.settings.onboarded) syncNotifications(state)
-  }, [state.recurring, state.settings.notifications, state.settings.onboarded])
+  }, [state.recurring, state.businessAppointments, state.settings.notifications, state.settings.onboarded])
 
   if (Preview && location.pathname==='/dev/componentes') return <React.Suspense fallback={null}><Preview/></React.Suspense>
 

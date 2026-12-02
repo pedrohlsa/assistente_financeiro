@@ -2,7 +2,9 @@
 // o saldo da conta primeiro, botões grandes para o que entrou e saiu, o que
 // pede confirmação, o mês em três números e o resto em "Ver mais". O
 // motorista continua com a tela dele (regra 2).
-import { remainingAfterDeposit } from '../services/businessCalendar'
+import { remainingAfterDeposit, unpaidAppointments } from '../services/businessCalendar'
+import { cancelAppointment, receiveAppointment } from '../store/agendaOps'
+import type { BusinessAppointment } from '../models/types'
 import React, { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, CalendarDays, Mic, Plus } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -12,7 +14,7 @@ import { resultByOrigin, salonServicesThisMonth, weekSentence } from '../service
 import { isBusiness } from '../services/profile'
 import { fmtBRL, greeting, nowStamp, nowTime, parseMoney, todayISO, uid } from '../utils/format'
 import { sentenceCase } from '../utils/text'
-import { MoneyInput, Sheet, useToast } from './ui'
+import { ConfirmDialog, MoneyInput, Sheet, useToast } from './ui'
 import { TransactionForm } from './forms'
 import PendingRecurrings from './PendingRecurrings'
 import { BackupReminder } from './BackupReminder'
@@ -49,24 +51,31 @@ export function HomeSimple({ detalhes }: { detalhes: React.ReactNode }) {
     setEditando(false)
   }
 
-  // "Terminei e recebi": conclui o horário e lança a entrada com o valor
-  // combinado, igual à agenda. Sem valor, a agenda pergunta quanto foi.
+  // Recebi: conclui e lança o restante, com desfazer. Não recebi: fica em
+  // "Quem ainda não pagou". Desmarcou: pergunta o que fazer com o sinal.
   const receber = (id: string) => {
-    const a = agendaHoje.find(x => x.id === id)
+    const a = (state.businessAppointments || []).find(x => x.id === id)
     if (!a?.price) return
-    const cliente = clientes.get(a.clientId)?.name
-    // Com sinal já recebido, entra só o restante (o sinal entrou no dia dele).
-    const valor = remainingAfterDeposit(a)
-    dispatch({ type: 'saveBusinessAppointment', appointment: { ...a, status: 'completed' } })
-    if (!(valor > 0)) { toast({ text: 'Atendimento concluído. O valor todo já tinha entrado no sinal.' }); return }
-    const txId = uid()
-    dispatch({ type: 'addTx', tx: { id: txId, type: 'income', amount: valor, category: 'atendimentos', date: a.date, time: nowTime(),
-      description: a.service, origin: cliente, businessAppointmentId: a.id, businessClientId: a.clientId, source: 'quick', profileAtCreation: state.settings.profile } })
-    toast({ text: `${fmtBRL(valor)} de ${sentenceCase(a.service).toLowerCase()} somados ao saldo.`, undo: () => {
+    const { actions, amount, txId } = receiveAppointment(state, a, today)
+    actions.forEach(dispatch)
+    if (!txId) { toast({ text: 'Atendimento concluído. O valor todo já tinha entrado no sinal.' }); return }
+    toast({ text: `${fmtBRL(amount)} de ${sentenceCase(a.service).toLowerCase()} somados ao saldo.`, undo: () => {
       dispatch({ type: 'removeTx', id: txId })
-      dispatch({ type: 'saveBusinessAppointment', appointment: { ...a, status: a.status || 'scheduled' } })
+      dispatch({ type: 'saveBusinessAppointment', appointment: a })
     } })
   }
+  const naoRecebeu = (a: BusinessAppointment) => {
+    dispatch({ type: 'saveBusinessAppointment', appointment: { ...a, status: 'completed', payLater: true } })
+    toast({ text: `Fica em "Quem ainda não pagou" até ${sentenceCase(clientes.get(a.clientId)?.name) || 'ela'} pagar.` })
+  }
+  const [desmarcando, setDesmarcando] = useState<BusinessAppointment>()
+  const desmarcar = (a: BusinessAppointment, devolver: boolean) => {
+    const { actions, message } = cancelAppointment(state, a, devolver, today)
+    actions.forEach(dispatch)
+    toast({ text: message })
+    setDesmarcando(undefined)
+  }
+  const aReceber = business ? unpaidAppointments(state, today) : []
 
   return (
     <div className="fade-slide home-page home-simple">
@@ -108,6 +117,25 @@ export function HomeSimple({ detalhes }: { detalhes: React.ReactNode }) {
       <BackupReminder />
       <PendingRecurrings />
 
+      {aReceber.length > 0 && (
+        <section className="card home-block" aria-label="Quem ainda não pagou">
+          <h2>Quem ainda não pagou</h2>
+          {aReceber.map(a => (
+            <div key={a.id} className="home-agenda-item">
+              <div className="spread">
+                <strong>{sentenceCase(clientes.get(a.clientId)?.name) || 'Cliente'} pagou?</strong>
+                <span className="mono-num">{fmtBRL(remainingAfterDeposit(a))}</span>
+              </div>
+              <span className="small muted">{sentenceCase(a.service)} · {new Date(a.date + 'T12:00:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })}</span>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => receber(a.id)}>Pagou</button>
+                <button type="button" className="btn btn-soft btn-sm" onClick={() => toast({ text: 'Tudo bem, continua aqui até ela pagar.' })}>Ainda não</button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
       {business && (
         <section className="card home-block" aria-label="Hoje na agenda">
           <div className="spread"><h2>Hoje na agenda</h2><Link to="/agenda" className="link">Abrir agenda</Link></div>
@@ -122,8 +150,15 @@ export function HomeSimple({ detalhes }: { detalhes: React.ReactNode }) {
                 </div>
                 <span className="small muted">{sentenceCase(a.service)}</span>
                 {recebido ? <span className="small amount-pos" style={{ fontWeight: 700 }}>Recebido e somado ao saldo</span>
-                  : a.price ? <button type="button" className="btn btn-primary btn-sm" onClick={() => receber(a.id)}>Terminei e recebi</button>
-                    : <Link to="/agenda" className="btn btn-soft btn-sm">Informar o valor na agenda</Link>}
+                  : a.status === 'completed' && a.payLater ? <span className="small" style={{ fontWeight: 700 }}>Ficou de pagar</span>
+                    : a.status === 'completed' ? <span className="small" style={{ fontWeight: 700 }}>Feito</span>
+                      : a.price ? (
+                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                          <button type="button" className="btn btn-primary btn-sm" onClick={() => receber(a.id)}>Recebi</button>
+                          <button type="button" className="btn btn-soft btn-sm" onClick={() => naoRecebeu(a)}>Não recebi</button>
+                          <button type="button" className="btn btn-soft btn-sm" onClick={() => setDesmarcando(a)}>Desmarcou</button>
+                        </div>
+                      ) : <Link to="/agenda" className="btn btn-soft btn-sm">Informar o valor na agenda</Link>}
               </div>
             )
           })}
@@ -178,6 +213,12 @@ export function HomeSimple({ detalhes }: { detalhes: React.ReactNode }) {
       <Sheet open={folha === 'atendimento'} onClose={() => setFolha(null)} title="Fiz um atendimento"><TransactionForm type="income" service onDone={() => setFolha(null)} /></Sheet>
       <Sheet open={folha === 'entrou'} onClose={() => setFolha(null)} title="Entrou dinheiro"><TransactionForm type="income" onDone={() => setFolha(null)} /></Sheet>
       <Sheet open={folha === 'saiu'} onClose={() => setFolha(null)} title="Saiu dinheiro"><TransactionForm type="expense" onDone={() => setFolha(null)} /></Sheet>
+      <ConfirmDialog open={!!desmarcando} title="Ela desmarcou?" onClose={() => setDesmarcando(undefined)}
+        text={desmarcando?.deposit ? `${sentenceCase(clientes.get(desmarcando.clientId)?.name) || 'Ela'} deixou ${fmtBRL(desmarcando.deposit)} de sinal. O sinal fica com você ou você devolveu?` : desmarcando?.service}
+        actions={desmarcando?.deposit ? [
+          { label: 'Desmarcar e ficar com o sinal', tone: 'primary', onClick: () => desmarcar(desmarcando, false) },
+          { label: 'Desmarcar e devolver o sinal', tone: 'danger', onClick: () => desmarcar(desmarcando, true) },
+        ] : [{ label: 'Desmarcar', tone: 'danger', onClick: () => { if (desmarcando) desmarcar(desmarcando, false) } }]} />
     </div>
   )
 }

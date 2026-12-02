@@ -32,6 +32,13 @@ export function TransactionForm({ type: initialType, onDone, service }: { type?:
   const [payment, setPayment] = useState('Pix')
   const [note, setNote] = useState('')
   const [showMore, setShowMore] = useState(false)
+  // Negócio: dinheiro que entrou pode ser o SINAL de um horário marcado.
+  // Ligado ao horário, ao terminar entra só o restante.
+  const horariosSemSinal = businessMode ? (state.businessAppointments || [])
+    .filter(a => a && a.status === 'scheduled' && !a.deposit && a.date >= todayISO())
+    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 6) : []
+  const [sinalDe, setSinalDe] = useState<string>()
+  const clienteDe = (clientId: string) => (state.businessClients || []).find(c => c.id === clientId)?.name
 
   const cats = profileCategories(state.categories, state.settings, type)
   const guess = description ? guessCategory(description, type) : undefined
@@ -51,6 +58,13 @@ export function TransactionForm({ type: initialType, onDone, service }: { type?:
       description: description || undefined, origin: origin || undefined,
       date, time: date === todayISO() ? nowPaymentTime() : undefined, paymentMethod: payment, note: note || undefined, source: 'manual',
       profileAtCreation: state.settings.profile,
+    }
+    const horario = sinalDe ? horariosSemSinal.find(h => h.id === sinalDe) : undefined
+    if (horario && type === 'income') {
+      if (horario.price && v > horario.price + 0.009) { toast({ text: `O sinal passa do valor do atendimento (${fmtBRL(horario.price)}). Confira.` }); return }
+      tx.businessClientId = horario.clientId
+      tx.businessDepositFor = horario.id
+      dispatch({ type: 'saveBusinessAppointment', appointment: { ...horario, deposit: v } })
     }
     dispatch({ type: 'addTx', tx })
     toast({ text: driverMode ? `${fmtBRL(v)} ${type === 'income' ? 'adicionados' : 'registrados'}.` : `${fmtBRL(v)} ${type === 'income' ? 'somados ao' : 'tirados do'} saldo.`, undo: () => dispatch({ type: 'removeTx', id: tx.id }) })
@@ -87,6 +101,22 @@ export function TransactionForm({ type: initialType, onDone, service }: { type?:
           ))}
         </div>
       </div>}
+      {type === 'income' && horariosSemSinal.length > 0 && (
+        <div className="field">
+          <label>É sinal de algum horário?</label>
+          <div className="chips chips-wrap">
+            <button type="button" className={`chip ${!sinalDe ? 'active' : ''}`} onClick={() => setSinalDe(undefined)}>Não</button>
+            {horariosSemSinal.map(h => (
+              <button type="button" key={h.id} className={`chip ${sinalDe === h.id ? 'active' : ''}`} onClick={() => {
+                setSinalDe(h.id)
+                setDescription(`Sinal de ${h.service}`)
+                setOrigin(clienteDe(h.clientId) || '')
+                if (!amount.trim() && h.price) setAmount(String(Math.round(h.price * 50) / 100).replace('.', ','))
+              }}>{clienteDe(h.clientId) || 'Cliente'} · {h.date.slice(8, 10)}/{h.date.slice(5, 7)}{h.time ? ` ${h.time}` : ''}</button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="field">
         <label>{origemRotulo}</label>
         <input aria-label={origemRotulo} className="input" placeholder={service || (businessMode && type === 'income') ? 'ex.: Joana' : type === 'income' ? 'ex.: Casa 1, Cliente João, Empresa X' : 'ex.: Casa 1'} value={origin} onChange={e => setOrigin(e.target.value)} />

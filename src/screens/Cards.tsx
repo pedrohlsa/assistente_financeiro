@@ -5,7 +5,7 @@ import { Picker } from '../components/design'
 // PARCELAS entram no fluxo mensal. Pagar a fatura quita a dívida sem gerar
 // despesa nova — ver services/cards.ts.
 import React, { useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { reducer, useStore } from '../store/store'
 import { CreditCard, Installment, InstallmentPlan } from '../models/types'
 import { fmtBRL, fmtDateShort, isCalendarDate, nowPaymentTime, todayISO, toISO, fromISO, parseMoney, uid } from '../utils/format'
@@ -329,6 +329,29 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
                     </div>
                   ))}
                   {future.slice(1).every(f => f.total === 0) && <p className="tiny">Nenhuma parcela prevista para os próximos meses.</p>}
+
+                  {/* Faturas de meses anteriores: o que já foi pago, e quando. */}
+                  {(() => {
+                    const pagos = (state.cardPayments || []).filter(p => p && p.cardId === card.id)
+                      .sort((a, b) => (b.paymentDate + (b.paymentTime || '')).localeCompare(a.paymentDate + (a.paymentTime || ''))).slice(0, 12)
+                    if (!pagos.length) return null
+                    return <>
+                      <p className="tiny" style={{ fontWeight: 650, margin: '12px 0 4px' }}>Pagamentos feitos</p>
+                      {pagos.map(p => {
+                        const [y, m] = p.referenceMonth.split('-').map(Number)
+                        const ref = new Date(y, m - 1, 1).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }).replace(/\.? de /, '/')
+                        return (
+                          <div key={p.id} className="row list-item">
+                            <div className="grow">
+                              <div className="small">{fmtDateShort(p.paymentDate)}</div>
+                              <div className="tiny">Fatura de {ref}{p.paymentDate < cardInvoice(state, card, p.referenceMonth).closingDate ? ' · adiantado' : ''}</div>
+                            </div>
+                            <span className="mono-num small">{fmtBRL(p.amount)}</span>
+                          </div>
+                        )
+                      })}
+                    </>
+                  })()}
                 </>
               )}
 
@@ -882,11 +905,19 @@ function ProjectionsTab() {
                     {m.incomes > 0 ? ` Considerando suas entradas cadastradas, o saldo estimado é ${fmtBRL(m.runningBalance)}.` : ''}
                   </p>
                 )}
-                {m.tight && (
+                {m.tight && (m.net < 0 ? (
                   <p className="tiny" style={{ marginTop: 6, color: 'var(--warning)' }}>
                     Mês mais apertado: as obrigações previstas passam das entradas previstas.
                   </p>
-                )}
+                ) : (
+                  // Mês sem saída nenhuma não está "apertado": o negativo vem dos
+                  // meses anteriores e só se repete. Sem entrada cadastrada, o app
+                  // não tem como saber o que vai entrar.
+                  <p className="tiny" style={{ marginTop: 6, color: 'var(--warning)' }}>
+                    Neste mês não sai nada; a conta segue em {fmtBRL(m.runningBalance)} por causa das parcelas dos meses anteriores.
+                    {m.incomes === 0 && <> Cadastre o que entra todo mês para a previsão fechar. <Link to="/planejamento" className="link">Abrir contas e entradas</Link></>}
+                  </p>
+                ))}
               </div>
             ))}
           </div>

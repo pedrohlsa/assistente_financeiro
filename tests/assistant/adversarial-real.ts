@@ -21511,6 +21511,121 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       so(compra).length === 1 && so(compra)[0].kind === 'card-purchase'))
   }
 
+
+  // AGD — agenda do salão pela IA: o DIA certo, sempre escrito, e só quem está
+  // marcado naquele dia. Errar hoje por amanhã faz marcar em cima de cliente.
+  {
+    const hoje = todayISO()
+    const amanha = addDays(hoje, 1)
+    const daquiA3 = addDays(hoje, 3)
+    const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+    const nomeDia = (iso: string) => normalizeName(new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long' })).split('-')[0]
+    const st = buildState({ profile: 'negocio' })
+    st.businessClients = [{ id: 'ju', name: 'Juliana' }, { id: 'bi', name: 'Bia' }, { id: 'ca', name: 'Carla' }, { id: 'da', name: 'Dani' }, { id: 'el', name: 'Eli' }]
+    st.businessAppointments = [
+      { id: 'h1', clientId: 'ju', service: 'Extensão de cílios', date: hoje, time: '14:00', price: 180, status: 'scheduled' },
+      { id: 'h2', clientId: 'bi', service: 'Manutenção de cílios', date: hoje, time: '16:00', price: 120, status: 'scheduled' },
+      { id: 'h3', clientId: 'el', service: 'Sobrancelha', date: hoje, time: '09:00', price: 50, status: 'completed' },
+      { id: 'h4', clientId: 'da', service: 'Extensão de cílios', date: hoje, time: '18:00', price: 180, status: 'cancelled' },
+      { id: 'a1', clientId: 'ca', service: 'Manutenção de cílios', date: amanha, time: '10:00', price: 120, status: 'scheduled' },
+    ] as AppState['businessAppointments']
+    const fala = async (message: string) => (await orchestrate({ state: st, message, today: hoje, remoteEnabled: false })).response
+    const hojeTxt = `hoje, `
+    const deHoje = (r: string) => r.includes(hojeTxt) && r.includes(ddmm(hoje)) && /Juliana/.test(r) && /Bia/.test(r) && !/Carla|Dani/.test(r)
+    for (const [i, frase] of ['tem horário hoje?', 'tem horario livre hoje', 'da pra encaixar uma cliente hoje?', 'quem vem hoje?',
+      'minha agenda hoje', 'quantos atendimentos hoje?', 'qual horario tenho hoje?', 'hj tem vaga?', 'consigo encaixar alguem hj?',
+      'to livre hoje?', 'como está minha agenda hoje?', 'tem horário livre?', 'quantas clientes tenho marcadas hoje?', 'quem está marcado hoje?',
+      'Tem horário pra marcar uma cliente hoje?', 'hoje tem horario vago?'].entries()) {
+      const r = await fala(frase)
+      const soContagem = /^quant/.test(normalizeName(frase))
+      out.push(result('AGD-hoje-' + i, { frase, reply: r.reply }, `hoje (${ddmm(hoje)}), com Juliana e Bia; nunca Carla (amanhã) nem Dani (desmarcou)`,
+        r.mode === 'answer' && !r.actions.length && (soContagem ? r.reply.includes(hojeTxt) && /\b2\b/.test(r.reply) && !/Carla|Dani/.test(r.reply) : deHoje(r.reply))))
+    }
+    for (const [i, frase] of ['tem horário amanhã?', 'quem vem amanha?', 'amanhã tem vaga?', 'agenda de amanhã', 'tenho cliente amanha?', 'como ta a agenda amanha?'].entries()) {
+      const r = await fala(frase)
+      out.push(result('AGD-amanha-' + i, { frase, reply: r.reply }, `amanhã (${ddmm(amanha)}), só a Carla`,
+        r.mode === 'answer' && r.reply.includes('amanhã, ') && r.reply.includes(ddmm(amanha)) && /Carla/.test(r.reply) && !/Juliana|Bia|Dani/.test(r.reply)))
+    }
+    const simAmanha = await fala('tenho alguém marcado amanhã?')
+    out.push(result('AGD-sim-ou-nao', simAmanha.reply, 'pergunta de sim ou não começa por Sim', /^Sim\./.test(simAmanha.reply) && simAmanha.reply.includes(ddmm(amanha))))
+    for (const [i, frase] of [`tem horário ${nomeDia(daquiA3)}?`, `${nomeDia(daquiA3)} tem vaga?`, `tem horario dia ${Number(daquiA3.slice(8, 10))}?`, `tem horário ${ddmm(daquiA3)}?`].entries()) {
+      const r = await fala(frase)
+      out.push(result('AGD-outro-dia-' + i, { frase, reply: r.reply }, `o dia ${ddmm(daquiA3)}, livre, sem clientes de outros dias`,
+        r.mode === 'answer' && r.reply.includes(ddmm(daquiA3)) && /n[aã]o tem nenhum|nenhum atendimento/i.test(r.reply) && !/Juliana|Bia|Carla|Dani/.test(r.reply)))
+    }
+    const diaAmanha = await fala(`tem horário dia ${Number(amanha.slice(8, 10))}?`)
+    out.push(result('AGD-dia-n-e-amanha', diaAmanha.reply, 'dia N que é amanhã mostra a Carla', diaAmanha.reply.includes(ddmm(amanha)) && /Carla/.test(diaAmanha.reply)))
+
+    const ocupado = await fala('tem horário hoje às 14h?')
+    out.push(result('AGD-hora-ocupada', ocupado.reply, '14:00 de hoje está com a Juliana', /ocupado/.test(ocupado.reply) && /Juliana/.test(ocupado.reply) && ocupado.reply.includes(ddmm(hoje))))
+    const vago = await fala('da pra marcar hoje as 15h?')
+    out.push(result('AGD-hora-livre-mostra-vizinhos', vago.reply, '15:00 sem ninguém, mostrando 14:00 e 16:00 perto — nunca garante que cabe',
+      /ningu[eé]m marcado nesse hor[aá]rio/.test(vago.reply) && /14:00/.test(vago.reply) && /16:00/.test(vago.reply) && /Confira/.test(vago.reply)))
+    const tarde = await fala('tem vaga hoje as 3 da tarde?')
+    out.push(result('AGD-tres-da-tarde', tarde.reply, '3 da tarde é 15:00', /15:00/.test(tarde.reply)))
+    const amanhaDez = await fala('amanhã às 10 tem horário?')
+    out.push(result('AGD-amanha-dez-ocupado', amanhaDez.reply, 'amanhã 10:00 é a Carla', /ocupado/.test(amanhaDez.reply) && /Carla/.test(amanhaDez.reply) && amanhaDez.reply.includes(ddmm(amanha))))
+    const desmarcou18 = await fala('tem horário hoje às 18h?')
+    out.push(result('AGD-desmarcado-libera', desmarcou18.reply, 'quem desmarcou não ocupa o horário', /ningu[eé]m marcado/.test(desmarcou18.reply) && !/Dani/.test(desmarcou18.reply)))
+
+    const ju = await fala('quando a Juliana vem?')
+    out.push(result('AGD-cliente-quando', ju.reply, 'Juliana hoje às 14:00', /Juliana/.test(ju.reply) && ju.reply.includes(hojeTxt) && /14:00/.test(ju.reply)))
+    const ca = await fala('qual o horário da Carla?')
+    out.push(result('AGD-cliente-amanha', ca.reply, 'Carla amanhã às 10:00', /Carla/.test(ca.reply) && ca.reply.includes('amanhã, ') && /10:00/.test(ca.reply)))
+    const da = await fala('a Dani vem quando?')
+    out.push(result('AGD-cliente-desmarcou', da.reply, 'Dani desmarcou: sem horário', /Dani n[aã]o tem hor[aá]rio marcado/.test(da.reply)))
+
+    const dinheiro = await fala('quanto entrou de atendimentos hoje?')
+    out.push(result('AGD-dinheiro-nao-e-agenda', dinheiro.reply, 'pergunta de dinheiro não vira lista da agenda', !/atendimentos? agendad/.test(dinheiro.reply)))
+    const registro = await fala('fiz uma extensão de cílios por 180')
+    out.push(result('AGD-registro-continua-registro', registro.actions.map(a => a.action.kind), 'registro segue sendo registro', registro.actions.length === 1 && registro.actions[0].action.kind === 'income'))
+    const sinal = await fala('sinal de 90 da Carla')
+    const sa = sinal.actions[0]?.action
+    out.push(result('AGD-sinal-do-horario', { a: sa, reply: sinal.reply.slice(0, 200) }, 'sinal de 90 da Carla é do horário de amanhã',
+      sinal.actions.length === 1 && sa?.kind === 'income' && sa.amount === 90 && /Sinal de Manuten/.test(sa.description || '') && sinal.reply.includes(ddmm(amanha))))
+  }
+
+  // AGO — agenda: operações (desmarcar com sinal, pagar depois, ligar o sinal).
+  {
+    const hoje = todayISO()
+    const cal = await import('../../src/services/businessCalendar')
+    const ops = await import('../../src/store/agendaOps')
+    const st = buildState({ profile: 'negocio', balance: 0 })
+    st.businessClients = [{ id: 'ju', name: 'Juliana' }]
+    st.businessAppointments = [{ id: 'h1', clientId: 'ju', service: 'Extensão de cílios', date: addDays(hoje, 2), time: '14:00', price: 180, status: 'scheduled' }] as AppState['businessAppointments']
+    const comSinal = reducer(st, { type: 'addTx', tx: { id: 's1', type: 'income', amount: 90, category: 'atendimentos', description: 'Sinal de extensão', origin: 'Juliana', date: hoje } } as never)
+    const h1 = comSinal.businessAppointments!.find(a => a.id === 'h1')!
+    out.push(result('AGO-sinal-liga-no-horario', { deposit: h1.deposit, link: comSinal.transactions[0].businessDepositFor }, 'entrada "Sinal…" da Juliana marca o sinal no próximo horário dela',
+      h1.deposit === 90 && comSinal.transactions[0].businessDepositFor === 'h1'))
+    const devolve = ops.cancelAppointment(comSinal, h1, true, hoje)
+    const depoisDevolver = devolve.actions.reduce((s, a) => reducer(s, a), comSinal)
+    const fica = ops.cancelAppointment(comSinal, h1, false, hoje)
+    const depoisFicar = fica.actions.reduce((s, a) => reducer(s, a), comSinal)
+    out.push(result('AGO-desmarcar-pergunta-o-sinal', { devolveu: depoisDevolver.transactions.length, ficou: depoisFicar.transactions.length },
+      'devolver tira a entrada do sinal; ficar mantém; os dois desmarcam',
+      depoisDevolver.transactions.length === 0 && depoisFicar.transactions.length === 1
+      && depoisDevolver.businessAppointments!.find(a => a.id === 'h1')!.status === 'cancelled' && depoisFicar.businessAppointments!.find(a => a.id === 'h1')!.status === 'cancelled'))
+    const feito = { ...h1, date: hoje, status: 'completed' as const, payLater: true }
+    const devendo = { ...comSinal, businessAppointments: [feito] }
+    const pendentes = cal.unpaidAppointments(devendo, hoje)
+    const recebe = ops.receiveAppointment(devendo, feito, hoje)
+    const pago = recebe.actions.reduce((s, a) => reducer(s, a), devendo)
+    out.push(result('AGO-nao-recebi-e-depois-pagou', { pendentes: pendentes.length, resto: recebe.amount, depois: cal.unpaidAppointments(pago, hoje).length },
+      'fica em "quem ainda não pagou"; ao pagar entra só o resto (90) e sai da lista',
+      pendentes.length === 1 && recebe.amount === 90 && cal.unpaidAppointments(pago, hoje).length === 0))
+    const fixa = { id: 'f', name: 'Fixa', recurring: true }
+    const nova = { id: 'n', name: 'Nova' }
+    const comVisitas = { ...st, settings: { ...st.settings, depositFreeAfterVisits: 2 }, businessClients: [nova],
+      businessAppointments: [1, 2].map(i => ({ id: 'v' + i, clientId: 'n', service: 'X', date: addDays(hoje, -i * 7), status: 'completed' as const, price: 50 })) }
+    out.push(result('AGO-sinal-por-visitas', [cal.depositRequired(st, fixa, hoje), cal.depositRequired(st, nova, hoje), cal.depositRequired(comVisitas, nova, hoje)],
+      'fixa não precisa; nova precisa; depois de 2 visitas (configurado) não precisa mais',
+      !cal.depositRequired(st, fixa, hoje) && cal.depositRequired(st, nova, hoje) && !cal.depositRequired(comVisitas, nova, hoje)))
+    const tf = await import('../../src/components/TimeField')
+    const horas = ['14', '1430', '9:5', '9h', '14h30', '25:00', 'abc', ''].map(tf.normalizeTime)
+    out.push(result('AGO-hora-24h', horas, '14:00, 14:30, 09:05, 09:00, 14:30; inválido vira null',
+      JSON.stringify(horas) === JSON.stringify(['14:00', '14:30', '09:05', '09:00', '14:30', null, null, ''])))
+  }
+
   return out
 }
 

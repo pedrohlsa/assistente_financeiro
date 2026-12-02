@@ -35,6 +35,8 @@ export interface Transaction {
   financedPlanId?: string
   businessAppointmentId?: string
   businessClientId?: string
+  /** Sinal pago ANTES do atendimento: o id do horário. Opcional (backups antigos). */
+  businessDepositFor?: string
   /**
    * Data da ocorrência que originou este lançamento. Junto com `recurringId`
    * forma a chave única que impede confirmar duas vezes o mesmo período.
@@ -505,6 +507,13 @@ export interface Settings {
   monthlyTargetConfirmed?: boolean
   monthlyProfitTarget: number // objetivo de lucro mensal
   /**
+   * Negócio: depois de quantas visitas concluídas a cliente não precisa mais
+   * deixar sinal. Ausente = só "cliente fixa" dispensa. Opcional.
+   */
+  depositFreeAfterVisits?: number
+  /** Negócio: serviços que ela cadastrou, para escolher com um toque. Opcional. */
+  businessServices?: BusinessService[]
+  /**
    * Quanto entra por mês, em média, dito pelo usuário (não motorista). Só serve
    * de referência para avisar quando uma meta não cabe no mês; com dois meses
    * completos de entradas registradas, o histórico vale mais. Ausente = não
@@ -606,6 +615,11 @@ export interface AssistantPreference {
   source: 'user-explicit'
 }
 
+export interface BusinessService {
+  name: string
+  price?: number
+}
+
 export interface BusinessClient {
   id: string
   name: string
@@ -634,6 +648,8 @@ export interface BusinessAppointment {
    * atendimento). Ao concluir, a entrada é só o RESTANTE. Opcional.
    */
   deposit?: number
+  /** Terminou e ficou de pagar depois: aparece em "Quem ainda não pagou". Opcional. */
+  payLater?: boolean
 }
 
 export interface AppState {

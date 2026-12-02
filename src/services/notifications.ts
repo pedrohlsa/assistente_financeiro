@@ -4,7 +4,8 @@
 import { Capacitor } from '@capacitor/core'
 import { AppState } from '../models/types'
 import { upcomingBills, upcomingIncomes } from './calc'
-import { fromISO } from '../utils/format'
+import { addDays, fromISO } from '../utils/format'
+import { remainingAfterDeposit, unpaidAppointments } from './businessCalendar'
 import { fmtBRL } from '../utils/format'
 
 // carrega o plugin sob demanda (evita quebrar no ambiente web/preview)
@@ -78,6 +79,23 @@ export async function syncNotifications(state: AppState): Promise<void> {
           id: id++, title: '🔑 Entrada hoje',
           body: `${inc.name}: ${fmtBRL(inc.amount)} deve cair hoje.`,
           schedule: { at: day, allowWhileIdle: true },
+        })
+      }
+    }
+
+    // ----- negócio: quem terminou o atendimento e ficou de pagar -----
+    // Um lembrete às 10h do dia seguinte e outro uma semana depois.
+    const hoje = new Date(now)
+    const hojeISO = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`
+    for (const a of unpaidAppointments(state, hojeISO)) {
+      const nome = (state.businessClients || []).find(c => c.id === a.clientId)?.name || 'A cliente'
+      for (const dias of [1, 7]) {
+        const quando = at9am(addDays(a.date, dias), 10)
+        if (quando.getTime() <= now) continue
+        list.push({
+          id: id++, title: '💅 Ela pagou?',
+          body: `${nome} ficou de pagar ${fmtBRL(remainingAfterDeposit(a))} de ${a.service}. Já pagou?`,
+          schedule: { at: quando, allowWhileIdle: true },
         })
       }
     }

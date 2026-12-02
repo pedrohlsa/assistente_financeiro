@@ -7,7 +7,7 @@ import { ChipRow } from '../components/design'
 // perdia. Aqui só há: enviar, renderizar e confirmar.
 
 import React, { useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { applyAssistantBatch, useStore } from '../store/store'
 import { remoteBridge } from '../services/ai'
 import { orchestrate } from '../assistant/orchestrator'
@@ -28,13 +28,30 @@ import { assistantSuggestions } from '../assistant/suggestions'
 import { falaSimples } from '../assistant/plainSpeech'
 import type { ConversationFocus } from '../assistant/conversation'
 
+/**
+ * Resposta que manda a pessoa a uma tela ("Configure em Mais → Configurações
+ * → Planejamento mensal") ganha o botão que leva até lá: ler o caminho e ir
+ * procurar é justamente o que quem não é do ramo não faz.
+ */
+const ATALHOS: [RegExp, string, string][] = [
+  [/Planejamento mensal/, '/config?secao=renda', 'Abrir planejamento mensal'],
+  [/Cart[õo]es e (?:parcelamentos|compras parceladas)|\bCart[õo]es\b.*(?:fatura|Paguei com outro)/, '/cartoes', 'Abrir cartões'],
+  [/Mais → Planejamento\b|\bem Planejamento\b|Contas e entradas/, '/planejamento', 'Abrir contas e entradas'],
+  [/\bAgenda\b/, '/agenda', 'Abrir agenda'],
+]
+function atalhosDaResposta(texto: string): { to: string; label: string }[] {
+  const vistos = new Set<string>()
+  return ATALHOS.filter(([re, to]) => re.test(texto) && !vistos.has(to) && vistos.add(to)).map(([, to, label]) => ({ to, label }))
+}
+
 export default function Chat() {
   const { state, dispatch } = useStore()
   const toast = useToast()
   const location = useLocation() as any
   const [input, setInput] = useState('')
   // A cada abertura do assistente os exemplos começam de outro ponto.
-  const [giro] = useState(() => 1 + Math.floor(Math.random() * 1000))
+  // A cada abertura e a cada mensagem enviada, os exemplos começam de outro ponto.
+  const [giro, setGiro] = useState(() => 1 + Math.floor(Math.random() * 1000))
   const [recording, setRecording] = useState(false)
   const voiceSession = useRef(0)
   // Botão de microfone que não faz nada é pior do que botão nenhum: some quando
@@ -82,6 +99,7 @@ export default function Chat() {
   const caps = buildCapabilities(state)
 
   const send = async (text: string, displayText = text) => {
+    setGiro(g => g + 1)
     const t = text.trim()
     if (!t || thinking) return
     if (recording) {
@@ -347,6 +365,12 @@ export default function Chat() {
           <div key={m.id} className={`bubble ${m.role === 'user' ? 'user' : 'ai'}`}>
             {m.role==='user'?plainChatText(m.text):(driverMode ? plainChatText(m.text) : falaSimples(plainChatText(m.text))).split(/(R\$[\s\u00a0]*[\d.]+,\d{2})/g).map((part,i)=>part.startsWith('R$')?<strong className="chat-money" key={i}>{part}</strong>:part)}
 
+            {m.role !== 'user' && atalhosDaResposta(m.text).length > 0 && (
+              <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {atalhosDaResposta(m.text).map(at => <Link key={at.to} to={at.to} className="btn btn-soft btn-sm">{at.label}</Link>)}
+              </div>
+            )}
+
             {/* LEGADO: mensagens salvas antes do contrato v1 */}
             {m.pending && m.pending.length > 0 && (
               <div style={{ marginTop: 10 }} className="tiny muted">
@@ -402,7 +426,7 @@ export default function Chat() {
             toque não ser lido como correção do que está na tela. */}
         {!thinking && !esperandoResposta && (
           <ChipRow label="Sugestões do perfil">
-            {(businessMode?[{text:'Fiz uma extensão de cílios por 180',kind:'shortcut'},{text:'Comprei cola por 45',kind:'shortcut'},...assistantSuggestions(state,{now:new Date(),seed:giro}).filter(s=>s.kind!=='shortcut')]:assistantSuggestions(state, { now: new Date(), seed: giro })).map(sg => (
+            {assistantSuggestions(state, { now: new Date(), seed: giro }).map(sg => (
               // O usuário precisa saber o que o toque vai fazer antes de tocar:
               // atalho começa um registro (e termina num Confirmar), pergunta
               // só consulta e nunca mexe em nada.

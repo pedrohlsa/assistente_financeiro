@@ -31,7 +31,7 @@ export function validBusinessAppointment(appointment: BusinessAppointment): bool
     isCalendarDate(appointment.date) && appointment.date >= '1900-01-01' &&
     (appointment.time === undefined || (typeof appointment.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(appointment.time))) &&
     (appointment.price === undefined || (Number.isFinite(appointment.price) && appointment.price > 0)) &&
-    optionalText(appointment.notes, 300) && optionalMoney(appointment.deposit) &&
+    optionalText(appointment.notes, 300) && optionalMoney(appointment.deposit) && optionalFlag(appointment.payLater) &&
     (appointment.deposit === undefined || appointment.price === undefined || appointment.deposit <= appointment.price + 0.009) &&
     (appointment.status === undefined || ['scheduled', 'completed', 'cancelled'].includes(appointment.status))
 }
@@ -94,4 +94,106 @@ export function nextMaintenance(state: AppState, clientId: string, today: string
       .sort((a, b) => b.date.localeCompare(a.date))[0]?.amount
   const retorno = visitas[0] ? addDays(visitas[0].date, MAINTENANCE_RETURN_DAYS) : today
   return { service, ...(price ? { price } : {}), date: retorno < today ? today : retorno, ...(visitas[0] ? { lastVisit: visitas[0].date } : {}) }
+}
+
+/** Visitas concluídas da cliente até hoje. */
+export function completedVisits(state: AppState, clientId: string, today: string): number {
+  return (state.businessAppointments || []).filter(a => a && a.clientId === clientId && a.status === 'completed' && a.date <= today).length
+}
+
+/**
+ * A cliente precisa deixar sinal? Cliente fixa não; com a configuração de
+ * visitas, quem já voltou esse tanto de vezes também não. Nos dois casos o
+ * app ainda deixa marcar o sinal, como opção.
+ */
+export function depositRequired(state: AppState, client: BusinessClient | undefined, today: string): boolean {
+  if (!client || client.recurring === true) return false
+  const limite = state.settings.depositFreeAfterVisits
+  return !(limite && limite > 0 && completedVisits(state, client.id, today) >= limite)
+}
+
+/** Entrada já lançada para o atendimento (o restante, ao concluir). */
+export const appointmentPaid = (state: AppState, appointment: BusinessAppointment): boolean =>
+  (state.transactions || []).some(t => t && t.businessAppointmentId === appointment.id)
+
+/** Terminou, ficou de pagar e ainda não pagou: "Fulana pagou?". */
+export function unpaidAppointments(state: AppState, today: string): BusinessAppointment[] {
+  return (state.businessAppointments || [])
+    .filter(a => a && a.status === 'completed' && a.payLater && a.date <= today && !appointmentPaid(state, a) && remainingAfterDeposit(a) > 0)
+    .sort((a, b) => a.date.localeCompare(b.date))
+}
+
+/** A entrada do sinal ligada ao horário. */
+export const depositTransaction = (state: AppState, appointment: BusinessAppointment) =>
+  (state.transactions || []).find(t => t && t.businessDepositFor === appointment.id)
+
+export interface ClientInsight {
+  client: BusinessClient
+  spent: number
+  visits: number
+  cancelled: number
+  paidLater: number
+  /** Ainda devendo agora. */
+  owing: number
+  /** Média de dias entre terminar e pagar, só de quem pagou depois. */
+  daysToPay?: number
+}
+
+/**
+ * Painel das clientes, derivado da agenda e das entradas — nada salvo à parte.
+ * Sem amostra, cala (regra 43): "costuma atrasar" exige dois atendimentos
+ * pagos depois, "sempre desmarca" exige duas desmarcações.
+ */
+export function clientInsights(state: AppState, today: string): ClientInsight[] {
+  const clients = (state.businessClients || []).filter(Boolean)
+  const appts = (state.businessAppointments || []).filter(Boolean)
+  const txs = (state.transactions || []).filter(t => t && t.type === 'income' && t.date <= today)
+  return clients.map(client => {
+    const deles = appts.filter(a => a.clientId === client.id)
+    const unico = clients.filter(c => sameName(c.name, client.name)).length === 1
+    const spent = txs.filter(t => t.businessClientId ? t.businessClientId === client.id
+      : unico && t.category === 'atendimentos' && !!t.origin && sameName(t.origin, client.name))
+      .reduce((n, t) => n + t.amount, 0)
+    const depois = deles.filter(a => a.payLater && a.status === 'completed')
+    const dias = depois.flatMap(a => {
+      const tx = txs.find(t => t.businessAppointmentId === a.id)
+      return tx ? [Math.max(Math.round((fromISO(tx.date).getTime() - fromISO(a.date).getTime()) / 86400000), 0)] : []
+    })
+    return {
+      client,
+      spent: Math.round(spent * 100) / 100,
+      visits: deles.filter(a => a.status === 'completed' && a.date <= today).length,
+      cancelled: deles.filter(a => a.status === 'cancelled').length,
+      paidLater: depois.length,
+      owing: Math.round(unpaidAppointments(state, today).filter(a => a.clientId === client.id).reduce((n, a) => n + remainingAfterDeposit(a), 0) * 100) / 100,
+      ...(dias.length >= 2 ? { daysToPay: Math.round(dias.reduce((n, d) => n + d, 0) / dias.length) } : {}),
+    }
+  })
+}
+
+/**
+ * "Sinal de 90 da Jacare", pelo chat ou por "Entrou dinheiro": a entrada vira
+ * o sinal do PRÓXIMO horário marcado daquela cliente que ainda não tem sinal.
+ * Só liga quando não há dúvida — uma cliente com esse nome, um horário, valor
+ * que cabe no preço. Ligar não muda a entrada: só marca o horário, para que ao
+ * terminar entre apenas o restante.
+ */
+export function linkDeposits(state: AppState): AppState {
+  if (!isBusiness(state.settings)) return state
+  const clients = (state.businessClients || []).filter(Boolean)
+  let appts = state.businessAppointments || []
+  let changed = false
+  const transactions = (state.transactions || []).map(t => {
+    if (!t || t.type !== 'income' || t.businessDepositFor || t.businessAppointmentId || !/^sinal\b/i.test(normalizeName(t.description))) return t
+    const donas = t.businessClientId ? clients.filter(c => c.id === t.businessClientId) : clients.filter(c => !!t.origin && sameName(c.name, t.origin))
+    if (donas.length !== 1) return t
+    const proximo = appts.filter(a => a && a.clientId === donas[0].id && a.status !== 'cancelled' && !a.deposit && a.date >= t.date
+      && (!a.price || t.amount <= a.price + 0.009)).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))
+    if (!proximo.length) return t
+    changed = true
+    const alvo = proximo[0]
+    appts = appts.map(a => a === alvo ? { ...a, deposit: Math.round(t.amount * 100) / 100 } : a)
+    return { ...t, businessDepositFor: alvo.id, businessClientId: donas[0].id }
+  })
+  return changed ? { ...state, transactions, businessAppointments: appts } : state
 }
