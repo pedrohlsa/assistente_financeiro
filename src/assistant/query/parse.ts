@@ -1098,10 +1098,15 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
     const pendingRent = planPendingRent(normalizeQuery(input), hoje)
     if (pendingRent) return pendingRent
   }
+  const businessText = isBusiness(state.settings) ? normalizeQuery(input) : undefined
+  if (businessText) {
+    const business = planBusinessQuery(businessText, hoje)
+    if (business) return business
+  }
   if (!looksLikeDataQuestion(input)) return null
 
   const driver = isDriver(state.settings)
-  let normalized = normalizeQuery(input)
+  let normalized = businessText ?? normalizeQuery(input)
   // “De salário” identifica a categoria quando a pergunta pede o crédito recebido.
   const salaryAsCategory = state.settings.profile === 'clt' && !EXPLICIT_SHARE_QUESTION.test(normalized)
     && SALARY_AMOUNT_QUESTION.test(normalized)
@@ -1123,10 +1128,6 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
     const fixedNames = new Set((state.recurring || []).filter(r => r.kind !== 'income').map(r => normalizeName(r.name)))
     normalized = normalized.replace(/\b(?:a\s+)?conta\s+d[aeo]\s+(luz|agua|energia|internet)\b/g, (match, name: string) =>
       fixedNames.has(name) ? name : match)
-  }
-  if (isBusiness(state.settings)) {
-    const business = planBusinessQuery(normalized, hoje)
-    if (business) return business
   }
   // Dinheiro em espécie e saldo da carteira do app não são lançamentos.
   if (/\bquanto\b/.test(normalized) && /\bcarteira\s+d[ao]\s+(?:uber|99|in\s*driv)/.test(normalized)) return null

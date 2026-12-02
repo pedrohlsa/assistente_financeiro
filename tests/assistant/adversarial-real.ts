@@ -21655,6 +21655,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOK: perguntas espontâneas de lucro usam apenas as categorias do salão.
+  {
+    const today = hoje
+    const previousMonth = addDays(today.slice(0, 7) + '-01', -1)
+    const state = buildState({ profile: 'negocio', balance: 900 })
+    const tx = (id: string, date: string, raw: ParsedAction) => applyBatchPure(state,
+      [{ id, action: { ...raw, date } as ParsedAction }], { now: { date: today, time: '15:00' } }).state.transactions[0]
+    state.transactions = [
+      tx('nok-service', today, { kind: 'income', amount: 180.5, category: 'atendimentos' }),
+      tx('nok-sale', today, { kind: 'income', amount: 242.9, category: 'venda-produtos' }),
+      tx('nok-supplies', today, { kind: 'expense', amount: 48.75, category: 'material-produtos' }),
+      tx('nok-overhead', today, { kind: 'expense', amount: 60.1, category: 'despesas-salao' }),
+      tx('nok-personal', today, { kind: 'income', amount: 440, category: 'outros-in' }),
+      tx('nok-groceries', today, { kind: 'expense', amount: 90, category: 'alimentacao' }),
+      tx('nok-prev-service', previousMonth, { kind: 'income', amount: 120, category: 'atendimentos' }),
+      tx('nok-prev-supplies', previousMonth, { kind: 'expense', amount: 46.25, category: 'material-produtos' }),
+      tx('nok-prev-overhead', previousMonth, { kind: 'expense', amount: 98, category: 'despesas-salao' }),
+    ]
+    for (const [i, [message, amount]] of ([
+      ['quanto o salão deu de lucro esse mês?', 314.55],
+      ['o salão deu lucro ou prejuízo esse mês?', 314.55],
+      ['quanto sobrou pro salão esse mês?', 314.55],
+      ['qual foi o resultado do salão no mês passado?', -24.25],
+      ['me mostra o lucro do salão no mês passado?', -24.25],
+    ] as const).entries()) {
+      const before = currentBalance(state, today)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('NOK-lucro-do-salao-fala-do-dia-' + i, { message, response }, 'Consulta o resultado realizado do salão no mês e ignora movimentações pessoais',
+        response.engine === 'local' && response.mode === 'answer' && !response.actions.length
+        && /lucro do salão/i.test(response.reply) && response.reply.includes(fmtBRL(amount))
+        && currentBalance(state, today) === before))
+    }
+  }
+
   return out
 }
 

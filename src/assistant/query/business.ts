@@ -5,9 +5,17 @@ import type { PlannedQuery } from './parse'
 type Measure = Pick<AssistantQueryPlan, 'businessScope' | 'metric' | 'label' | 'shareBase'> &
   { txType?: 'income' | 'expense' }
 
+const venue = '(?:salao|estudio|negocio)'
+const netQuestions = [
+  `quanto (?:eu )?(?:lucrei|sobrou) (?:no|do|pro|para(?: o)?) ${venue}`,
+  `quanto (?:o )?${venue} deu de lucro`,
+  `(?:o )?${venue} deu (?:lucro|prejuizo)(?: ou (?:lucro|prejuizo))?`,
+  `(?:qual (?:foi|e)|(?:me )?mostra) o (?:lucro|resultado) do ${venue}`,
+]
+const businessNet = new RegExp(`^(?:${netQuestions.join('|')})$`)
+
 const readings: [RegExp, Measure][] = [
-  [/^quanto (?:eu )?(?:lucrei|sobrou) (?:no|do) (?:salao|estudio|negocio)$|^qual (?:foi|e) o lucro do (?:salao|estudio|negocio)$/,
-    { businessScope: 'all', metric: 'net', label: 'Lucro do salão' }],
+  [businessNet, { businessScope: 'all', metric: 'net', label: 'Lucro do salão' }],
   [/^quanto (?:o )?produto representa do que entrou$|^qual (?:e )?a porcentagem (?:de|do) produto (?:do que entrou|sobre o faturamento)$/,
     { businessScope: 'materials', metric: 'share', shareBase: 'income', label: 'Produto sobre as entradas do salão', txType: 'expense' }],
   [/^quanto (?:eu )?(?:gastei|paguei|saiu) (?:de|em|com) (?:produtos?|materiais?|material e produtos)$/,
@@ -24,8 +32,9 @@ const readings: [RegExp, Measure][] = [
 
 export function planBusinessQuery(text: string, today: string): PlannedQuery | undefined {
   const time = parsePeriod(text, today)
-  const subject = (time ? text.replace(time.span || time.matched, ' ') : text)
+  const withoutPeriod = (time ? text.replace(time.span || time.matched, ' ') : text)
     .replace(/[?!.]+\s*$/, '').replace(/\s+/g, ' ').trim()
+  const subject = time ? withoutPeriod.replace(/\s+(?:no|na|em)$/, '') : withoutPeriod
   const reading = readings.find(([pattern]) => pattern.test(subject))?.[1]
   if (!reading) return undefined
   const { txType, ...measure } = reading
