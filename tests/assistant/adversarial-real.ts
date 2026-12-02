@@ -21392,6 +21392,29 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOB — atendimento feito com pagamento prometido ainda está fora do caixa.
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, purchase]] of ([
+      ['fiz unha da Júlia por 60 ela me paga sexta', 0],
+      ['fiz uma manicure na Carla por 45, ela me paga amanhã', 0],
+      ['fiz manutenção de cílios na Ana por 180, a cliente ficou de pagar sexta', 0],
+      ['fiz cílios na Bia por 150, ela vai me pagar semana que vem', 0],
+      ['fiz a manutenção de cílios da Ana 120, o pagamento fica pra sexta', 0],
+      ['fiz unha da Júlia por 60 ela me paga sexta e comprei cola por 25,50', 25.5],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const { state: saved } = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const [expense] = saved.transactions
+      out.push(result('NOB-atendimento-pago-depois-' + i, { message, response, expense }, 'Explica a pendência e preserva a compra paga separadamente',
+        /recebimento ainda está pendente/i.test(response.reply) && !response.unresolved.length
+        && response.actions.length === Number(!!purchase) && saved.transactions.length === Number(!!purchase)
+        && (purchase ? expense?.type === 'expense' && expense.amount === purchase && expense.date === today
+          && expense.category === 'material-produtos' : response.mode === 'answer')))
+    }
+  }
+
   return out
 }
 

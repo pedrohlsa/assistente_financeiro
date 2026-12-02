@@ -209,6 +209,16 @@ const RECIPIENT_OF_PAYMENT = new RegExp(String.raw`\b(?:me|nos)\s+(?:pagou|pagar
 const PAYMENT_NOT_RECEIVED = /^(?:(?:o\s+)?(?:pix|dinheiro|pagamento)\s+)?(?:ainda\s+)?(?:n[ãa]o|nem|[nñ])\s+(?:caiu|entrou|foi\s+creditado)\b/i
 const SALON_PAYMENT_CLAIM = /^(?:(?:hoje|hj|ontem|anteontem|ja|tipo|eh)\s+)*(?:(?:a|o)\s+)?(?:cliente\s+)?[\p{L}][\p{L}'’ -]{1,50}?\s+(?<denied>(?:ainda\s+)?(?:nao|n|nem)\s+)?(?:me\s+)?pagou\b[^.;!?]*\b(?:manutencao|atendimentos?|extensao\s+de\s+cilios|alongamento\s+de\s+cilios|design\s+de\s+sobrancelhas?)\b/u
 const SALON_CREDIT_MISSING = /^(?:eu\s+)?(?:ainda\s+)?(?:n[ãa]o|n|nem)\s+(?:recebi|vi\s+na\s+conta|apareceu\s+no\s+caixa)\b/i
+const SALON_PAY_LATER = /\b(?:(?:ela|ele|a\s+cliente|o\s+cliente)\s+(?:me\s+paga|vai\s+me\s+pagar|ficou\s+de\s+(?:me\s+)?pagar)|(?:o\s+)?pagamento\s+fic(?:a|ou)\s+(?:pra|para))\b/
+
+function salonServiceAwaitingPayment(text: string): boolean {
+  const normalized = normalizeName(text)
+  const promise = normalized.match(SALON_PAY_LATER)
+  if (!promise) return false
+  const performed = normalized.slice(0, promise.index)
+  if (/\b(?:recebi|entrou|caiu|pagou|adiantou)\b/.test(performed)) return false
+  return performed.split(/\b(?:fiz|atendi)\s+(?:(?:uma?|o|a)\s+)?/).slice(1).some(isSalonCount)
+}
 const NAMED_PAYMENT_PENDING = /\b(?:pix|dinheiro|pagamento)\s+(?:ainda\s+)?n[ãa]o\s+(?:caiu|entrou|foi\s+creditado)\b/i
 // "A casa 3 ainda não pagou", "o cliente João não pagou": a fonte do usuário
 // ainda deve. Caía no menu de ajuda.
@@ -2129,6 +2139,7 @@ export function analyzeMessage(
     const needsCardSettlement = salonRecipient === 'self'
       && /\b(?:credito|parcelas?|cartao(?!\s+(?:de\s+)?debito))\b/.test(normalizeName(part.text))
     const paymentPending = deniedSpokenPix || standalonePending || PAYMENT_DENIED.test(part.text) || SOURCE_NOT_PAID.test(part.text)
+      || (opts?.business && !isQuestion && !negated && salonServiceAwaitingPayment(part.text))
       || salonCreditPending || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
         || (contradictsReceipt && PAYMENT_NOT_RECEIVED.test(following))))
     // "To devendo quanto" é pergunta mesmo sem o ponto de interrogação.
