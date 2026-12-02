@@ -8,7 +8,7 @@ import { ConfirmDialog, EmptyState, MoneyInput, Sheet, useToast } from '../compo
 import type { AppState, BusinessAppointment, BusinessClient } from '../models/types'
 import {
   appointmentPaid, businessAppointmentError, businessClientError, clientInsights, depositRequired,
-  halfDeposit, nextMaintenance, remainingAfterDeposit, unpaidAppointments,
+  halfDeposit, nextMaintenance, remainingAfterDeposit, saveBusinessService, unpaidAppointments,
 } from '../services/businessCalendar'
 import { useStore } from '../store/store'
 import { cancelAppointment } from '../store/agendaOps'
@@ -96,21 +96,41 @@ function ServicesForm({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
   const [visitas, setVisitas] = useState<number | undefined>(state.settings.depositFreeAfterVisits)
-  const add = () => {
+  // Nome original do serviço em edição; undefined = adicionando um novo.
+  const [editando, setEditando] = useState<string | undefined>(undefined)
+  const limpar = () => { setName(''); setPrice(''); setEditando(undefined) }
+  /** Junta o que está nos campos à lista; null = valor inválido. */
+  const comCampos = (): typeof list | null => {
     const nome = name.trim()
-    if (!nome) return
+    if (!nome) return list
     const valor = price.trim() ? parseMoney(price) : undefined
-    if (valor !== undefined && !(valor > 0)) { toast({ text: 'Confira o valor do serviço.' }); return }
-    setList(l => [...l.filter(x => !sameName(x.name, nome)), { name: nome.slice(0, 60), ...(valor ? { price: valor } : {}) }])
-    setName(''); setPrice('')
+    if (valor !== undefined && !(valor > 0)) { toast({ text: 'Confira o valor do serviço.' }); return null }
+    return saveBusinessService(list, { name: nome, price: valor }, editando)
+  }
+  const add = () => {
+    const nova = comCampos()
+    if (!nova) return
+    setList(nova)
+    limpar()
+  }
+  const editar = (sv: { name: string; price?: number }) => {
+    setEditando(sv.name)
+    setName(sv.name)
+    setPrice(sv.price ? String(sv.price).replace('.', ',') : '')
   }
   return (
     <div className="stack">
       <p className="small">Cadastre os serviços que você faz. Na hora de marcar, é só tocar no serviço: o nome e o valor já vêm.</p>
       {list.map(sv => (
         <div key={sv.name} className="spread">
-          <span>{sentenceCase(sv.name)}{sv.price ? ` · ${fmtBRL(sv.price)}` : ''}</span>
-          <button type="button" className="link small" onClick={() => setList(l => l.filter(x => x !== sv))}>Tirar</button>
+          <span>{sentenceCase(sv.name)}{sv.price ? ` · ${fmtBRL(sv.price)}` : ''}{editando === sv.name && <span className="tiny"> (editando)</span>}</span>
+          <span className="row" style={{ gap: 16 }}>
+            <button type="button" className="link small" onClick={() => editar(sv)}>Editar</button>
+            <button type="button" className="link small" onClick={() => {
+              setList(l => l.filter(x => x !== sv))
+              if (editando === sv.name) limpar()
+            }}>Tirar</button>
+          </span>
         </div>
       ))}
       {!list.length && <p className="tiny">Nenhum serviço cadastrado ainda.</p>}
@@ -119,7 +139,9 @@ function ServicesForm({ onDone }: { onDone: () => void }) {
           <input className="input" maxLength={60} placeholder="Extensão de cílios" value={name} onChange={e => setName(e.target.value)} /></div>
         <div className="field"><label>Valor (R$) (opcional)</label><MoneyInput value={price} onChange={setPrice} /></div>
       </div>
-      <button type="button" className="btn btn-soft btn-block" onClick={add} disabled={!name.trim()}>Adicionar serviço</button>
+      <button type="button" className="btn btn-soft btn-block" onClick={add} disabled={!name.trim()}>
+        {editando ? 'Salvar alteração' : 'Adicionar serviço'}</button>
+      {editando && <button type="button" className="link small" onClick={limpar}>Cancelar edição</button>}
       <div className="divider" />
       <div className="field">
         <span>Depois de quantas visitas a cliente não precisa mais deixar sinal?</span>
@@ -131,7 +153,10 @@ function ServicesForm({ onDone }: { onDone: () => void }) {
         <span className="tiny">Mesmo sem precisar, você ainda pode marcar que ela deixou sinal.</span>
       </div>
       <button type="button" className="btn btn-primary btn-block" onClick={() => {
-        dispatch({ type: 'settings', patch: { businessServices: list.length ? list : undefined, depositFreeAfterVisits: visitas } })
+        // O que ficou digitado e não foi adicionado também entra.
+        const final = comCampos()
+        if (!final) return
+        dispatch({ type: 'settings', patch: { businessServices: final.length ? final : undefined, depositFreeAfterVisits: visitas } })
         toast({ text: 'Serviços salvos.' })
         onDone()
       }}>Salvar</button>

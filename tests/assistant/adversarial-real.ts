@@ -21624,6 +21624,23 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const horas = ['14', '1430', '9:5', '9h', '14h30', '25:00', 'abc', ''].map(tf.normalizeTime)
     out.push(result('AGO-hora-24h', horas, '14:00, 14:30, 09:05, 09:00, 14:30; inválido vira null',
       JSON.stringify(horas) === JSON.stringify(['14:00', '14:30', '09:05', '09:00', '14:30', null, null, ''])))
+    // Editar serviço cadastrado: troca no lugar (a ordem é a dos chips na hora
+    // de marcar), renomear para um nome que já existe junta os dois, e sem
+    // valor o serviço fica sem preço — nunca com o preço antigo grudado.
+    const servicos = [{ name: 'Extensão de cílios', price: 180 }, { name: 'Manutenção de cílios', price: 120 }, { name: 'Sobrancelha', price: 40 }]
+    const editado = cal.saveBusinessService(servicos, { name: 'Manutenção de cílios', price: 130 }, 'Manutenção de cílios')
+    const renomeado = cal.saveBusinessService(servicos, { name: 'Design de sobrancelha', price: 45 }, 'sobrancelha')
+    const juntou = cal.saveBusinessService(servicos, { name: 'extensao de cilios', price: 190 }, 'Manutenção de cílios')
+    const semValor = cal.saveBusinessService(servicos, { name: 'Sobrancelha' }, 'Sobrancelha')
+    const novo = cal.saveBusinessService(servicos, { name: 'Volume russo', price: 250 })
+    const nomes = (l: { name: string }[]) => l.map(x => x.name).join(' | ')
+    out.push(result('AGO-editar-servico', { editado, renomeado: nomes(renomeado), juntou, semValor: semValor[2], novo: nomes(novo) },
+      'edita no lugar; renomeia; nome repetido junta; sem valor fica sem preço; novo vai para o fim',
+      nomes(editado) === nomes(servicos) && editado[1].price === 130
+      && nomes(renomeado) === 'Extensão de cílios | Manutenção de cílios | Design de sobrancelha' && renomeado[2].price === 45
+      && juntou.length === 2 && juntou[0].name === 'extensao de cilios' && juntou[0].price === 190 && juntou[1].name === 'Sobrancelha'
+      && semValor[2].price === undefined && semValor.length === 3
+      && nomes(novo) === nomes(servicos) + ' | Volume russo'))
   }
 
   return out

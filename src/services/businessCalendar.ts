@@ -1,4 +1,4 @@
-import type { AppState, BusinessAppointment, BusinessClient } from '../models/types'
+import type { AppState, BusinessAppointment, BusinessClient, BusinessService } from '../models/types'
 import { addDays, fromISO, isCalendarDate, monthKey, toISO } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
 import { isBusiness } from './profile'
@@ -196,4 +196,20 @@ export function linkDeposits(state: AppState): AppState {
     return { ...t, businessDepositFor: alvo.id, businessClientId: donas[0].id }
   })
   return changed ? { ...state, transactions, businessAppointments: appts } : state
+}
+
+/**
+ * Grava um serviço do catálogo. Editando (`original`), troca NO LUGAR — a
+ * ordem é a dos chips na hora de marcar. Nome que já existe em outro item
+ * junta os dois no lugar do primeiro. Sem valor, o serviço fica sem preço.
+ */
+export function saveBusinessService(list: BusinessService[], entry: BusinessService, original?: string): BusinessService[] {
+  const name = entry.name.trim().slice(0, 60)
+  if (!name) return list
+  const price = typeof entry.price === 'number' && Number.isFinite(entry.price) && entry.price > 0 ? entry.price : undefined
+  const item: BusinessService = { name, ...(price ? { price } : {}) }
+  const alvo = (x: BusinessService) => (original !== undefined && sameName(x.name, original)) || sameName(x.name, name)
+  const pos = list.findIndex(alvo)
+  if (pos < 0) return [...list, item]
+  return list.flatMap((x, i) => i === pos ? [item] : alvo(x) ? [] : [x])
 }
