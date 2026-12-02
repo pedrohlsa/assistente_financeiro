@@ -16,6 +16,7 @@ import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
 import { answerBillDueStatement, answerFutureDailyGoal, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
 import { answerRentVsOwn } from './rentVsOwnQuestion'
 import { readBusinessQuote } from './businessQuote'
+import { answerBusinessReceiptCheck } from './businessReceiptQuery'
 import { answerGoalFitQuestion, goalNamedIn, resolveGoalReference } from './goalFitQuestion'
 import { goalInFocus, rememberGoal } from './conversation/focus'
 import { goalDeadlineFromMonths, goalFeasibility, goalPaceMessage, monthYearLabel } from '../services/goalFeasibility'
@@ -3883,6 +3884,27 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]+/gu, ' ').replace(/\s{2,}/g, ' ').trim()
   if (autoCorrigida && autoCorrigida !== input.message) input = { ...input, message: autoCorrigida }
   if (isBusiness(input.state.settings)) {
+    const receiptToday = input.today || todayISO()
+    const readReceipt = (state: AppState) => answerBusinessReceiptCheck(state, input.message, receiptToday, spokenPayerName)
+    const receiptCheck = readReceipt(input.state)
+    if (receiptCheck?.independent) {
+      const turn = await orchestrate({ ...input, message: receiptCheck.independent })
+      const reply = receiptCheck.reply + '\n\n' + turn.response.reply
+      if (turn.response.mode === 'propose_actions') {
+        return { ...turn, response: { ...turn.response, mode: 'answer_and_actions', reply } }
+      }
+      return { ...turn, response: { ...turn.response, reply } }
+    }
+    if (receiptCheck) {
+      const draft = isDraftFresh(input.draft) ? input.draft : null
+      const clarification = input.pendingClarification
+      if (clarification) {
+        return { ...keepPendingClarification(input, clarification, receiptCheck.reply + '\n\n' + clarification.question), draft }
+      }
+      return withPendingAnswer(input, { draft, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: receiptCheck.reply },
+      }, receiptToday, state => readReceipt(state)?.reply)
+    }
     const canReadNewReceipt = !input.pendingClarification && !input.draft
     const settled = canReadNewReceipt ? readSettledSalonService(input.message, input.today || todayISO()) : undefined
     const message = settled ? (settled.note ? input.message : settled.text || input.message) : canReadNewReceipt

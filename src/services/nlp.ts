@@ -91,17 +91,19 @@ type BusinessDepositAmountMissing = {
   rest: string
 }
 
+type BusinessDepositReading = BusinessDepositAmountMissing & { amount?: number }
+
 /** O combinado identifica o serviço e o preço. Só a parcela recebida entra na proposta. */
-export function normalizeBusinessDeposit(input: string, readPayer: (source: string) => string | undefined): string | BusinessDepositAmountMissing {
+export function readBusinessDeposit(input: string, readPayer: (source: string) => string | undefined): BusinessDepositReading | undefined {
   const deposit = input.match(/\b(?:sinal|entrada|metade)\b/i)
-  if (!deposit || /^\s*(?:se|caso|supondo)\b/i.test(input)) return input
+  if (!deposit || /^\s*(?:se|caso|supondo)\b/i.test(input)) return undefined
   const tailStart = (deposit.index || 0) + deposit[0].length
   const connector = input.slice(tailStart).match(SALON_DEPOSIT_NEXT)
   const end = connector ? tailStart + (connector.index || 0) : input.length
   let rest = connector ? input.slice(end + connector[0].length).trim() : ''
   if (/^mais\s+/i.test(rest)) {
     const sale = normalizeNumberWords(rest).text.match(SALON_DEPOSIT_ADDED_SALE)
-    if (!sale) return input
+    if (!sale) return undefined
     rest = `vendi ${sale[2]} por ${sale[1]}${sale[3] ? ` ${sale[3]}` : ''}`
   }
   const normalized = normalizeNumberWords(input.slice(0, end).trim()).text
@@ -112,50 +114,58 @@ export function normalizeBusinessDeposit(input: string, readPayer: (source: stri
   const knownPrice = !!price && (serviceInContext || agreed)
   const receipt = knownPrice ? price[3] : normalized
   const head = receipt.match(SALON_DEPOSIT_HEAD)
-  if (!head) return input
+  if (!head) return undefined
   const fact = receipt.slice(head[0].length).trim()
     .replace(/[.!]+$/, '').replace(/\s+n[ée]$/i, '').trim()
-  if (fact.includes('?') || /\b(?:(?:nao|nem)\s+(?:entrou|caiu|recebi|pagou)|cartao|maquininha|na\s+conta\s+d[ao])\b/.test(normalizeName(fact))) return input
+  if (fact.includes('?') || /\b(?:(?:nao|nem)\s+(?:entrou|caiu|recebi|pagou)|cartao|maquininha|na\s+conta\s+d[ao])\b/.test(normalizeName(fact))) return undefined
 
   const paid = fact.match(SALON_DEPOSIT_PAID)
   const half = knownPrice && fact.match(/^metade(?:\s+(hoje|hj|ontem|anteontem))?$/i)
   const ratio = spokenDepositRatio(fact)
-  if (!paid && !half && !ratio) return input
+  if (!paid && !half && !ratio) return undefined
   const priceCents = knownPrice ? Math.round(parseMoney(price[2]) * 100) : 0
   const baseCents = ratio?.base === undefined ? priceCents : Math.round(ratio.base * 100)
   const computed = ratio && ratio.rate > 0 && ratio.rate <= 100 && baseCents > 0 && (!priceCents || priceCents === baseCents)
     ? baseCents * Math.round(ratio.rate * 100) / 10000 : 0
   const exact = Number.isSafeInteger(computed) && computed > 0
   const amount = paid ? parseMoney(paid[1]) : ratio ? (exact ? computed / 100 : 0) : priceCents / 200
-  if (!ratio && (!(amount > 0) || (half && priceCents % 2 !== 0) || (knownPrice && amount * 100 > priceCents + 0.001))) return input
+  if (!ratio && (!(amount > 0) || (half && priceCents % 2 !== 0) || (knownPrice && amount * 100 > priceCents + 0.001))) return undefined
 
   const detail = (paid?.[3] || ratio?.detail || '').replace(/(?:^|\s+)(?:(?:e|mas)\s+)?(?:o\s+resto\b|ficou\s+de\s+pagar\s+o\s+resto\b).*$/i, '')
     .replace(/\s+que\s+(?:vai\s+custar|custa)\s+(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais)?$/i, '')
     .replace(/\b(?:no|via)\s+pix\b|\bem\s+dinheiro\b/gi, '').trim()
-  if (/\b(?:amanha|semana\s+que\s+vem|daqui\s+a)\b/.test(normalizeName(detail))) return input
+  if (/\b(?:amanha|semana\s+que\s+vem|daqui\s+a)\b/.test(normalizeName(detail))) return undefined
   const dates = [...detail.matchAll(SALON_DEPOSIT_DATES)]
   const date = paid?.[2] || (half ? half[1] : '') || dates[0]?.[0] || ''
-  if (dates.length > 1 || (paid?.[2] && dates[0] && normalizeName(paid[2]) !== normalizeName(dates[0][0]))) return input
+  if (dates.length > 1 || (paid?.[2] && dates[0] && normalizeName(paid[2]) !== normalizeName(dates[0][0]))) return undefined
   const subject = detail.replace(SALON_DEPOSIT_DATES, '').trim()
   // Outra quantia ou data fora da gramática não pode desaparecer da proposta.
-  if (/\d/.test(subject)) return input
+  if (/\d/.test(subject)) return undefined
   const service = subject && normalizeName(subject).replace(/^(?:d[aeo]s?|pra|para|pel[ao])\s+(?:(?:a|o|uma?)\s+)?/, '')
   const serviceInReceipt = !!service && (BUSINESS_SERVICE.test(service) || /^atendimentos?\b/.test(service) || (!!ratio && isSalonCount(service)))
   const detailName = subject.match(SALON_DEPOSIT_CLIENT)?.[1] || subject.match(new RegExp(String.raw`^d[ao]\s+(${SALON_DEPOSIT_NAME})$`, 'iu'))?.[1]
   const nameInDetail = detailName && !isSalonCount(detailName) ? detailName : undefined
-  if (subject && !serviceInReceipt && !((knownPrice || ratio) && subject === `da ${nameInDetail}`)) return input
-  if (!knownPrice && !serviceInReceipt && !ratio) return input
+  if (subject && !serviceInReceipt && !((knownPrice || ratio) && subject === `da ${nameInDetail}`)) return undefined
+  if (!knownPrice && !serviceInReceipt && !ratio) return undefined
   const nameInContext = knownPrice ? context.match(SALON_DEPOSIT_CLIENT)?.[1] : undefined
   const names = [head[1], nameInDetail, nameInContext].flatMap(value => value ? readPayer(value) || [] : [])
-  if (new Set(names.map(normalizeName)).size > 1) return input
-  const kind = serviceInContext || serviceInReceipt ? 'de atendimento' : 'do combinado'
-  if (ratio && !exact) return {
-    partial: { kind: 'income', category: kind === 'de atendimento' ? BUSINESS_CATEGORIES.service : 'outros-in', description: 'Sinal', origin: names[0] },
+  if (new Set(names.map(normalizeName)).size > 1) return undefined
+  return {
+    partial: { kind: 'income', category: serviceInContext || serviceInReceipt ? BUSINESS_CATEGORIES.service : 'outros-in', description: 'Sinal', origin: names[0] },
+    amount: ratio && !exact ? undefined : amount,
     dateText: date, rest,
   }
-  const rewritten = [date, 'recebi', String(amount).replace('.', ','), 'de sinal', kind,
-    names[0] ? `da ${names[0]}` : ''].filter(Boolean).join(' ')
-  return rest ? `${rewritten}; ${rest}` : rewritten
+}
+
+export function normalizeBusinessDeposit(input: string, readPayer: (source: string) => string | undefined): string | BusinessDepositAmountMissing {
+  const read = readBusinessDeposit(input, readPayer)
+  if (!read) return input
+  const { partial, dateText, rest, amount } = read
+  if (amount === undefined) return { partial, dateText, rest }
+  const kind = partial.category === BUSINESS_CATEGORIES.service ? 'de atendimento' : 'do combinado'
+  const rewritten = [dateText, 'recebi', String(amount).replace('.', ','), 'de sinal', kind,
+    partial.origin ? 'da ' + partial.origin : ''].filter(Boolean).join(' ')
+  return rest ? rewritten + '; ' + rest : rewritten
 }
 
 const BUSINESS_PAYER = /^\s*(?:(?:hoje|ontem|anteontem|j[áa])\s+)*(?:(?:a|o)\s+)?(?:cliente\s+)?([\p{L}\p{M}][\p{L}\p{M}'’ -]*?)\s+(?:(?<self>me)\s+)?pagou\s+(?<payment>.+)$/iu

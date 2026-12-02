@@ -22380,6 +22380,91 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       denied.response.actions.length === 0 && !denied.response.reply.includes('Confirmar?')))
   }
 
+  // NMI — porcentagem numa pergunta de histórico é um cálculo para buscar o depósito.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const earlier = '2026-11-23'
+    const state = buildState({ profile: 'negocio', transactions: [
+      { type: 'income', date: yesterday, amount: 50, category: 'atendimentos', description: 'Sinal', origin: 'Ana' },
+      { type: 'income', date: today, amount: 90, category: 'atendimentos', description: 'Sinal da extensão', origin: 'Bia' },
+      { type: 'income', date: today, amount: 37.5, category: 'atendimentos', description: 'Sinal', origin: 'Lia' },
+      { type: 'income', date: today, amount: 180, category: 'atendimentos', description: 'Extensão de cílios', origin: 'Ana' },
+      { type: 'income', date: yesterday, amount: 90, category: 'venda-produtos', description: 'Venda de sérum', origin: 'Bia' },
+      { type: 'expense', date: earlier, amount: 50, category: 'material-produtos', description: 'Cola', origin: 'Ana' },
+    ] })
+    const say = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>, snapshot = state) => orchestrate({
+      state: snapshot, message, today, remoteEnabled: false,
+      pending: previous?.correctedPending ?? previous?.response.actions,
+      pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+      draft: previous?.draft ?? undefined, focus: previous?.focus,
+    })
+    for (const [i, [message, amount, name, date, found]] of ([
+      ['a ana deu 20 por cento de sinal dos 250 ontem?', 50, 'Ana', '24/11/2026', true],
+      ['entrou 50 por cento dos 180 da extensão de cilios da Bia hoje?', 90, 'Bia', '25/11/2026', true],
+      ['A BIA DEU METADE DO SINAL DE CENTO E OITENTA HOJE?', 90, 'Bia', '25/11/2026', true],
+      ['entrou cinquenta por cento de sinal dos cento e oitenta reais da Lia hj?', 90, 'Lia', '25/11/2026', false],
+      ['entrou metade dos setenta e cinco reais do sinal da Lia hoje?', 37.5, 'Lia', '25/11/2026', true],
+      ['tipo será que a Ana deu vinte por cento de sinal de duzentos e cinquenta reais ontem', 50, 'Ana', '24/11/2026', true],
+      ['confere se entrou 20 porcento de sinal dos 250 da Ana ontem', 50, 'Ana', '24/11/2026', true],
+      ['será que a Ana já pagou vinte por cento de sinal dos duzentos e cinquenta ontem?', 50, 'Ana', '24/11/2026', true],
+      ['entrou 25% de sinal de cento e cinquenta reais da Lia hoje?', 37.5, 'Lia', '25/11/2026', true],
+      ['entrou vinte e cinco por cento dos cento e cinquenta reais do atendimento da Lia hj?', 37.5, 'Lia', '25/11/2026', true],
+      ['entrou cinquenta por cento dos cento e oitenta da extensão da Ana hoje?', 90, 'Ana', '25/11/2026', false],
+      ['entrou 20 por cento de sinal dos 250 da Ana anteontem?', 50, 'Ana', '23/11/2026', false],
+      ['a Ana não deu 20 por cento de sinal dos 250 ontem?', 50, 'Ana', '24/11/2026', true],
+      ['a Bia deu 50% de sinal dos 180 ontem?', 90, 'Bia', '24/11/2026', false],
+      ['a Ana deu, 20% de sinal dos 250 ontem?', 50, 'Ana', '24/11/2026', true],
+    ] as const).entries()) {
+      const turn = await say(message)
+      out.push(result('NMI-percentual-consulta-historico-' + i, { message, turn }, { amount, name, date, found },
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && !turn.response.unresolved.length
+        && turn.response.reply.includes(fmtBRL(amount)) && turn.response.reply.includes(name) && turn.response.reply.includes(date)
+        && (found ? /^Encontrei/i : /^Não encontrei/i).test(turn.response.reply)))
+    }
+    for (const [i, [message, reading]] of ([
+      ['entrou 25 porcento de sinal de 199,99 da Bia ontem?', /centavos/i],
+      ['a Ana deu 20 por cento de sinal do atendimento ontem?', /valor.*(?:em reais|total)/i],
+      ['a Ana deu vinte por cento de sinal dos 250?', /qual dia|qual data|em que dia/i],
+      ['entrou 20 por cento de sinal dos 250 da Ana ontem, ou foi hoje?', /qual dia|qual data|datas/i],
+      ['entrou 20 por cento de sinal dos 250 da Ana amanha?', /ainda não chegou|dia passado/i],
+    ] as const).entries()) {
+      const turn = await say(message)
+      out.push(result('NMI-pergunta-incerta-sem-proposta-' + i, { message, turn }, 'Pede o dado preciso antes de consultar, sem sugerir ação',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0
+        && reading.test(turn.response.reply)))
+    }
+    for (const [i, message] of [
+      'entrou 20 por cento de sinal dos 250 da Ana ontem? e paguei 15 de cola hj',
+      'paguei 15 de cola hj; entrou 20 por cento de sinal dos 250 da Ana ontem?',
+    ].entries()) {
+      const turn = await say(message)
+      const first = turn.response.actions[0]?.action
+      out.push(result('NMI-pergunta-nao-engole-gasto-' + i, { message, turn }, 'Confere o sinal e propõe apenas a compra de cola de hoje',
+        turn.response.mode === 'answer_and_actions' && turn.response.actions.length === 1 && first?.kind === 'expense'
+        && first.amount === 15 && first.category === 'material-produtos' && first.date === today
+        && turn.response.reply.includes(fmtBRL(50)) && /encontrei/i.test(turn.response.reply)))
+    }
+    const before = await say('paguei 15 de cola hj')
+    const query = await say('entrou 20 por cento de sinal dos 250 da Ana ontem?', before)
+    const corrected = await say('era 18', { ...query, correctedPending: query.keepPending ? before.response.actions : query.correctedPending })
+    const expense = corrected.response.actions[0]?.action
+    out.push(result('NMI-leitura-nao-troca-proposta-na-tela', { before, query, corrected }, 'Mantém a despesa pendente e só ela muda para R$ 18',
+      query.response.mode === 'answer' && query.response.actions.length === 0 && query.keepPending === true
+      && corrected.response.mode === 'propose_actions' && corrected.response.actions.length === 1
+      && expense?.kind === 'expense' && expense.amount === 18 && expense.category === 'material-produtos' && state.transactions.length === 6))
+    const control = await say('a Ana pagou 20 por cento de sinal dos 250 ontem', undefined, buildState({ profile: 'negocio' }))
+    const income = control.response.actions[0]?.action
+    out.push(result('NMI-afirmacao-segue-exigindo-confirmacao', control, 'Afirmação de recebimento mantém a proposta de R$ 50 da Ana',
+      control.response.mode === 'propose_actions' && control.response.actions.length === 1 && income?.kind === 'income'
+      && income.amount === 50 && income.date === yesterday && income.origin === 'Ana'))
+    const empty = buildState({ profile: 'negocio' })
+    const notYet = await say('a Ana pagou 20 por cento de sinal dos 250 ontem?', control, empty)
+    out.push(result('NMI-historico-exclui-proposta-de-sinal', notYet, 'Distingue a proposta de R$ 50 do histórico vazio e mantém a confirmação',
+      notYet.response.mode === 'answer' && notYet.response.actions.length === 0 && notYet.keepPending === true
+      && /^Não encontrei/i.test(notYet.response.reply) && /aguarda confirmação/i.test(notYet.response.reply) && empty.transactions.length === 0))
+  }
+
   return out
 }
 
