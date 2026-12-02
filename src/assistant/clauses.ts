@@ -11,7 +11,7 @@ import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
-import { alternateBalances, businessPaymentRecipient, isSalonCount, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, readIncomePlatformPrefix, looksRecurring, parseBusinessEntry, parseBusinessNetReceipt, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
+import { alternateBalances, businessPaymentRecipient, isSalonCount, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, readIncomePlatformPrefix, looksRecurring, parseBusinessEntry, parseSalonDeposit, parseBusinessNetReceipt, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
 import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel, readPaidBillReference } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
@@ -68,6 +68,7 @@ export interface AnalyzedClause {
   unpaidRideAmount?: number
   /** Taxa já descontada do recebimento que o salão descreveu. */
   withheldBusinessFee?: number
+  businessDepositNumbers?: number[]
 }
 
 export interface TemporalSignal {
@@ -1734,6 +1735,7 @@ function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolea
   }).filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
   if (clause.unpaidRideAmount !== undefined) represented.push(clause.unpaidRideAmount)
   if (clause.withheldBusinessFee !== undefined) represented.push(clause.withheldBusinessFee)
+  if (clause.businessDepositNumbers) represented.push(...clause.businessDepositNumbers)
   // "3 corridas de 40 e uma de 25": quantidade e valor de cada grupo estão no
   // produto registrado (R$ 120,00 e R$ 25,00); não são valores soltos.
   const grupos = gruposDeCorrida(normalized).filter(g => represented.some(v => Math.abs(v - g.n * g.v) < 0.005))
@@ -2355,20 +2357,24 @@ export function analyzeMessage(
       : canShareContext ? cashPairCommand(expenseFirst, linkedPair ? inheritedKind : undefined) : expenseFirst
     const businessContext = opts?.business && canShareContext && !looksRecurring(part.text) && !declaresIntention(part.text)
     const netReceipt = businessContext ? parseBusinessNetReceipt(comandoPrincipal) : undefined
-    const businessAction = netReceipt?.action || (businessContext ? parseBusinessEntry(comandoPrincipal, spokenPayerName) : undefined)
+    const deposit = businessContext ? parseSalonDeposit(comandoPrincipal, spokenPayerName) : undefined
+    const paidDeposit = deposit && 'action' in deposit ? deposit : undefined
+    const businessAction = paidDeposit?.action || netReceipt?.action
+      || (businessContext && !deposit ? parseBusinessEntry(comandoPrincipal, spokenPayerName) : undefined)
     const payrollReceipt = payrollClaim && canShareContext ? readOwnPayrollReceipt(fala) : undefined
     const specializedAction = businessAction || payrollReceipt
     const heldSalonReceipt = askSalonRecipient && canShareContext && !businessAction
       ? parseBusinessEntry(comandoPrincipal, spokenPayerName, { receiptNeedsConfirmation: true }) : undefined
     const cubicGnv = opts?.driver ? readCubicGnv(comandoPrincipal) : undefined
     const parsed: ReturnType<typeof parseNaturalFull> = cubicGnv ? { actions: canShareContext && cubicGnv.expense ? [cubicGnv.expense] : [] }
+      : deposit && 'question' in deposit ? { actions: [], ambiguity: { question: deposit.question, options: [] } }
       : specializedAction ? { actions: [specializedAction] } : (unclearDirection || askSalonRecipient) ? { actions: [], ambiguity: undefined }
       : parseNaturalFull(comando, { driver: opts?.driver, dayHint, inheritedKind })
     if (sentAmount > 0) {
       parsed.actions = financialEventActions('pix', sentAmount, !!opts?.driver)
       parsed.ambiguity = undefined
     }
-    if (receivedPayment && !specializedAction) {
+    if (receivedPayment && !specializedAction && !deposit) {
       parsed.actions = receivedPayment.uncertain || receivedPayment.creditSource ? [] : [receivedPayment.action]
       parsed.ambiguity = undefined
     }
@@ -3012,6 +3018,7 @@ export function analyzeMessage(
       unrealized: unrealized || undefined,
       localExplanation,
       withheldBusinessFee: netReceipt?.withheldFee,
+      businessDepositNumbers: paidDeposit?.contextualNumbers,
       approximateAmount: actions.length > 0 && APPROXIMATE_AMOUNT.test(semData) || undefined,
       suspicious: suspeitas.size ? [...suspeitas] : undefined,
     })

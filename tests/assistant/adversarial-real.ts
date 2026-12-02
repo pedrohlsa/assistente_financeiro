@@ -21557,6 +21557,36 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && action.amount === 40 && (action.date || today) === today && !state.transactions.length))
   }
 
+  // NOG: sinal recebido do atendimento no salão, às vezes dito em porcentagem.
+  {
+    const today = hoje
+    for (const [i, [message, amount, name, date]] of ([
+      ['a Bia me pagou 50% de sinal da manutenção de cílios de 180', 90, 'Bia', today],
+      ['ontem a Bia me deu 50 por cento de sinal da manutenção de cílios que custa 159,90', 79.95, 'Bia', addDays(today, -1)],
+      ['a Ana me pagou 75,50 de sinal pra manutenção de cílios que custa 150', 75.50, 'Ana', today],
+      ['a Júlia me pagou 33,3% de sinal da unha de 150', 49.95, 'Júlia', today],
+      ['recebi 90 de sinal da manutenção de cílios da Ana por 180', 90, 'Ana', today],
+      ['recebi o sinal de 50% da manutenção de cílios de 180,70', 90.35, undefined, today],
+      ['a Carla me pagou 50% de sinal da unha', 0, '', today],
+      ['a Bia me pagou 150% de sinal da manutenção de cílios de 180', 0, '', today],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'negocio', balance: 500 })
+      state.settings.balanceAsOf = `${addDays(today, -2)}T00:00:00`
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [action] = response.actions.map(x => x.action)
+      const { state: saved, applied } = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const transaction = saved.transactions[0]
+      out.push(result('NOG-sinal-do-atendimento-' + i, { message, response, transaction },
+        amount ? 'Propõe somente o sinal recebido em Atendimentos, com origem e data' : 'Pede o valor em reais ou o preço total, sem propor lançamento',
+        !state.transactions.length && currentBalance(state, today) === 500
+        && (amount ? response.actions.length === 1 && !response.unresolved.length && response.mode !== 'clarify'
+          && action?.kind === 'income' && action.amount === amount && action.category === 'atendimentos' && action.origin === name
+          && applied && saved.transactions.length === 1 && transaction?.date === date
+          && currentBalance(saved, today) === 500 + amount
+          : response.actions.length === 0 && /valor|preço|reais/i.test(response.reply))))
+    }
+  }
+
   return out
 }
 
