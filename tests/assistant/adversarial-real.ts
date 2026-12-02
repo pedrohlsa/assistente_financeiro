@@ -22126,6 +22126,70 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // NPG — o verbo de entrada pode valer para duas receitas, cada uma com sua data e origem.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'autonomo' })
+    const say = (message: string, snapshot = state) => orchestrate({ state: snapshot, message, today, remoteEnabled: false })
+    for (const [i, [message, amount, category, firstDay, rentDay, origin, lastExpense]] of ([
+      ['recebi 900 ontem de freela e 30 hj do aluguel do apartamento', 900, 'freelance', yesterday, today, 'apartamento', 0],
+      ['recebi novecentos e vinte reais e dez centavos de freela ontem e trinta do aluguel do apartamento hoje', 920.1, 'freelance', yesterday, today, 'apartamento', 0],
+      ['entrou 900 de salario ontem e 30 do aluguel da casa dois hoje', 900, 'salario', yesterday, today, 'casa 2', 0],
+      ['caiu 900 de freela anteontem e mais 30 ontem de aluguel do apartamento', 900, 'freelance', '2026-11-23', yesterday, 'apartamento', 0],
+      ['recebi 900 ontem de freela e a casa 2 me depositou 30 hj de aluguel', 900, 'freelance', yesterday, today, 'casa 2', 0],
+      ['recebi 900 ontem de freela; 30 hoje do aluguel do apartamento', 900, 'freelance', yesterday, today, 'apartamento', 0],
+      ['só recebi 900 de freela ontem e 30 do aluguel do apartamento hoje', 900, 'freelance', yesterday, today, 'apartamento', 0],
+      ['ontem recebi 900 de freela e hoje 30 de aluguel do apartamento', 900, 'freelance', yesterday, today, 'apartamento', 0],
+      ['recebi 900 ontem de freela e 30 do aluguel da casa um hj', 900, 'freelance', yesterday, today, 'casa 1', 0],
+      ['recebi 900 ontem de freela e 30 hj do aluguel do apartamento e paguei 22 de mercado hoje', 900, 'freelance', yesterday, today, 'apartamento', 22],
+      ['caiu 900 de freela ontem 30 do aluguel do apartamento hj', 900, 'freelance', yesterday, today, 'apartamento', 0],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const [cash, rent, expense] = turn.response.actions.map(c => c.action)
+      out.push(result('NPG-entradas-com-origens-diferentes-' + i, { message, turn }, { amount, category, firstDay, rentDay, origin, lastExpense },
+        turn.response.mode === 'propose_actions' && turn.response.actions.length === (lastExpense ? 3 : 2) && !turn.response.unresolved.length
+        && cash?.kind === 'income' && cash.amount === amount && cash.category === category && cash.date === firstDay
+        && rent?.kind === 'income' && rent.amount === 30 && rent.category === 'aluguel' && rent.date === rentDay && normalizeName(rent.origin) === origin
+        && (!lastExpense || (expense?.kind === 'expense' && expense.amount === lastExpense && expense.category === 'alimentacao' && expense.date === today))
+        && state.transactions.length === 0))
+    }
+    const planned = { ...state, recurring: [{
+      id: 'npg-apto', name: 'Aluguel Apartamento', origin: 'Apartamento', kind: 'income' as const, category: 'aluguel',
+      amount: 930, frequency: 'monthly' as const, dueDay: 25, startDate: today, active: true,
+    }] }
+    const mix = 'recebi 900 ontem de freela e 30 hj do aluguel do apartamento'
+    const knownRent = await say(mix, planned)
+    const knownReceipt = knownRent.response.actions[0]?.action
+    out.push(result('NPG-separa-freela-e-opcao-de-baixa', knownRent, 'Freela preservado e pergunta se os R$ 30 entram como parte ou quitação do apartamento',
+      knownRent.response.mode === 'clarify' && knownRent.response.clarification.field === 'recurring-partial'
+      && knownRent.response.actions.length === 1 && knownReceipt?.kind === 'income' && knownReceipt.amount === 900
+      && knownRent.response.clarification.options?.some(option => option.value === 'parte' && option.actions?.some(a =>
+        a.kind === 'income' && a.amount === 30 && a.category === 'aluguel' && a.origin === 'Apartamento' && a.date === today))))
+    const picked = await orchestrate({ state: planned, message: 'foi uma parte', today, remoteEnabled: false,
+      pending: knownRent.response.actions, pendingClarification: knownRent.response.mode === 'clarify' ? knownRent.response.clarification : undefined,
+      draft: knownRent.draft ?? undefined, focus: knownRent.focus })
+    const chosen = picked.response.actions.map(c => c.action)
+    out.push(result('NPG-escolha-de-parte-mantem-outra-entrada', picked, 'Mantém o freela e acrescenta os R$ 30 sem dar baixa',
+      picked.response.mode === 'propose_actions' && chosen.length === 2
+      && chosen.some(a => a.kind === 'income' && a.amount === 900 && a.category === 'freelance' && a.date === yesterday)
+      && chosen.some(a => a.kind === 'income' && a.amount === 30 && a.category === 'aluguel' && a.origin === 'Apartamento' && a.date === today)
+      && planned.transactions.length === 0))
+    const proposed = await say(mix)
+    const applied = applyBatchPure(state, proposed.response.actions, { now: { date: today, time: '12:00' } })
+    const question = await say(mix + '?', applied.state)
+    out.push(result('NPG-pergunta-dupla-le-historico', { question, results: applied.results }, 'Consulta R$ 900 e R$ 30 com as respectivas datas',
+      applied.applied && applied.state.transactions.length === 2 && question.response.mode === 'answer' && question.response.actions.length === 0
+      && question.response.reply.includes(fmtBRL(900)) && question.response.reply.includes(fmtBRL(30))
+      && /24\/11\/2026/.test(question.response.reply) && /25\/11\/2026/.test(question.response.reply)))
+    const expense = await say('recebi 900 de freela hj e paguei 30 de aluguel do apartamento ontem')
+    const denied = await say('recebi 900 de freela ontem e nao recebi 30 de aluguel do apartamento hj')
+    out.push(result('NPG-verbo-proprio-ou-negacao-e-respeitado', { expense, denied }, 'Respeita o pagamento explícito e o recebimento negado',
+      expense.response.actions.length === 2 && expense.response.actions[1]?.action.kind === 'expense'
+      && denied.response.actions.length === 1 && denied.response.actions[0]?.action.kind === 'income' && denied.response.actions[0].action.amount === 900))
+  }
+
   return out
 }
 

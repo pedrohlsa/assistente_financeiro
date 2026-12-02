@@ -49,7 +49,7 @@ import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOf
 import { readQuotedUtilityPayment, reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
-import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readKnownDatedRentReceipt, readRefundableRentDeposit } from './autonomoRent'
+import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readKnownDatedRentReceipt, readMixedDatedRent, readRefundableRentDeposit } from './autonomoRent'
 import { respostaDeChegada, respostaDeChegadaDeAluguel } from './arrival'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
@@ -3212,6 +3212,7 @@ function proposeDatedActions(input: OrchestratorInput, actions: ParsedAction[], 
   const dueText = input.pendingClarification?.purchaseDueText
   let dueDraft: AssistantDraft | undefined
   const partesNoRelato = actions.filter(a => a.kind === 'income').length
+  const partesDeAluguel = caps.profile === 'autonomo' ? actions.filter(a => a.kind === 'income' && a.category === 'aluguel').length : 0
   const candidates = actions.flatMap(raw => {
     const validated = validateAction(actionForProfile(raw, caps, input.message), caps, today)
     if (isValidationFailure(validated)) {
@@ -3235,7 +3236,8 @@ function proposeDatedActions(input: OrchestratorInput, actions: ParsedAction[], 
     // Dois recebimentos do mesmo aluguel no mesmo relato ("900 ontem e 30
     // hoje"): cada um é uma parte. Perguntar duas vezes descartava os dois.
     const pergunta = 'clarification' in fixed ? fixed.clarification : undefined
-    const parte = pergunta?.field === 'recurring-partial' && partesNoRelato > 1
+    const partes = partesDeAluguel && action.kind === 'income' && action.category === 'aluguel' ? partesDeAluguel : partesNoRelato
+    const parte = pergunta?.field === 'recurring-partial' && partes > 1
       ? pergunta.options?.find(o => o.value === 'parte')?.actions : undefined
     if (parte?.length) {
       if (!notes.includes(PARTES_NOTA)) notes.push(PARTES_NOTA)
@@ -4293,6 +4295,29 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     const rentText = input.message.trimEnd()
     const rentQuestion = rentText.endsWith('?')
     const receiptText = rentQuestion ? rentText.replace(/\?+$/, '') : rentText
+    const mixed = readMixedDatedRent(input.state, receiptText, today)
+    if (mixed) {
+      const { cash, rent, expense } = mixed
+      if (rentQuestion && !expense) {
+        const read = (state: AppState) => {
+          const found = state.transactions.some(tx => tx.type === 'income' && tx.category === cash.category && tx.date === cash.date && tx.amount === cash.amount)
+          const source = cash.category === 'freelance' ? 'freela' : 'salário'
+          const cashLine = `${found ? 'Está registrado' : 'Não encontrei'} o recebimento de ${fmtBRL(cash.amount)} de ${source} em ${brDate(cash.date)}.`
+          return `${cashLine}\n\n${answerRentAmountQuestion(state, { kind: 'question', property: rent.origin, amount: rent.amount, dateText: rent.date }, today)}`
+        }
+        return withPendingAnswer(input, { draft: null, keepPending: true, focus: input.focus,
+          response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: read(input.state) },
+        }, today, read)
+      }
+      if (!rentQuestion) {
+        if (!expense) return proposeDatedActions(input, [cash, rent], caps, today)
+        const companion = await orchestrate({ ...input, message: expense, pending: undefined, remoteEnabled: false })
+        if (companion.response.mode === 'propose_actions' && !companion.response.unresolved.length
+          && companion.response.actions.every(item => item.action.kind === 'expense')) {
+          return proposeDatedActions(input, [cash, rent, ...companion.response.actions.map(item => item.action)], caps, today)
+        }
+      }
+    }
     const rentPair = readDatedRentPair(input.state, receiptText, today)
     if (rentPair && !rentQuestion) return proposeDatedActions(input, rentPair, caps, today)
     const rent = readAutonomoRentStatement(input.state, input.message, today)
@@ -5089,7 +5114,9 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
           }
           validated.push(checked.action)
         }
-        const previous = financialEvent || fixedBillChoice || fixedBillLink || invoiceChoice || amountChoice || directionChoice ? input.pending || [] : []
+        const keepsRentalCompanions = caps.profile === 'autonomo' && pc.field === 'recurring-partial'
+        const previous = financialEvent || fixedBillChoice || fixedBillLink || invoiceChoice || amountChoice || directionChoice
+          || keepsRentalCompanions ? input.pending || [] : []
         if (fixedBillChoice && validated.length === 1 && validated[0].kind === 'recurring-confirm') {
           const link = recurringLinkChoice(input.state, validated[0], today)
           if (link) return {

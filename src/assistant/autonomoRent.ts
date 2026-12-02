@@ -2,7 +2,7 @@ import type { AppState, ParsedAction } from '../models/types'
 import { occurrencesBetween, partialReceipts, recurringOccurrenceState } from '../services/calc'
 import { addDays, dateForDayOfMonth, fmtBRL, fromISO, parseMoney, toISO } from '../utils/format'
 import { normalizeName, sentenceCase } from '../utils/text'
-import { brDate, findDate } from './dates'
+import { brDate, findAllDates, findDate } from './dates'
 import type { IncompleteIntent } from './drafts'
 import { normalizeNumberWords, wordsToNumber } from './numbers'
 import { normalizeQuery } from './query/parse'
@@ -117,6 +117,9 @@ const RENT_PAIR_PAID = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?
 const RENT_PAIR_PROPERTY = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${PROPERTY})\s+${MONEY}$`, 'iu')
 const RENT_PAIR_AMOUNT = new RegExp(String.raw`^${MONEY}(?:\s+d[ao]\s+(${RENT_NAME}))?$`, 'iu')
 const APARTMENT = /^(?:apartamento|apto|ape|apart)$/u
+const OTHER_RECEIPT = new RegExp(String.raw`^(?:s[óo]\s+)?${RENT_RECEIVE_VERB}\s+${MONEY}\s+d[eo]\s+(freela(?:nce)?|sal[áa]rio)$`, 'iu')
+const MIXED_RENT_CONNECTOR = /(?:(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?:mais\s+)?|\s+(?=(?:r\$\s*)?\d))/giu
+const MIXED_RENT_EXPENSE = /(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?=(?:paguei|gastei|comprei)\s)/iu
 
 type DatedRentReceipt = Extract<ParsedAction, { kind: 'income' }> & { amount: number; date: string; origin: string }
 
@@ -170,6 +173,45 @@ export function readDatedRentPair(state: AppState, text: string, today: string):
 export function readKnownDatedRentReceipt(state: AppState, text: string, today: string): DatedRentReceipt | undefined {
   if (!/\b(?:recebi|entrou|caiu|pingou|pagou)\b/i.test(text) || /[?;]/.test(text) || RENT_MONTH.test(text)) return undefined
   return datedRentFragment(state, normalizeNumberWords(text.trim()).text.replace(/[.!]+$/, ''), today, undefined, true)
+}
+
+/** O segundo valor herda o recebimento quando tem uma origem e data próprias. */
+export function readMixedDatedRent(state: AppState, text: string, today: string): {
+  cash: Extract<ParsedAction, { kind: 'income' }> & { amount: number; date: string }
+  rent: DatedRentReceipt
+  expense?: string
+} | undefined {
+  if (!RENT.test(text) || !/\b(?:freela(?:nce)?|sal[áa]rio)\b/iu.test(text) || text.includes('?')) return undefined
+  const said = normalizeNumberWords(text.trim()).text.replace(/[.!]+$/, '')
+  for (const join of said.matchAll(MIXED_RENT_CONNECTOR)) {
+    const index = join.index ?? 0
+    const first = said.slice(0, index).trim()
+    const dates = findAllDates(first, today)
+    const [when] = dates
+    if (dates.length !== 1 || when.kind !== 'date' || when.date > today) continue
+    const lead = (first.slice(0, when.start) + ' ' + first.slice(when.end)).replace(/\s+/g, ' ').trim().match(OTHER_RECEIPT)
+    if (!lead) continue
+    const amount = parseMoney(lead[1])
+    if (!(amount > 0)) continue
+    const rest = said.slice(index + join[0].length)
+    const split = rest.match(MIXED_RENT_EXPENSE)
+    const rental = rest.slice(0, split?.index ?? rest.length)
+    if (!RENT.test(rental) || RENT_MONTH.test(rental) || findAllDates(rental, today).length !== 1) continue
+    const words = rental.replace(/(\bcasa\s+)(um|uma|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove)(?=$|\s+(?:hoje|hj|ontem|anteontem|no|via)\b)/giu,
+      (match, name: string, number: string) => {
+        const value = wordsToNumber([number])
+        return value === null ? match : name + value
+      })
+      .replace(/\b(me\s+)?(?:depositou|transferiu)\s+(?=(?:r\$\s*)?\d)/iu, '$1pagou ')
+    const rent = datedRentFragment(state, words, today) || datedRentFragment(state, `recebi ${words}`, today)
+    if (!rent) continue
+    return {
+      cash: { kind: 'income', amount, date: when.date, category: /^freela/iu.test(lead[2]) ? 'freelance' : 'salario' },
+      rent,
+      expense: split && rest.slice((split.index ?? 0) + split[0].length),
+    }
+  }
+  return undefined
 }
 
 const RENT_AMOUNT_ARRIVAL = new RegExp(String.raw`^(?:o\s+)?aluguel\s+de\s+${MONEY}\s+d[ao]\s+(${RENT_NAME})\s+(?:ja\s+)?(?:caiu|entrou|pingou)(?:\s+(.*))?$`, 'u')
