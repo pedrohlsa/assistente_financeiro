@@ -5,7 +5,7 @@ import React, { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ConfirmDialog, EmptyState, MoneyInput, Sheet, useToast } from '../components/ui'
 import type { BusinessAppointment, BusinessAppointmentStatus, BusinessClient } from '../models/types'
-import { adjacentCalendarMonth, businessAppointmentError, businessClientError, calendarMonth } from '../services/businessCalendar'
+import { adjacentCalendarMonth, businessAppointmentError, businessClientError, calendarMonth, nextMaintenance } from '../services/businessCalendar'
 import { useStore } from '../store/store'
 import { addDays, fmtBRL, fromISO, isCalendarDate, nowTime, parseMoney, todayISO, uid } from '../utils/format'
 import { sameName, sentenceCase, WEEKDAY_SHORT } from '../utils/text'
@@ -48,18 +48,21 @@ function ClientForm({ client, onDone }: { client?: BusinessClient; onDone: () =>
   )
 }
 
-function AppointmentForm({ day, appointment, onDone, onClient }: {
-  day: string; appointment?: BusinessAppointment; onDone: (date: string) => void; onClient: () => void
+type AppointmentPreset = Partial<Pick<BusinessAppointment, 'clientId' | 'service' | 'price' | 'date'>>
+
+function AppointmentForm({ day, appointment, preset, onDone, onClient }: {
+  day: string; appointment?: BusinessAppointment; preset?: AppointmentPreset; onDone: (date: string) => void; onClient: () => void
 }) {
   const { state, dispatch } = useStore()
   const toast = useToast()
   const id = useId()
   const clients = state.businessClients || []
-  const [clientId, selectClient] = useState(appointment?.clientId || '')
-  const [service, setService] = useState(appointment?.service || 'Manutenção de cílios')
-  const [date, setDate] = useState(appointment?.date || day)
+  const [clientId, selectClient] = useState(appointment?.clientId || preset?.clientId || '')
+  const [service, setService] = useState(appointment?.service || preset?.service || 'Manutenção de cílios')
+  const [date, setDate] = useState(appointment?.date || preset?.date || day)
   const [time, setTime] = useState(appointment?.time || '')
-  const [price,setPrice]=useState(appointment?.price?String(appointment.price):'')
+  const valorInicial = appointment?.price ?? preset?.price
+  const [price,setPrice]=useState(valorInicial?String(valorInicial):'')
   const [notes, setNotes] = useState(appointment?.notes || '')
   const [error, setError] = useState('')
 
@@ -73,8 +76,12 @@ function AppointmentForm({ day, appointment, onDone, onClient }: {
   return (
     <form className="stack" onSubmit={event => {
       event.preventDefault()
+      // O valor é o que vira entrada quando o atendimento é concluído: sem
+      // ele, "Concluir" abria a entrada vazia e o histórico da cliente ficava em R$ 0.
+      const valor = parseMoney(price)
+      if (!(valor > 0)) { setError('Informe o valor do atendimento.'); return }
       const saved: BusinessAppointment = { id: appointment?.id || uid(), clientId, service: service.trim(), date,
-        price:price.trim()?parseMoney(price):undefined, time: time || undefined, notes: notes.trim() || undefined, status: appointment?.status || 'scheduled' }
+        price: valor, time: time || undefined, notes: notes.trim() || undefined, status: appointment?.status || 'scheduled' }
       const issue = businessAppointmentError(state, saved)
       if (issue) { setError(issue); return }
       dispatch({ type: 'saveBusinessAppointment', appointment: saved })
@@ -89,7 +96,7 @@ function AppointmentForm({ day, appointment, onDone, onClient }: {
         <label htmlFor={id + '-service'}>Serviço</label>
         <input id={id + '-service'} className="input" required maxLength={100} value={service} onChange={event => setService(event.target.value)} />
       </div>
-      <div className="field"><label htmlFor={id+'-price'}>Valor combinado (opcional)</label><MoneyInput id={id+'-price'} value={price} onChange={setPrice}/></div>
+      <div className="field"><label htmlFor={id+'-price'}>Valor (R$)</label><MoneyInput id={id+'-price'} value={price} onChange={setPrice}/></div>
       <div className="grid-2">
         <div className="field">
           <label htmlFor={id + '-date'}>Data</label>
@@ -110,7 +117,7 @@ function AppointmentForm({ day, appointment, onDone, onClient }: {
   )
 }
 
-type Editor = { type: 'client'; client?: BusinessClient } | { type: 'appointment'; appointment?: BusinessAppointment }
+type Editor = { type: 'client'; client?: BusinessClient } | { type: 'appointment'; appointment?: BusinessAppointment; preset?: AppointmentPreset }
 
 const dateText = (date: string) => sentenceCase(fromISO(date).toLocaleDateString('pt-BR', {
   weekday: 'long', day: 'numeric', month: 'long',
@@ -213,12 +220,28 @@ export default function BusinessAgenda() {
         </div>
       )}
 
-      <Sheet open={!!selectedClient} title={selectedClient?.name} onClose={()=>setSelectedClient(undefined)}>{selectedClient && <div className="stack">
-        <Avatar name={selectedClient.name}/><strong>Total recebido · {fmtBRL(received(selectedClient))}</strong>
-        {selectedClient.phone && (()=>{const digits=selectedClient.phone.replace(/\D/g,'');const number=/^55\d{10,11}$/.test(digits)?digits:/^\d{10,11}$/.test(digits)?'55'+digits:'';return number?<a className="btn btn-soft" href={'https://wa.me/'+number} target="_blank" rel="noreferrer">WhatsApp · {selectedClient.phone}</a>:<span>{selectedClient.phone}</span>})()}
-        <button className="btn btn-soft" onClick={()=>{setEditor({type:'client',client:selectedClient});setSelectedClient(undefined)}}>Editar cliente</button>
-        <h3>Histórico de atendimentos</h3>{visits(selectedClient).map(a=><ListRow key={a.id} title={a.service} subtitle={dateText(a.date)} value={statusLabel[a.status||'scheduled']}/>)}{!visits(selectedClient).length && <p className="small">Nenhum atendimento cadastrado.</p>}
-        </div>}</Sheet>
+      <Sheet open={!!selectedClient} title={selectedClient?.name} onClose={()=>setSelectedClient(undefined)}>{selectedClient && (()=>{
+        const digits=(selectedClient.phone||'').replace(/\D/g,'')
+        const whatsapp=/^55\d{10,11}$/.test(digits)?digits:/^\d{10,11}$/.test(digits)?'55'+digits:''
+        const abrir=(preset:AppointmentPreset)=>{setEditor({type:'appointment',preset:{clientId:selectedClient.id,...preset}});setSelectedClient(undefined)}
+        return <div className="stack">
+          <div className="row">
+            <Avatar name={selectedClient.name}/>
+            <div><p className="small muted" style={{margin:0}}>Total recebido</p><strong className="mono-num">{fmtBRL(received(selectedClient))}</strong></div>
+          </div>
+          {selectedClient.phone && (whatsapp
+            ? <a className="btn btn-soft btn-block" href={'https://wa.me/'+whatsapp} target="_blank" rel="noreferrer">WhatsApp · {selectedClient.phone}</a>
+            : <p className="small">Telefone: {selectedClient.phone}</p>)}
+          <button className="btn btn-primary btn-block" onClick={()=>abrir(nextMaintenance(state,selectedClient.id,today))}>Marcar manutenção de novo</button>
+          <div className="grid-2">
+            <button className="btn btn-soft" onClick={()=>abrir({date:today})}>Novo atendimento</button>
+            <button className="btn btn-soft" onClick={()=>{setEditor({type:'client',client:selectedClient});setSelectedClient(undefined)}}>Editar cliente</button>
+          </div>
+          <h3>Histórico de atendimentos</h3>
+          {visits(selectedClient).map(a=><ListRow key={a.id} title={sentenceCase(a.service)} subtitle={dateText(a.date)+(a.price?' · '+fmtBRL(a.price):'')} value={statusLabel[a.status||'scheduled']}/>)}
+          {!visits(selectedClient).length && <p className="small">Nenhum atendimento cadastrado.</p>}
+        </div>
+      })()}</Sheet>
       <ConfirmDialog open={!!cancelItem} title="Cancelar este horário?" text={cancelItem?.service} onClose={()=>setCancelItem(undefined)} actions={[{label:'Cancelar horário',tone:'danger',onClick:()=>{if(cancelItem)updateStatus(cancelItem,'cancelled');setCancelItem(undefined)}}]}/>
       <Sheet open={!!receipt} onClose={()=>setReceipt(undefined)} title="Registrar entrada do atendimento" footer={<div className="stack"><button className="btn btn-primary" disabled={!prepared?.ok} onClick={()=>{
         if(!receipt || !prepared?.ok || prepared.action.kind!=='income' || !prepared.action.category) return
@@ -231,7 +254,7 @@ export default function BusinessAgenda() {
           : editor?.appointment ? 'Editar atendimento' : 'Novo atendimento'}>
         {editor?.type === 'client' && <ClientForm client={editor.client} onDone={() => { close(); setTab('clients') }} />}
         {editor?.type === 'appointment' && (
-          <AppointmentForm appointment={editor.appointment} day={day} onDone={date => { selectDay(date); close() }}
+          <AppointmentForm appointment={editor.appointment} preset={editor.preset} day={day} onDone={date => { selectDay(date); setTab('agenda'); close() }}
             onClient={() => setEditor({ type: 'client' })} />
         )}
       </Sheet>

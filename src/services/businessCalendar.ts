@@ -1,6 +1,6 @@
 import type { AppState, BusinessAppointment, BusinessClient } from '../models/types'
 import { addDays, fromISO, isCalendarDate, monthKey, toISO } from '../utils/format'
-import { sameName } from '../utils/text'
+import { normalizeName, sameName } from '../utils/text'
 import { isBusiness } from './profile'
 
 const filled = (value: unknown, max: number): value is string =>
@@ -58,4 +58,26 @@ export function calendarMonth(day: string) {
 export function adjacentCalendarMonth(day: string, delta: number): string {
   const date = fromISO(day)
   return toISO(new Date(date.getFullYear(), date.getMonth() + delta, 1))
+}
+
+/** Retorno da manutenção de cílios: o meio da faixa de duas a três semanas. */
+export const MAINTENANCE_RETURN_DAYS = 21
+
+/**
+ * "Marcar manutenção de novo" já preenchida: o serviço de manutenção que ela
+ * fez por último (senão "Manutenção de cílios"), o valor cobrado da última vez
+ * nesse serviço e a data de retorno contada da última visita. Retorno que já
+ * passou é hoje. Sem valor anterior, o valor fica vazio — nunca um chute.
+ */
+export function nextMaintenance(state: AppState, clientId: string, today: string): { service: string; price?: number; date: string } {
+  const visitas = (state.businessAppointments || [])
+    .filter(a => a && a.clientId === clientId && a.status !== 'cancelled' && a.date <= today)
+    .sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')))
+  const ultimaManutencao = visitas.find(a => /\bmanuten/.test(normalizeName(a.service)))
+  const service = ultimaManutencao?.service || 'Manutenção de cílios'
+  const price = visitas.find(a => sameName(a.service, service) && a.price && a.price > 0)?.price
+    ?? (state.transactions || []).filter(t => t && t.type === 'income' && t.businessClientId === clientId && sameName(t.description, service) && t.date <= today)
+      .sort((a, b) => b.date.localeCompare(a.date))[0]?.amount
+  const retorno = visitas[0] ? addDays(visitas[0].date, MAINTENANCE_RETURN_DAYS) : today
+  return { service, ...(price ? { price } : {}), date: retorno < today ? today : retorno }
 }

@@ -18,6 +18,7 @@ import { hydrateForTest, reducer } from '../../src/store/store'
 import { addDays, fmtBRL, fmtDateShort, fmtNum, fromISO, MESES_PT_BR, monthShortLabel, nowPaymentTime, nowStamp, todayISO, toISO as toISOdate } from '../../src/utils/format'
 import { autonomoRico, motoristaRico } from '../fixtures/richState'
 import { buildState } from './harness'
+import { nextMaintenance } from '../../src/services/businessCalendar'
 import { PALAVRAS_REAIS_PROTEGIDAS, repairStructuralTypos } from '../../src/assistant/semantic/normalize'
 import { guessCategory } from '../../src/data/categories'
 import { normalizeName } from '../../src/utils/text'
@@ -17607,6 +17608,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const gastoFuturo = await pergunta(comConta, 'quanto vou gastar mês que vem?')
     out.push(result('PRV-gasto-do-mes-que-vem', gastoFuturo.slice(0, 240), 'as contas cadastradas que vencem (R$ 120), não "nenhum lançamento"',
       /120,00/.test(gastoFuturo) && !/nenhum lançamento/.test(gastoFuturo) && /dia a dia/.test(gastoFuturo)))
+  }
+
+  // AGD — ficha da cliente (01/12, pedido da dona do salão): "marcar
+  // manutenção de novo" precisa vir pronta — mesmo serviço, mesmo valor, data
+  // de retorno — porque a manutenção de cílios volta a cada duas ou três
+  // semanas e redigitar tudo é o que faz ela não marcar.
+  {
+    const hoje = todayISO()
+    const st = buildState({ profile: 'negocio' })
+    st.businessClients = [{ id: 'billy', name: 'Billy', phone: '219900100193' }, { id: 'ana', name: 'Ana' }]
+    st.businessAppointments = [
+      { id: 'a1', clientId: 'billy', service: 'Extensão de cílios', date: addDays(hoje, -40), price: 150, status: 'completed' },
+      { id: 'a2', clientId: 'billy', service: 'Manutenção de cílios', date: addDays(hoje, -10), price: 80, status: 'completed' },
+      { id: 'a3', clientId: 'billy', service: 'Manutenção de cílios', date: addDays(hoje, -3), price: 90, status: 'cancelled' },
+    ]
+    const proxima = nextMaintenance(st, 'billy', hoje)
+    out.push(result('AGD-manutencao-de-novo-vem-pronta', proxima, 'Manutenção de cílios, R$ 80, 21 dias depois da última feita',
+      proxima.service === 'Manutenção de cílios' && proxima.price === 80 && proxima.date === addDays(hoje, 11)))
+    const atrasada = nextMaintenance({ ...st, businessAppointments: [st.businessAppointments[0]] }, 'billy', hoje)
+    out.push(result('AGD-manutencao-atrasada-e-hoje', atrasada, 'depois da extensão de 40 dias atrás, a manutenção é hoje, sem valor inventado',
+      atrasada.service === 'Manutenção de cílios' && atrasada.date === hoje && atrasada.price === undefined))
+    const nova = nextMaintenance(st, 'ana', hoje)
+    out.push(result('AGD-cliente-sem-historico', nova, 'cliente nova: manutenção hoje, sem valor',
+      nova.service === 'Manutenção de cílios' && nova.date === hoje && nova.price === undefined))
   }
 
   return out
