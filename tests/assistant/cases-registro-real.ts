@@ -133,7 +133,7 @@ export const REGISTRO_REAL: AssistantCase[] = [
   {
     id: 'rr-18', group: 'registroreal', ...naoMotorista,
     messages: ['gastei 45 no mercadinho'],
-    expectActions: [{ kind: 'expense', amount: 45, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 45, category: 'mercado' }],
   },
 
   // ===== Valores enumerados sem descrição própria =====
@@ -152,26 +152,26 @@ export const REGISTRO_REAL: AssistantCase[] = [
     id: 'rr-20', group: 'registroreal', ...naoMotorista,
     // Guarda da vírgula decimal: 1.234,56 é UM valor, não 1.234 e 56.
     messages: ['gastei 1.234,56 no mercado'],
-    expectActions: [{ kind: 'expense', amount: 1234.56, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 1234.56, category: 'mercado' }],
   },
 
   // ===== Substantivo e valor, sem verbo nenhum =====
   {
     id: 'rr-21', group: 'registroreal', ...naoMotorista,
     messages: ['almoço 25'],
-    expectActions: [{ kind: 'expense', amount: 25, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 25, category: 'saidas' }],
   },
   {
     id: 'rr-22', group: 'registroreal', ...naoMotorista,
     messages: ['25 no almoço'],
-    expectActions: [{ kind: 'expense', amount: 25, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 25, category: 'saidas' }],
   },
   {
     id: 'rr-23', group: 'registroreal', ...naoMotorista,
     messages: ['lanche 15 e cafe 5'],
     expectActions: [
-      { kind: 'expense', amount: 15, category: 'alimentacao' },
-      { kind: 'expense', amount: 5, category: 'alimentacao' },
+      { kind: 'expense', amount: 15, category: 'saidas' },
+      { kind: 'expense', amount: 5, category: 'mercado' },
     ],
   },
   {
@@ -223,7 +223,7 @@ export const REGISTRO_REAL: AssistantCase[] = [
     id: 'rr-31', group: 'registroreal', ...naoMotorista,
     // A correção sobre uma proposta na tela continua funcionando.
     messages: ['gastei 100 no mercado', 'na verdade foi 80'],
-    expectActions: [{ kind: 'expense', amount: 80, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 80, category: 'mercado' }],
   },
 
   // ===== Conta que se repete não é gasto de hoje (regra 18) =====
@@ -332,7 +332,7 @@ export const REGISTRO_REAL: AssistantCase[] = [
   {
     id: 'rr-62', group: 'registroreal', ...naoMotorista,
     messages: ['paguei uns 200 no mercado'],
-    expectActions: [{ kind: 'expense', amount: 200, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 200, category: 'mercado' }],
   },
   {
     id: 'rr-63', group: 'registroreal', ...motorista,

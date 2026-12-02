@@ -60,6 +60,15 @@ export default function PendingRecurrings() {
         const open = expanded?.key === key ? expanded.field : undefined
         const alreadyEntered = p.matches.length > 0
         const restante = Math.round((p.rec.amount - (p.received || 0)) * 100) / 100
+        // Luz e água: o cadastrado é só a média. Confirmar sem dizer o valor
+        // gravaria um número que nunca foi pago.
+        const variavel = p.rec.variableAmount === true && !p.received
+        const informar = () => { setExpanded({ key, field: 'amount' }); setValueInput(variavel ? '' : String(restante)) }
+        const salvarValor = () => {
+          const v = parseMoney(valueInput)
+          if (variavel && !(v > 0)) { toast({ text: 'Informe quanto veio a conta.' }); return }
+          registrar(v || restante)
+        }
         const registrar = (amount: number) => confirmar({ kind: 'recurring-confirm', recurringId: p.rec.id,
           occurrenceDate: p.dueDate, amount, ...(alreadyEntered ? { newPaymentConfirmed: true } : {}) }, p.kind)
         return (
@@ -70,7 +79,11 @@ export default function PendingRecurrings() {
             <p className="small muted" style={{ margin: '6px 0 12px' }}>
               {/* Nunca escrever "vence hoje" para uma data passada: o texto sai
                   da data REAL da ocorrência (item 32). */}
-              {simples && !p.received && !alreadyEntered
+              {variavel && !alreadyEntered
+                ? isIncome
+                  ? `${sentenceCase(p.rec.name)} ${p.inDays === 0 ? 'era para hoje' : `era para ${longDate(p.dueDate)}`}. Já caiu? Quanto?`
+                  : `A conta ${sentenceCase(p.rec.name)} ${p.inDays === 0 ? 'vence hoje' : `venceu em ${longDate(p.dueDate)}`}. Já pagou? Quanto veio?`
+                : simples && !p.received && !alreadyEntered
                 ? isIncome
                   ? `${sentenceCase(p.rec.name)} (${fmtBRL(p.rec.amount)}) ${p.inDays === 0 ? 'era para hoje' : `era para ${longDate(p.dueDate)}`}. Já caiu na conta?`
                   : `A conta ${sentenceCase(p.rec.name)} (${fmtBRL(p.rec.amount)}) ${p.inDays === 0 ? 'vence hoje' : `venceu em ${longDate(p.dueDate)}`}. Já pagou?`
@@ -86,7 +99,7 @@ export default function PendingRecurrings() {
                   ? `A conta ${sentenceCase(p.rec.name)}, de ${fmtBRL(p.rec.amount)}, vence hoje. Ela foi paga?`
                   : `A conta ${sentenceCase(p.rec.name)}, de ${fmtBRL(p.rec.amount)}, venceu em ${longDate(p.dueDate)}. Ela foi paga?`}
             </p>
-            <p className="tiny" style={{ margin: '-6px 0 12px' }}>{dueLabel(p.inDays, p.kind)}</p>
+            <p className="tiny" style={{ margin: '-6px 0 12px' }}>{dueLabel(p.inDays, p.kind)}{variavel ? ` · o valor muda todo mês; ${fmtBRL(p.rec.amount)} é a média` : ''}</p>
 
             {p.futurePaymentDate ? (
               <p className="small">O lançamento vinculado tem data futura ({fmtDateShort(p.futurePaymentDate)}). Confira a data em Movimentações.</p>
@@ -107,26 +120,30 @@ export default function PendingRecurrings() {
             ) : open === 'amount' ? (
               <div className="stack">
                 <div className="field">
-                  <label>{alreadyEntered ? 'Valor do novo lançamento (R$)' : 'Valor real (R$)'}</label>
+                  <label>{alreadyEntered ? 'Valor do novo lançamento (R$)' : variavel ? (isIncome ? 'Quanto caiu (R$)' : 'Quanto veio a conta (R$)') : 'Valor real (R$)'}</label>
                   <MoneyInput
                     autoFocus value={valueInput} onChange={setValueInput}
-                    onKeyDown={e => e.key === 'Enter' && registrar(parseMoney(valueInput) || restante)}
+                    onKeyDown={e => e.key === 'Enter' && salvarValor()}
                   />
                 </div>
                 <div className="row" style={{ gap: 8 }}>
-                  <button className="btn btn-primary btn-sm" onClick={() => registrar(parseMoney(valueInput) || restante)}>Salvar</button>
+                  <button className="btn btn-primary btn-sm" onClick={salvarValor}>Salvar</button>
                   <button className="btn btn-ghost btn-sm" onClick={() => setExpanded(null)}>Cancelar</button>
                 </div>
               </div>
             ) : (
               <div className="suggestion-row">
                 {alreadyEntered && <button className="chip active" onClick={() => setExpanded({ key, field: 'links' })}>Vincular lançamento existente</button>}
+                {variavel && !alreadyEntered ? (
+                  <button className="chip active" onClick={informar}>{isIncome ? 'Caiu, informar valor' : 'Paguei, informar valor'}</button>
+                ) : <>
                 <button className={alreadyEntered ? 'chip' : 'chip active'} onClick={() => registrar(restante)}>
                   {alreadyEntered ? (isIncome ? 'Registrar outro recebimento' : 'Registrar outro pagamento')
                     : simples && !p.received ? (isIncome ? 'Sim, caiu' : 'Sim, paguei')
                     : (isIncome ? (p.received ? 'Confirmar o restante' : 'Confirmar recebimento') : 'Confirmar pagamento')}
                 </button>
-                <button className="chip" onClick={() => { setExpanded({ key, field: 'amount' }); setValueInput(String(restante)) }}>{simples ? (isIncome ? 'Caiu outro valor' : 'Paguei outro valor') : 'Alterar valor'}</button>
+                <button className="chip" onClick={informar}>{simples ? (isIncome ? 'Caiu outro valor' : 'Paguei outro valor') : 'Alterar valor'}</button>
+                </>}
                 <button className="chip" onClick={() => adiar(p.rec.id)}>{simples ? 'Ainda não' : 'Adiar'}</button>
                 <button className="chip" onClick={() => naoRecebi(p.rec.id, p.dueDate, p.kind)}>{isIncome ? (p.received ? 'Não recebi o resto' : simples ? 'Não vai cair este mês' : 'Não recebi') : simples ? 'Não vou pagar este mês' : 'Não paguei'}</button>
               </div>

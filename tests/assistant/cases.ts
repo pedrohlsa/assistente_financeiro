@@ -53,7 +53,7 @@ export const CASES: AssistantCase[] = [
   { id: 'ori-04', group: 'origem', ...other, messages: ['gastei 190 de cimento'],
     expectActions: [{ kind: 'expense', amount: 190, category: 'obra', origin: null }] },
   { id: 'ori-05', group: 'origem', ...other, messages: ['gastei 80 no mercado'],
-    expectActions: [{ kind: 'expense', amount: 80, category: 'alimentacao', origin: null }] },
+    expectActions: [{ kind: 'expense', amount: 80, category: 'mercado', origin: null }] },
   { id: 'ori-06', group: 'origem', ...auto, messages: ['paguei 300 de luz da Casa 2'],
     expectActions: [{ kind: 'expense', amount: 300, origin: 'Casa 2' }] },
 
@@ -61,7 +61,7 @@ export const CASES: AssistantCase[] = [
   { id: 'des-01', group: 'despesas', ...driver, messages: ['gastei 40 de gasolina'],
     expectActions: [{ kind: 'fuel', amount: 40 }] },
   { id: 'des-02', group: 'despesas', ...other, messages: ['gastei 250 no mercado'],
-    expectActions: [{ kind: 'expense', amount: 250, category: 'alimentacao' }] },
+    expectActions: [{ kind: 'expense', amount: 250, category: 'mercado' }] },
   { id: 'des-03', group: 'despesas', ...other, messages: ['gastei 190 reais depois comprando cimento'],
     expectActions: [{ kind: 'expense', amount: 190, category: 'obra', description: 'Cimento' }] },
   { id: 'des-04', group: 'despesas', ...other, messages: ['comprei cimento por 190'],
@@ -71,26 +71,26 @@ export const CASES: AssistantCase[] = [
   { id: 'des-06', group: 'despesas', ...other, messages: ['gastei 100.000 na obra'],
     expectActions: [{ kind: 'expense', amount: 100000, category: 'obra' }] },
   { id: 'des-07', group: 'despesas', ...other, messages: ['paguei 120 de internet'],
-    expectActions: [{ kind: 'expense', amount: 120, category: 'assinaturas' }] },
+    expectActions: [{ kind: 'expense', amount: 120, category: 'contas' }] },
   // "gastei X na assinatura" e um gasto avulso; card-charge exige contexto de
   // cartao, senao vira uma recorrencia que o usuario nunca pediu.
   { id: 'des-08', group: 'despesas', ...other, messages: ['gastei R$ 39,90 na assinatura'],
-    expectActions: [{ kind: 'expense', amount: 39.9, category: 'assinaturas' }] },
+    expectActions: [{ kind: 'expense', amount: 39.9, category: 'contas' }] },
   { id: 'des-13', group: 'despesas', ...other, state: oneCard,
     messages: ['tenho uma assinatura de 39,90 no cartão'],
     expectActions: [{ kind: 'card-charge', amount: 39.9 }] },
   { id: 'des-09', group: 'despesas', ...driver, messages: ['gastei 20 de pedágio'],
     expectActions: [{ kind: 'expense', amount: 20, category: 'pedagio' }] },
   { id: 'des-10', group: 'despesas', ...other, messages: ['gastei 60 no cabeleireiro'],
-    expectActions: [{ kind: 'expense', amount: 60, category: 'autocuidado' }] },
+    expectActions: [{ kind: 'expense', amount: 60, category: 'outros-out' }] },
   { id: 'des-11', group: 'despesas', ...other, messages: ['gastei 5.000 na reforma'],
     expectActions: [{ kind: 'expense', amount: 5000, category: 'obra' }] },
   { id: 'des-12', group: 'despesas', ...other, messages: ['torrei 45 no cinema'],
-    expectActions: [{ kind: 'expense', amount: 45, category: 'lazer' }] },
+    expectActions: [{ kind: 'expense', amount: 45, category: 'saidas' }] },
 
   // ======================= 4. NÚMEROS POR EXTENSO =======================
   { id: 'ext-01', group: 'extenso', ...other, messages: ['gastei duzentos reais no mercado'],
-    expectActions: [{ kind: 'expense', amount: 200, category: 'alimentacao' }] },
+    expectActions: [{ kind: 'expense', amount: 200, category: 'mercado' }] },
   { id: 'ext-02', group: 'extenso', ...clt, messages: ['meu salário foi mil seiscentos e vinte e cinco'],
     expectActions: [{ kind: 'income', amount: 1625 }] },
   { id: 'ext-03', group: 'extenso', ...other, messages: ['gastei cinquenta reais'],
@@ -150,7 +150,7 @@ export const CASES: AssistantCase[] = [
   { id: 'mul-02', group: 'multi', ...other,
     messages: ['gastei 79 de gás de cozinha, depois gastei mais 190 de cimento'],
     expectActions: [
-      { kind: 'expense', amount: 79, category: 'casa' },
+      { kind: 'expense', amount: 79, category: 'contas' },
       { kind: 'expense', amount: 190, category: 'obra' },
     ] },
   { id: 'mul-03', group: 'multi', ...clt,
@@ -170,7 +170,7 @@ export const CASES: AssistantCase[] = [
       // Perfil nao-motorista nao tem estrutura de abastecimento: o gasto e real
       // e vira despesa de combustivel, nunca e descartado.
       { kind: 'expense', amount: 40, category: 'combustivel' },
-      { kind: 'expense', amount: 15, category: 'alimentacao' },
+      { kind: 'expense', amount: 15, category: 'saidas' },
     ] },
   { id: 'mul-05b', group: 'multi', ...driver,
     messages: ['gastei 20 de pedágio e 40 de gasolina, 15 de lanche'],
@@ -277,7 +277,7 @@ export const CASES: AssistantCase[] = [
     forbidReply: [/\b99\b/, /uber/i, /\bkm\b/i] },
   { id: 'mix-03', group: 'misto', ...other,
     messages: ['gastei 200 em almoço, quanto ainda tenho de limite para alimentação?'],
-    expectActions: [{ kind: 'expense', amount: 200, category: 'alimentacao' }] },
+    expectActions: [{ kind: 'expense', amount: 200, category: 'saidas' }] },
 
   // ======================= 11. CARTÕES =======================
   { id: 'car-01', group: 'cartoes', ...other, state: oneCard,
@@ -336,13 +336,13 @@ export const CASES: AssistantCase[] = [
     expectActions: [{ kind: 'fuel', amount: 79 }] },
   { id: 'mtn-06', group: 'multiturno', ...other,
     messages: ['gastei 79 de gás', 'gás de cozinha'],
-    expectActions: [{ kind: 'expense', amount: 79, category: 'casa' }] },
+    expectActions: [{ kind: 'expense', amount: 79, category: 'contas' }] },
 
   // ======================= 13. AMBIGUIDADES =======================
   { id: 'amb-01', group: 'ambiguidade', ...driver, messages: ['gastei 79 de gás'],
     expectMode: 'clarify', expectClarification: /cozinha ou gnv/i },
   { id: 'amb-02', group: 'ambiguidade', ...other, messages: ['gastei 79 de gás de cozinha'],
-    expectActions: [{ kind: 'expense', amount: 79, category: 'casa' }] },
+    expectActions: [{ kind: 'expense', amount: 79, category: 'contas' }] },
   { id: 'amb-03', group: 'ambiguidade', ...driver, messages: ['coloquei 79 de GNV'],
     expectActions: [{ kind: 'fuel', amount: 79 }] },
   { id: 'amb-04', group: 'ambiguidade', ...other,

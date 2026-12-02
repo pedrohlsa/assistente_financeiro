@@ -11,7 +11,7 @@ import { businessMovementBucket } from '../../services/profile'
 // somar zero e apresentar como dado real é mentir com número certo (regra 43).
 
 import type { AppState, TxType } from '../../models/types'
-import { catById } from '../../data/categories'
+import { catById, SIMPLE_ONLY_EXPENSES } from '../../data/categories'
 import { addDays, fmtBRL, fromISO, isCalendarDate, monthKey, monthShortLabel, todayISO, toISO } from '../../utils/format'
 import { normalizeName, sentenceCase, singularDoServico, weekdayName } from '../../utils/text'
 import {
@@ -283,10 +283,25 @@ const contem = (alvo: string | undefined, termo: string): boolean => {
   return palavras.length > 1 && palavras.every(p => new RegExp(`(^|\\s)${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(a))
 }
 
+/**
+ * Fora do motorista, "Mercado" também acha o histórico gravado antes da lista
+ * curta existir, pelo NOME dito ("Mercado Central" em Alimentação) — o mesmo
+ * que a busca por lugar achava antes. Padaria e pão continuam onde foram
+ * gravados: o passado não é reinterpretado.
+ */
+function naListaCurta(row: QueryRow, categorias: string[], state: AppState): boolean {
+  if (!row.category || isDriver(state.settings) || row.txType !== 'expense') return false
+  return categorias.some(id => {
+    if (!SIMPLE_ONLY_EXPENSES.includes(id)) return false
+    const nome = (state.categories || []).find(c => c.id === id)?.name
+    return !!nome && (contem(row.label, nome) || contem(row.origin, nome))
+  })
+}
+
 function passa(row: QueryRow, plan: AssistantQueryPlan, state: AppState): boolean {
   const f = plan.filter
   if (f.txType?.length && (!row.txType || !f.txType.includes(row.txType))) return false
-  if (f.categories?.length && (!row.category || !f.categories.includes(row.category))) return false
+  if (f.categories?.length && (!row.category || !(f.categories.includes(row.category) || naListaCurta(row, f.categories, state)))) return false
   if (f.excludeCategories?.length && row.category && f.excludeCategories.includes(row.category)) return false
 
   if (f.text) {

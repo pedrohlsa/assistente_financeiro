@@ -2,6 +2,7 @@
 import { AppState, Insight, Settings, IntervalUnit, ParsedAction, RecurrenceOccurrence, RecurringExpense, Transaction } from '../models/types'
 import { addDays, dateForDayOfMonth, daysInMonth, dueLabel, fmtBRL, fmtNum, fromISO, isCalendarDate, MESES_PT_BR, monthKey, monthShortLabel, stampOf, todayISO, toISO } from '../utils/format'
 import { normalizeName, sentenceCase, weekdayName } from '../utils/text'
+import { nextBusinessDay } from '../utils/holidays'
 import { installmentsThisMonth, monthlyCommitments, installmentsInMonth, chargesInMonth, cardInvoice, directInstallmentPaidAmount, installmentRemaining, invoiceOpenAmount, hasAmbiguousLegacyCardBalance, validPaymentDate } from './cards'
 import { businessMovementBucket, isBusiness, isDriver, RIDE_INCOME_CATEGORIES } from './profile'
 import { docsNeedingAttention } from './vehicleDocs'
@@ -879,7 +880,13 @@ export function forecast30(s: AppState): Forecast {
 }
 
 // ---------- RECORRENTES: próximos vencimentos/entradas (seção 24) ----------
-export interface UpcomingBill { name: string; amount: number; inDays: number; date: string; kind: 'income' | 'expense' }
+export interface UpcomingBill {
+  name: string; amount: number; inDays: number; date: string; kind: 'income' | 'expense'
+  /** Recorrente de origem (para abrir a edição). */
+  id?: string
+  /** Valor que muda todo mês: `amount` é estimativa. */
+  variable?: boolean
+}
 
 /**
  * Data real da ocorrência de um recorrente mensal/anual dentro de um mês.
@@ -969,13 +976,38 @@ export function occurrencesBetween(r: RecurringExpense, from: string, to: string
   // 2025 ainda precisa aparecer numa projeção feita em 2026.
   const first = Math.max(0, elapsed - 1)
   const out: string[] = []
+  const shift = shiftsToBusinessDay(r)
   for (let n = first; n < first + MAX_OCCURRENCES; n++) {
-    const d = occurrenceAt(r, anchor, n)
-    if (d > to) break
-    if (r.endDate && d > r.endDate) break
-    if (d >= from) out.push(d)
+    const nominal = occurrenceAt(r, anchor, n)
+    if (nominal > to) break
+    if (r.endDate && nominal > r.endDate) break
+    // A data DEVIDA é o dia útil: é ela que vira chave da ocorrência, aparece
+    // na tela e decide quando a pergunta "já caiu?" faz sentido.
+    const d = shift ? nextBusinessDay(nominal) : nominal
+    if (d >= from && d <= to) out.push(d)
   }
   return out
+}
+
+/** Só repetição por mês ou ano anda para o dia útil: "a cada 15 dias" é contagem corrida. */
+export function shiftsToBusinessDay(r: RecurringExpense): boolean {
+  if (r.businessDayShift !== true) return false
+  const { unit } = recurrenceStep(r)
+  return unit === 'month' || unit === 'year'
+}
+
+/**
+ * Mesma ocorrência com ou sem o ajuste de dia útil: o registro feito antes de
+ * ligar (ou desligar) a opção continua valendo para aquele vencimento, senão
+ * um aluguel já confirmado no sábado voltaria a ser perguntado na segunda.
+ */
+function sameOccurrence(r: RecurringExpense, saved: string | undefined, date: string): boolean {
+  if (!saved) return false
+  if (saved === date) return true
+  const { unit } = recurrenceStep(r)
+  if (unit !== 'month' && unit !== 'year') return false
+  const gap = Math.abs(fromISO(saved).getTime() - fromISO(date).getTime()) / 86400000
+  return gap <= 6 && nextBusinessDay(saved) === nextBusinessDay(date)
 }
 
 /**
@@ -1013,7 +1045,7 @@ export function describeRecurrence(r: RecurringExpense): string {
 
 /** Situação registrada de uma ocorrência específica (undefined = ainda em aberto). */
 export function occurrenceRecord(r: RecurringExpense, date: string): RecurrenceOccurrence | undefined {
-  const exact = r.occurrences?.find(o => o.date === date)
+  const exact = r.occurrences?.find(o => o.date === date) ?? r.occurrences?.find(o => sameOccurrence(r, o.date, date))
   if (exact) return exact
   if (legacyMonthResolved(r, monthKey(date))) {
     return { date, status: 'confirmed' }
@@ -1033,6 +1065,7 @@ export function recurringOccurrenceState(s: AppState, r: RecurringExpense, date:
   const record = occurrenceRecord(r, date)
   const transaction = (record?.txId ? s.transactions.find(t => t.id === record.txId) : undefined)
     ?? s.transactions.find(t => t.recurringId === r.id && t.occurrenceDate === date)
+    ?? s.transactions.find(t => t.recurringId === r.id && sameOccurrence(r, t.occurrenceDate, date))
   const futurePaymentDate = record?.status !== 'skipped' && transaction && transaction.date > today ? transaction.date : undefined
   return { record, transaction, futurePaymentDate, resolved: !futurePaymentDate && !!(record || transaction) }
 }
@@ -1073,7 +1106,7 @@ export function occurrenceAmount(s: AppState, r: RecurringExpense, dueDate: stri
 export function recurringActiveOn(r: RecurringExpense, iso: string): boolean {
   if (r.active === false) return false
   if (r.startDate && iso < r.startDate) return false
-  if (r.endDate && iso > r.endDate) return false
+  if (r.endDate && iso > (shiftsToBusinessDay(r) ? nextBusinessDay(r.endDate) : r.endDate)) return false
   return true
 }
 
@@ -1093,7 +1126,7 @@ function upcomingFrom(s: AppState, kind: 'expense' | 'income', horizon: number, 
       const amount = occurrenceAmount(s, r, iso, t)
       if (amount <= 0.009) continue
       out.push({
-        name: r.name, amount, date: iso, kind,
+        name: r.name, amount, date: iso, kind, id: r.id, ...(r.variableAmount ? { variable: true } : {}),
         inDays: Math.round((fromISO(iso).getTime() - today.getTime()) / 86400000),
       })
     }
@@ -1411,5 +1444,29 @@ export function notifications(s: AppState): Insight[] {
     }
   }
 
+  return out
+}
+
+/**
+ * Editar a data ou a frequência de uma conta já confirmada não pode reabrir o
+ * que foi resolvido: cada registro passa também para a ocorrência nova do
+ * MESMO mês (repetição por mês ou ano). Em dias e semanas não existe
+ * correspondência segura, e os registros ficam como estão.
+ */
+export function carryResolvedOccurrences(before: RecurringExpense, after: RecurringExpense): RecurrenceOccurrence[] | undefined {
+  const records = before.occurrences
+  if (!records?.length) return records
+  const { unit } = recurrenceStep(after)
+  if (unit !== 'month' && unit !== 'year') return records
+  const out = [...records]
+  for (const o of records) {
+    const mk = monthKey(o.date)
+    const [y, m] = mk.split('-').map(Number)
+    // O mês é o da data NOMINAL: com o ajuste de dia útil, o vencimento do
+    // dia 31 pode ser pago no dia 2 do mês seguinte.
+    const nominal = occurrencesBetween({ ...after, active: true, businessDayShift: false }, `${mk}-01`, toISO(new Date(y, m, 0)))[0]
+    const nova = nominal && (shiftsToBusinessDay(after) ? nextBusinessDay(nominal) : nominal)
+    if (nova && !out.some(x => x.date === nova)) out.push({ ...o, date: nova })
+  }
   return out
 }

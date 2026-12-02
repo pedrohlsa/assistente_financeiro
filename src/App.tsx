@@ -25,6 +25,8 @@ const screens = {
   settings: () => import('./screens/Settings'),
   agenda: () => import('./screens/BusinessAgenda'),
   debts: () => import('./screens/Debts'),
+  properties: () => import('./screens/Properties'),
+  investments: () => import('./screens/Investments'),
 }
 const Transactions = React.lazy(screens.transactions)
 const Chat = React.lazy(screens.chat)
@@ -38,6 +40,8 @@ const Cards = React.lazy(screens.cards)
 const SettingsScreen = React.lazy(screens.settings)
 const BusinessAgenda = React.lazy(screens.agenda)
 const DebtsScreen = React.lazy(screens.debts)
+const PropertiesScreen = React.lazy(screens.properties)
+const InvestmentsScreen = React.lazy(screens.investments)
 
 let prefetched = false
 /** Baixa as telas quando o aparelho estiver ocioso, depois da primeira pintura. */
@@ -93,7 +97,7 @@ function Shell() {
   // Reagenda as notificações de contas/entradas quando algo relevante muda.
   useEffect(() => {
     if (state.settings.onboarded) syncNotifications(state)
-  }, [state.recurring, state.businessAppointments, state.settings.notifications, state.settings.onboarded])
+  }, [state.recurring, state.businessAppointments, state.investments, state.settings.notifications, state.settings.onboarded])
 
   if (Preview && location.pathname==='/dev/componentes') return <React.Suspense fallback={null}><Preview/></React.Suspense>
 
@@ -121,6 +125,9 @@ function Shell() {
           <Route path="/cartoes" element={<Cards />} />
           <Route path="/config" element={<SettingsScreen />} />
           <Route path="/dividas" element={<DebtsScreen />} />
+          {/* Imóveis e investimentos ficam fora do motorista (regra 2). */}
+          <Route path="/imoveis" element={driverMode ? <Navigate to="/" replace /> : <PropertiesScreen />} />
+          <Route path="/investimentos" element={driverMode ? <Navigate to="/" replace /> : <InvestmentsScreen />} />
           <Route path="*" element={<Home />} />
         </Routes>
         </React.Suspense>

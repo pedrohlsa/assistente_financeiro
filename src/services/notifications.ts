@@ -7,6 +7,7 @@ import { upcomingBills, upcomingIncomes } from './calc'
 import { addDays, fromISO } from '../utils/format'
 import { remainingAfterDeposit, unpaidAppointments } from './businessCalendar'
 import { fmtBRL } from '../utils/format'
+import { activeInvestments } from './investments'
 
 // carrega o plugin sob demanda (evita quebrar no ambiente web/preview)
 async function getPlugin() {
@@ -97,6 +98,21 @@ export async function syncNotifications(state: AppState): Promise<void> {
           body: `${nome} ficou de pagar ${fmtBRL(remainingAfterDeposit(a))} de ${a.service}. Já pagou?`,
           schedule: { at: quando, allowWhileIdle: true },
         })
+      }
+    }
+
+    // ----- investimento: 3 dias antes e no dia do vencimento (9h) -----
+    // Dinheiro parado depois do vencimento deixa de render: o aviso é para
+    // colocar para render de novo a tempo.
+    for (const inv of activeInvestments(state.investments)) {
+      if (!inv.maturityDate) continue
+      for (const [dias, titulo, texto] of [
+        [3, '📈 Investimento vence em 3 dias', `${inv.name} vence em ${inv.maturityDate.slice(8, 10)}/${inv.maturityDate.slice(5, 7)}. Já pense onde colocar para render de novo.`],
+        [0, '📈 Investimento vence hoje', `${inv.name} venceu hoje. Coloque para render de novo para o dinheiro não ficar parado.`],
+      ] as const) {
+        const quando = at9am(addDays(inv.maturityDate, -dias))
+        if (quando.getTime() <= now) continue
+        list.push({ id: id++, title: titulo, body: texto, schedule: { at: quando, allowWhileIdle: true } })
       }
     }
 

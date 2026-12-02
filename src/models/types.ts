@@ -130,6 +130,43 @@ export interface Debt {
   createdAt: string
 }
 
+/**
+ * Imóvel do usuário ("Cardoso Quintão") com as unidades dentro ("Apt 201",
+ * "Apt 202"). Não guarda dinheiro: o que entra e sai dele é DERIVADO das
+ * movimentações pela origem ("Cardoso Quintão · Apt 202") ou pelo nome dito
+ * na descrição — o mesmo princípio do aprendizado (regra 37).
+ */
+export interface Property {
+  id: string
+  name: string
+  units?: string[]
+  notes?: string
+  createdAt: string
+}
+
+/**
+ * Aplicação financeira (CDB, conta remunerada). É uma ESTIMATIVA: o app não
+ * tem o CDI do dia e usa o que o usuário informou em `settings.cdiAnnualPct`.
+ * Não entra no saldo em conta nem é receita (regra 20).
+ */
+export interface Investment {
+  id: string
+  name: string
+  amount: number
+  startDate: string
+  maturityDate?: string
+  /** 'cdi': `ratePct` é o % do CDI (160 = 160% do CDI); 'prefixado': % ao ano. */
+  rateKind: 'cdi' | 'prefixado'
+  ratePct: number
+  /** LCI, LCA e afins: sem imposto de renda. */
+  taxFree?: boolean
+  notes?: string
+  redeemedAt?: string
+  /** Aplicação que nasceu do reaplicar desta. */
+  renewedFrom?: string
+  createdAt: string
+}
+
 /** Quem deve ao usuário. Emprestar e receber de volta não é ganho nem gasto (regra 69). */
 export interface Receivable {
   id: string
@@ -248,6 +285,14 @@ export interface RecurringExpense {
   occurrences?: RecurrenceOccurrence[]
   /** "Adiar": não perguntar de novo antes desta data. */
   snoozeUntil?: string
+  /**
+   * Vencimento em fim de semana ou feriado passa para o próximo dia útil
+   * (aluguel, boleto, conta de consumo). Só em repetição por mês ou ano.
+   * Ausente = data seca, como sempre foi.
+   */
+  businessDayShift?: boolean
+  /** O valor muda a cada mês (luz, água): `amount` é uma estimativa, e a confirmação pergunta o valor real. */
+  variableAmount?: boolean
 }
 
 export interface Budget {
@@ -511,6 +556,8 @@ export interface Settings {
    * deixar sinal. Ausente = só "cliente fixa" dispensa. Opcional.
    */
   depositFreeAfterVisits?: number
+  /** CDI ao ano informado pelo usuário (ex.: 14,9). Base das estimativas de investimento. */
+  cdiAnnualPct?: number
   /** Negócio: serviços que ela cadastrou, para escolher com um toque. Opcional. */
   businessServices?: BusinessService[]
   /**
@@ -689,4 +736,6 @@ export interface AppState {
   assistantPreferences?: AssistantPreference[]
   businessClients?: BusinessClient[]
   businessAppointments?: BusinessAppointment[]
+  properties?: Property[]
+  investments?: Investment[]
 }

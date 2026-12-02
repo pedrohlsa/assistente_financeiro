@@ -25,7 +25,8 @@
 
 import type { AppState, ParsedAction } from '../models/types'
 import { preferenceCategoryFor } from './preferences'
-import { usableCategories } from '../data/categories'
+import { SIMPLE_ONLY_EXPENSES, usableCategories } from '../data/categories'
+import { isDriver } from '../services/profile'
 import { fmtBRL, todayISO } from '../utils/format'
 import { adaptiveEnabled, ageInDays, buildPersonalModel } from './personalModel'
 import type { LearnedPattern, MoneyType, PersonalAssistantModel } from './personalModel'
@@ -47,7 +48,9 @@ function categoriaPeloNome(state: AppState, texto: string, kind: ParsedAction['k
   const alvo = normalizeName(texto)
   if (!tipo || !alvo) return undefined
   const semS = (s: string) => s.replace(/s$/, '')
-  return usableCategories(state.categories || []).find(c => c.type === tipo
+  // Só as categorias que ESTE perfil vê: "Mercado" é categoria fora do
+  // motorista, e para o motorista continua sendo só uma palavra.
+  return usableCategories(state.categories || []).find(c => c.type === tipo && !(isDriver(state.settings) && SIMPLE_ONLY_EXPENSES.includes(c.id))
     && !/^outros-/.test(c.id) && semS(normalizeName(c.name)) === semS(alvo))?.id
 }
 

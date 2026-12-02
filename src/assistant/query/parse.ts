@@ -896,6 +896,11 @@ function resolverCategoria(
   const cats = usableCategories(state.categories || []).filter(c => c.type === tipo)
 
   const exata = cats.find(c => normalizeName(c.name) === alvo)
+  // "Mercado" é um LUGAR, mesmo com a categoria Mercado da lista curta: quem
+  // pergunta pelo lugar quer o lugar (ver acima), e é a busca pelo nome que
+  // acha também o histórico gravado como Alimentação. O rótulo de um
+  // lançamento sem descrição é o nome da categoria, então o novo entra junto.
+  if (exata && exata.id === 'mercado') return undefined
   if (exata) return exata.id
   const parcial = cats.find(c => alvo.length >= 4
     && (normalizeName(c.name).includes(alvo) || alvo.includes(normalizeName(c.name))))

@@ -276,6 +276,11 @@ function vocabularioDoUsuario(state: AppState): Set<string> {
   for (const c of state.cards || []) { add(c.name); add(c.institution) }
   for (const g of state.goals || []) add(g.name)
   for (const r of state.recurring || []) { add(r.name); add(r.origin) }
+  // Nome de imóvel, unidade, cliente e aplicação também é dele: "cardoso
+  // quintão" virava "cardoso QUINTA" e o gasto ganhava a data de quinta-feira.
+  for (const p of state.properties || []) { add(p?.name); for (const u of p?.units || []) add(u) }
+  for (const c of state.businessClients || []) add(c?.name)
+  for (const i of state.investments || []) add(i?.name)
   // O histórico é grande; os mais recentes bastam para proteger o vocabulário
   // vivo dele sem varrer anos de lançamento a cada mensagem.
   const txs = (state.transactions || []).slice(-400)

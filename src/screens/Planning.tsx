@@ -3,8 +3,10 @@ import { CategoryIcon } from '../components/CategoryIcon'
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
-import { balanceInformed, budgetUsage, currentBalance, describeRecurrence, forecast30, upcomingBills, upcomingIncomes } from '../services/calc'
-import { dueLabel, fmtBRL } from '../utils/format'
+import { balanceInformed, budgetUsage, currentBalance, describeRecurrence, recurrenceStep, shiftsToBusinessDay, upcomingBills, upcomingIncomes } from '../services/calc'
+import { dueLabel, fmtBRL, fromISO } from '../utils/format'
+
+const diaDaSemana = (iso: string) => fromISO(iso).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '')
 import { sentenceCase } from '../utils/text'
 import { ConfirmDialog, EmptyState, Progress, Sheet, useToast } from '../components/ui'
 import { ListRow } from '../components/design'
@@ -24,6 +26,7 @@ export default function Planning() {
   const [recurringTab, setRecurringTab] = useState<'expense' | 'income'>('expense')
   const [budgetRemoval,setBudgetRemoval]=useState<string>()
   const [removing, setRemoving] = useState<RecurringExpense | null>(null)
+  const [editing, setEditing] = useState<RecurringExpense | null>(null)
   // Fora do motorista: palavras do dia a dia e o limite de gasto só a pedido (regra 2: motorista igual).
   const simples = !isDriver(state.settings)
   const [verLimites, setVerLimites] = useState(false)
@@ -36,6 +39,11 @@ export default function Planning() {
   const entradasPrevistas = incomes.reduce((a, b) => a + b.amount, 0)
   const saidasPrevistas = bills.reduce((a, b) => a + b.amount, 0)
   const saldoEstimado = saldoAtual + entradasPrevistas - saidasPrevistas
+  const [aba, setAba] = useState<'income' | 'expense'>(() => incomes.length || !bills.length ? 'income' : 'expense')
+  const cadastradas = state.recurring.filter(r => (r.kind || 'expense') === aba)
+  // Cadastradas antes da opção de dia útil existir: pergunta uma vez.
+  const semDiaUtil = simples ? state.recurring.filter(r => r.businessDayShift === undefined && r.active !== false
+    && ['month', 'year'].includes(recurrenceStep(r).unit)) : []
 
   return (
     <div className="fade-slide">
@@ -70,6 +78,54 @@ export default function Planning() {
         </p>
       </div>
 
+      {simples ? <>
+        {/* Fora do motorista: entra e sai em abas separadas, com a cor do
+            resumo acima (verde entra, vermelho sai), e todo item abre a edição. */}
+        {semDiaUtil.length > 0 && (
+          <div className="card" style={{ marginTop: 14, background: 'var(--accent-soft)', borderColor: 'transparent' }}>
+            <p className="small" style={{ margin: 0 }}>Conta ou aluguel que vence em sábado, domingo ou feriado pode ser pago no próximo dia útil. Quer usar isso {semDiaUtil.length === 1 ? 'na que já está cadastrada' : `nas ${semDiaUtil.length} que já estão cadastradas`}?</p>
+            <div className="row" style={{ gap: 8, marginTop: 10 }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => {
+                for (const r of semDiaUtil) dispatch({ type: 'updateRecurring', id: r.id, patch: { businessDayShift: true } })
+                toast({ text: 'Pronto: vencimento em fim de semana ou feriado passa para o próximo dia útil.' })
+              }}>Sim, usar dia útil</button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
+                for (const r of semDiaUtil) dispatch({ type: 'updateRecurring', id: r.id, patch: { businessDayShift: false } })
+              }}>Não</button>
+            </div>
+          </div>
+        )}
+        <div className="chips" style={{ margin: '16px 0 12px' }}>
+          <button className={`chip ${aba === 'income' ? 'active' : ''}`} onClick={() => setAba('income')}>Vai entrar ({incomes.length})</button>
+          <button className={`chip ${aba === 'expense' ? 'active' : ''}`} onClick={() => setAba('expense')}>Vai sair ({bills.length})</button>
+        </div>
+        <div className="section-title"><h2>{aba === 'income' ? 'O que entra nos próximos 30 dias' : 'O que vence nos próximos 30 dias'}</h2></div>
+        <section className="card">
+          {(aba === 'income' ? incomes : bills).map((x, i) => {
+            const rec = state.recurring.find(r => r.id === x.id)
+            return <ListRow key={x.name + x.date + i} icon={aba === 'income' ? <ArrowDownLeft/> : <ArrowUpRight/>}
+              title={sentenceCase(x.name)} subtitle={`${dueLabel(x.inDays, x.kind)} · ${diaDaSemana(x.date)}${x.variable ? ' · valor muda' : ''}`}
+              value={<span className={aba === 'income' ? 'amount-pos mono-num' : 'amount-neg mono-num'}>{aba === 'income' ? '+ ' : '− '}{x.variable ? '≈ ' : ''}{fmtBRL(x.amount)}</span>}
+              onClick={rec ? () => setEditing(rec) : undefined} />
+          })}
+          {!(aba === 'income' ? incomes : bills).length && <EmptyState scene="planejamento"
+            text={aba === 'income' ? 'Nenhum dinheiro previsto para os próximos 30 dias.' : 'Nenhuma conta vence nos próximos 30 dias.'}
+            cta={aba === 'income' ? 'Cadastrar uma entrada' : 'Cadastrar uma conta'} onCta={() => aba === 'income' ? setIncomeOpen(true) : setBillOpen(true)} />}
+        </section>
+        {cadastradas.length > 0 && <>
+          <div className="section-title"><h2>{aba === 'income' ? 'Entradas cadastradas' : 'Contas cadastradas'} ({cadastradas.length})</h2></div>
+          <section className="card">
+            {cadastradas.map(r => (
+              <ListRow key={r.id} icon={aba === 'income' ? <ArrowDownLeft/> : <ArrowUpRight/>}
+                title={sentenceCase(r.name)}
+                subtitle={`${describeRecurrence(r)}${shiftsToBusinessDay(r) ? ', ou o próximo dia útil' : ''}${r.origin ? ` · ${r.origin}` : ''}`}
+                value={<span className={aba === 'income' ? 'amount-pos mono-num' : 'amount-neg mono-num'}>{r.variableAmount ? '≈ ' : ''}{fmtBRL(r.amount)}</span>}
+                onClick={() => setEditing(r)} />
+            ))}
+            <p className="tiny" style={{ margin: '8px 0 0' }}>Toque em um item para editar ou apagar.</p>
+          </section>
+        </>}
+      </> : <>
       <div className="section-title"><h2>{simples ? 'O que vence e o que entra' : 'Linha do tempo'}</h2></div>
       <section className="card">{[...incomes.map(x=>({...x,incoming:true})),...bills.map(x=>({...x,incoming:false}))].sort((a,b)=>a.inDays-b.inDays).map((x,i)=><ListRow key={x.name+i} icon={x.incoming?<ArrowDownLeft/>:<ArrowUpRight/>} title={sentenceCase(x.name)} subtitle={dueLabel(x.inDays,x.incoming?'income':'expense')} value={fmtBRL(x.amount)}/>)}{!incomes.length&&!bills.length&&<EmptyState scene="planejamento" text="Nenhum vencimento nos próximos 30 dias." cta={simples ? 'Cadastrar uma conta' : 'Planejar uma conta'} onCta={()=>setBillOpen(true)}/>}</section>
       {/* CONTAS E ENTRADAS RECORRENTES — áreas separadas para não misturar conceitos. */}
@@ -137,6 +193,7 @@ export default function Planning() {
         </div>
       )}
 
+      </>}
       {/* ORÇAMENTOS (seção 26). Fora do motorista é ferramenta opcional: só
           aparece aberta para quem já criou um limite ou pediu para ver. */}
       {simples && !verLimites && state.budgets.length === 0 && (
@@ -173,6 +230,10 @@ export default function Planning() {
 
       <Sheet open={billOpen} onClose={() => setBillOpen(false)} title={simples ? 'Conta que vence todo mês' : 'Nova conta a pagar'}><RecurringForm onDone={() => setBillOpen(false)} defaultKind="expense" lockKind /></Sheet>
       <Sheet open={incomeOpen} onClose={() => setIncomeOpen(false)} title={simples ? 'Dinheiro que entra todo mês' : 'Nova entrada recorrente'}><RecurringForm onDone={() => setIncomeOpen(false)} defaultKind="income" lockKind /></Sheet>
+      <Sheet open={!!editing} onClose={() => setEditing(null)} title={editing?.kind === 'income' ? 'Editar entrada' : 'Editar conta'}>
+        {editing && <RecurringForm key={editing.id} recurring={editing} lockKind onDone={() => setEditing(null)}
+          onRemove={() => { setRemoving(editing); setEditing(null) }} />}
+      </Sheet>
       <Sheet open={budgetOpen} onClose={() => setBudgetOpen(false)} title={simples ? 'Novo limite de gasto' : 'Novo orçamento'}><BudgetForm onDone={() => setBudgetOpen(false)} /></Sheet>
       <ConfirmDialog open={!!budgetRemoval} title={simples ? 'Apagar este limite?' : 'Excluir orçamento?'} onClose={()=>setBudgetRemoval(undefined)} actions={[{label:simples ? 'Apagar limite' : 'Excluir orçamento',tone:'danger',onClick:()=>{if(budgetRemoval)dispatch({type:'removeBudget',id:budgetRemoval});setBudgetRemoval(undefined)}}]}/>
       <ConfirmDialog

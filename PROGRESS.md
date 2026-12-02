@@ -9024,3 +9024,46 @@ Entregue (cada item com teste no fim de `runAdversarialReal()` e conferido na te
 - Erro "não consegui falar com o assistente por IA": nesta máquina não há `.env`
   com `DEEPSEEK_API_KEY`, então no servidor de dev toda frase não entendida
   localmente falha no remoto. No APK o remoto vai pela Vercel.
+
+## Pedidos de 02/12 — quarta parte (imóveis, dia útil, categorias, investimentos)
+
+- **Vencimento em dia útil** (`utils/holidays.ts`): conta e aluguel com
+  `RecurringExpense.businessDayShift` passam do sábado, domingo ou feriado
+  bancário nacional (Carnaval, Sexta-feira Santa, Corpus Christi, 31/12 e os
+  fixos) para o próximo dia útil. Só repetição por mês ou ano. A data DEVIDA sai
+  de `occurrencesBetween` e vira a chave da ocorrência; ligar ou desligar a opção
+  não reabre mês já confirmado (`sameOccurrence`). Novas contas fora do
+  motorista nascem com a opção ligada; as antigas recebem uma pergunta única no
+  Planejamento ("Sim, usar dia útil" / "Não"). Feriado municipal fica de fora.
+- **Conta de valor que muda** (`variableAmount`): luz e água guardam a média; o
+  card de confirmação pergunta "quanto veio" e o chat ("paguei a luz") pede o
+  valor em vez de gravar a média.
+- **Editar conta e entrada de todo mês**: toque na linha abre a edição (nome,
+  valor, categoria, origem, frequência, data, dia útil, valor que muda) e o
+  apagar. Mudar o dia de uma conta já paga leva o pagamento junto
+  (`carryResolvedOccurrences`).
+- **Planejamento fora do motorista**: abas "Vai entrar" / "Vai sair" com verde e
+  vermelho, e a lista de cadastradas da mesma aba. O motorista continua igual.
+- **Lista curta de categorias fora do motorista**: Casa, Contas, Obra e
+  construção, Lazer e saídas, Mercado, Compras, Viagem, Imóvel e investimento,
+  Outros. Alimentação, Lazer, Assinaturas e Autocuidado somem dos seletores mas
+  continuam no histórico. O parser e a IA remota ainda falam a lista longa: a
+  tradução acontece em `validateAction` (`simpleExpenseCategory`, em
+  `contracts.ts` porque o servidor importa sem empacotador). Comida é Mercado,
+  exceto comer fora (Lazer e saídas). Consulta por "mercado" continua sendo
+  LUGAR e acha o histórico antigo pelo nome. Motorista sem mudança (bloco `LC-`).
+- **Imóveis** (`services/properties.ts`, tela `/imoveis`): imóvel com unidades
+  (Apt 200, 201…). O painel (mês ou 12 meses) é DERIVADO das movimentações pela
+  origem ("Cardoso Quintão · Apt 202") ou pelo nome do imóvel na descrição:
+  entrou, saiu, por unidade, "o imóvel todo", gasto por categoria, previsto em
+  30 dias. Formulários ganharam o seletor de imóvel e unidade. Nome genérico
+  ("Casa") só vale pela origem escolhida.
+- **Corretor de digitação**: "cardoso quintão" virava "cardoso QUINTA" e o gasto
+  ganhava a data de quinta-feira. Nome de imóvel, unidade, cliente e
+  investimento entram no vocabulário protegido (regra 68).
+- **Investimentos** (`services/investments.ts`, tela `/investimentos`): valor,
+  % do CDI ou prefixado, aplicação e vencimento. Estimativa por dia útil (252)
+  com o CDI que o usuário informa (`settings.cdiAnnualPct`), IR regressivo e
+  IOF, sem CDI não chuta. Aviso no celular 3 dias antes e no dia; "Reaplicar"
+  cria a aplicação nova com o líquido estimado e manda a anterior para o
+  histórico. Não entra no saldo em conta nem na receita.

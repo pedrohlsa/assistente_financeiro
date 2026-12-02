@@ -7,13 +7,15 @@ import {
   AppState, Transaction, WorkSession, FuelRecord, MaintenanceItem, FinancialGoal,
   Deficit, RecurringExpense, RecurrenceOccurrence, Budget, ChatMessage, ProposedAction, Settings, Vehicle, ParsedAction, Category,
   CreditCard, InstallmentPlan, Installment, CardPayment, RecurringCardCharge,
-  AssistantJournalEntry, AssistantPreference, BusinessClient, BusinessAppointment, VehicleDoc, Debt, Receivable,
+  AssistantJournalEntry, AssistantPreference, BusinessClient, BusinessAppointment, VehicleDoc, Debt, Receivable, Property, Investment,
 } from '../models/types'
 import { DEFAULT_CATEGORIES, mergeDefaultCategories } from '../data/categories'
 import { businessClientError, businessAppointmentError, linkDeposits, validBusinessClient, validBusinessAppointment } from '../services/businessCalendar'
 import { buildDemoData } from '../data/demo'
 import { validVehicleDoc } from '../services/vehicleDocs'
 import { validDebt, validReceivable } from '../services/debts'
+import { validProperty } from '../services/properties'
+import { validInvestment } from '../services/investments'
 import { addDays, monthKey, nowPaymentTime, nowStamp, nowTime, todayISO, uid } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
 import { DEFAULT_WORK_DAYS, defaultIncomeCategory, isBusiness, isLegacyBusinessProfile, normalizeProfile } from '../services/profile'
@@ -90,6 +92,8 @@ function normalizeState(raw: any): AppState {
   settings.businessServices = servicos?.length ? servicos : undefined
   const visitas = settings.depositFreeAfterVisits
   settings.depositFreeAfterVisits = typeof visitas === 'number' && Number.isInteger(visitas) && visitas >= 1 && visitas <= 50 ? visitas : undefined
+  const cdi = settings.cdiAnnualPct
+  settings.cdiAnnualPct = typeof cdi === 'number' && Number.isFinite(cdi) && cdi > 0 && cdi <= 100 ? cdi : undefined
   return {
     ...initialState,
     ...raw,
@@ -107,6 +111,8 @@ function normalizeState(raw: any): AppState {
     vehicleDocs: Array.isArray(raw?.vehicleDocs) ? savedObjects<VehicleDoc>(raw.vehicleDocs).filter(validVehicleDoc) : undefined,
     debts: Array.isArray(raw?.debts) ? savedObjects<Debt>(raw.debts).filter(validDebt) : undefined,
     receivables: Array.isArray(raw?.receivables) ? savedObjects<Receivable>(raw.receivables).filter(validReceivable) : undefined,
+    properties: Array.isArray(raw?.properties) ? savedObjects<Property>(raw.properties).filter(validProperty) : undefined,
+    investments: Array.isArray(raw?.investments) ? savedObjects<Investment>(raw.investments).filter(validInvestment) : undefined,
     goals: savedObjects(raw?.goals),
     deficits: savedObjects(raw?.deficits),
     recurring: savedObjects(raw?.recurring),
@@ -173,6 +179,10 @@ export type Action =
   | { type: 'addMaintenance'; m: MaintenanceItem }
   | { type: 'saveVehicleDoc'; doc: VehicleDoc }
   | { type: 'saveDebt'; debt: Debt }
+  | { type: 'saveProperty'; property: Property }
+  | { type: 'removeProperty'; id: string }
+  | { type: 'saveInvestment'; investment: Investment }
+  | { type: 'removeInvestment'; id: string }
   | { type: 'removeDebt'; id: string }
   | { type: 'payDebt'; id: string; amount: number; date: string; txId: string }
   | { type: 'undoDebtPayment'; id: string; paymentId: string }
@@ -348,6 +358,10 @@ function baseReducer(s: AppState, a: Action): AppState {
     case 'saveVehicleDoc': return validVehicleDoc(a.doc) ? { ...s, vehicleDocs: saveById(s.vehicleDocs || [], a.doc) } : s
     case 'removeVehicleDoc': return { ...s, vehicleDocs: (s.vehicleDocs || []).filter(d => d.id !== a.id) }
     case 'saveDebt': return validDebt(a.debt) ? { ...s, debts: saveById(s.debts || [], a.debt) } : s
+    case 'saveProperty': return validProperty(a.property) ? { ...s, properties: saveById(s.properties || [], a.property) } : s
+    case 'removeProperty': return { ...s, properties: (s.properties || []).filter(p => p.id !== a.id) }
+    case 'saveInvestment': return validInvestment(a.investment) ? { ...s, investments: saveById(s.investments || [], a.investment) } : s
+    case 'removeInvestment': return { ...s, investments: (s.investments || []).filter(i => i.id !== a.id) }
     case 'removeDebt': return { ...s, debts: (s.debts || []).filter(d => d.id !== a.id) }
     case 'payDebt': {
       // Pagar a parcela: a dívida diminui e a saída de caixa vira despesa, no
@@ -442,6 +456,8 @@ function baseReducer(s: AppState, a: Action): AppState {
         ...(a.state.vehicleDocs && { vehicleDocs: byId(s.vehicleDocs || [], savedObjects<VehicleDoc>(a.state.vehicleDocs).filter(validVehicleDoc)) }),
         ...(a.state.debts && { debts: byId(s.debts || [], savedObjects<Debt>(a.state.debts).filter(validDebt)) }),
         ...(a.state.receivables && { receivables: byId(s.receivables || [], savedObjects<Receivable>(a.state.receivables).filter(validReceivable)) }),
+        ...(a.state.properties && { properties: byId(s.properties || [], savedObjects<Property>(a.state.properties).filter(validProperty)) }),
+        ...(a.state.investments && { investments: byId(s.investments || [], savedObjects<Investment>(a.state.investments).filter(validInvestment)) }),
         goals: byId(s.goals, a.state.goals),
         deficits: byId(s.deficits, a.state.deficits),
         recurring: byId(s.recurring, a.state.recurring),

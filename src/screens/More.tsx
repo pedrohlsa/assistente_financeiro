@@ -1,4 +1,4 @@
-import { CalendarDays, CarFront, ChevronRight, CreditCard, Download, HandCoins, Radar, Settings, ShieldCheck, Target } from 'lucide-react'
+import { Building2, CalendarDays, CarFront, ChevronRight, CreditCard, Download, HandCoins, Radar, Settings, ShieldCheck, Target, TrendingUp } from 'lucide-react'
 import { Avatar } from '../components/design'
 // Aba "Mais" — hub de navegação (seção 4). Cada atalho mostra um dado vivo do
 // usuário no lugar de uma descrição fixa: o que vence, a fatura aberta, a
@@ -11,7 +11,9 @@ import { cardsOverview } from '../services/cards'
 import { isBusiness, isDriver } from '../services/profile'
 import { backupStatus, backupStatusText } from '../services/backupReminder'
 import { cardDebts, debtSummary, receivableSummary } from '../services/debts'
+import { activeInvestments } from '../services/investments'
 import { RideOverlayStatus, rideOverlay, rideOverlayAvailable } from '../services/rideOverlay'
+import { sentenceCase } from '../utils/text'
 import { addDays, fmtBRL, fmtNum, fromISO, todayISO } from '../utils/format'
 import { useToast } from '../components/ui'
 
@@ -106,6 +108,10 @@ export default function More() {
     : proximaTroca ? (proximaTroca.falta > 0 ? `${proximaTroca.nome}: troca em ${fmtNum(proximaTroca.falta, 0)} km` : `${proximaTroca.nome}: troca vencida`)
       : costs.total > 0 ? `Custo de ${fmtBRL(costs.total)}/km` : `${state.vehicle.brand} ${state.vehicle.model}`.trim()
 
+  const imoveis = state.properties || []
+  const investimentos = activeInvestments(state.investments)
+  const investimentoVencido = investimentos.find(i => i.maturityDate && i.maturityDate <= hoje)
+
   return (
     <div className="fade-slide more">
       <header className="more-profile">
@@ -149,6 +155,20 @@ export default function More() {
           <span className="more-tile-title">{driver ? 'Dívidas e empréstimos' : 'Quem eu devo e quem me deve'}</span>
           <span className="more-tile-live">{dividas}</span>
         </Link>
+        {!driver && !isBusiness(state.settings) && (
+          <Link to="/imoveis" className="card tappable more-tile">
+            <span className="more-ic"><Building2 /></span>
+            <span className="more-tile-title">Imóveis</span>
+            <span className="more-tile-live">{imoveis.length === 0 ? 'Cadastre seus imóveis' : imoveis.length === 1 ? '1 imóvel' : `${imoveis.length} imóveis`}</span>
+          </Link>
+        )}
+        {!driver && (
+          <Link to="/investimentos" className="card tappable more-tile">
+            <span className="more-ic"><TrendingUp /></span>
+            <span className="more-tile-title">Investimentos</span>
+            <span className={`more-tile-live ${investimentoVencido ? 'warn' : ''}`}>{investimentos.length === 0 ? 'Nenhum cadastrado' : investimentoVencido ? `${sentenceCase(investimentoVencido.name)} venceu` : `${fmtBRL(investimentos.reduce((n, i) => n + i.amount, 0))} aplicados`}</span>
+          </Link>
+        )}
         {isBusiness(state.settings) && <Link to="/metas" className="card tappable more-tile"><span className="more-ic"><Target/></span><span className="more-tile-title">Metas</span><span className="more-tile-live">{state.goals.length === 0 ? 'Nenhuma meta ainda' : state.goals.length === 1 ? '1 meta' : `${state.goals.length} metas`}</span></Link>}
         {driver && (
           <Link to="/veiculo" className="card tappable more-tile more-tile-wide">

@@ -3635,6 +3635,14 @@ function resolveRecurringStatement(
     return { note: 'Já encontrei um registro para essa conta fixa. Se você pagou outra ocorrência, diga o vencimento ou a origem dessa conta.' }
   }
   if (!matches.pending.length) return { note: 'Não encontrei vencimento em aberto para essa conta fixa no período informado.' }
+  // Luz e água: o cadastrado é só a média. Sem o valor dito, confirmar
+  // gravaria um número que nunca foi pago.
+  const variavel = payment.amount === undefined && matches.pending.length === 1 && matches.pending[0].rec.variableAmount === true
+    ? matches.pending[0].rec : undefined
+  if (variavel) {
+    const nome = sentenceCase(variavel.name)
+    return { note: `${nome} muda de valor todo mês (a média cadastrada é ${fmtBRL(variavel.amount)}). Quanto ${payment.kind === 'income' ? 'caiu' : 'veio'}? Diga, por exemplo: "${payment.kind === 'income' ? 'recebi' : 'paguei'} 130 ${payment.kind === 'income' ? 'de' : 'da'} ${nome.toLowerCase()}".` }
+  }
 
   const paid = reference ? findDate(text.slice(0, reference.index), today) : null
   const date = reference ? (paid?.kind === 'date' ? paid.date : undefined) : payment.date

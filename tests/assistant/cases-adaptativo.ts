@@ -208,14 +208,14 @@ export const ADAPTATIVO: AssistantCase[] = [
     // "Zé da esquina" não está em lista de palavra-chave nenhuma, mas o
     // usuário já disse três vezes o que é.
     messages: ['gastei 30 no ze da esquina'],
-    expectActions: [{ kind: 'expense', amount: 30, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 30, category: 'mercado' }],
   },
   {
     id: 'ad-02', group: 'adaptativo', ...other, state: historicoRaro,
     // UM lançamento não vira regra: "padaria" continua vindo da lista genérica
     // (alimentação), não do único registro em lazer.
     messages: ['gastei 15 na padaria'],
-    expectActions: [{ kind: 'expense', amount: 15, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 15, category: 'mercado' }],
   },
 
   // ===== O histórico do usuário ganha da lista genérica =====
@@ -230,7 +230,7 @@ export const ADAPTATIVO: AssistantCase[] = [
     id: 'ad-04', group: 'adaptativo', ...other,
     // Sem histórico, a lista genérica continua valendo.
     messages: ['gastei 50 no mercado'],
-    expectActions: [{ kind: 'expense', amount: 50, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 50, category: 'mercado' }],
   },
 
   // ===== A grafia é a do usuário, não a que ele digitou com pressa =====
@@ -256,7 +256,7 @@ export const ADAPTATIVO: AssistantCase[] = [
     // mesma grafia e mesma categoria —, senão o histórico se divide em dois
     // lugares parecidos e o próprio aprendizado enfraquece.
     messages: ['gastei no ze da esquina', '35'],
-    expectActions: [{ kind: 'expense', amount: 35, description: 'Zé da esquina', category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 35, description: 'Zé da esquina', category: 'mercado' }],
   },
 
   // ===== Valor muito fora do padrão do usuário: AVISAR, nunca bloquear =====
@@ -307,7 +307,7 @@ export const ADAPTATIVO: AssistantCase[] = [
     // Cinco lançamentos de janeiro em lazer, três de julho em alimentação.
     // Contagem crua diz lazer. A vida dele hoje diz alimentação.
     messages: ['gastei 35 no bar do tião'],
-    expectActions: [{ kind: 'expense', amount: 35, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 35, category: 'saidas' }],
   },
   {
     id: 'ad-12', group: 'adaptativo', ...other, state: historicoFossil,
@@ -333,7 +333,7 @@ export const ADAPTATIVO: AssistantCase[] = [
       ] as any,
     },
     messages: ['gastei 35 no bar do tião'],
-    expectActions: [{ kind: 'expense', amount: 35, category: 'lazer' }],
+    expectActions: [{ kind: 'expense', amount: 35, category: 'saidas' }],
   },
 
   // ----- A4: palavra genérica isolada não identifica lugar nenhum ----------
@@ -349,7 +349,7 @@ export const ADAPTATIVO: AssistantCase[] = [
     // aprender por ela fazia "comida na casa da minha mãe" virar categoria
     // Casa, com evidência FORTE o bastante para contrariar a lista genérica.
     messages: ['gastei 60 com comida na casa da minha mãe'],
-    expectActions: [{ kind: 'expense', amount: 60, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 60, category: 'mercado' }],
   },
   {
     id: 'ad-15', group: 'adaptativo', ...other,
@@ -362,7 +362,7 @@ export const ADAPTATIVO: AssistantCase[] = [
     // "Mercado livre" é um lugar. "mercado" é outro. O que identifica é a
     // FRASE inteira, não a palavra solta que as duas compartilham.
     messages: ['gastei 80 no mercado'],
-    expectActions: [{ kind: 'expense', amount: 80, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 80, category: 'mercado' }],
   },
 
   // ----- A6: a origem também tem a grafia do usuário -----------------------
@@ -431,7 +431,7 @@ export const ADAPTATIVO: AssistantCase[] = [
     id: 'ad-18', group: 'adaptativo', ...clt, state: cltDoMercado,
     // Mesmo texto de ad-03, história diferente: aqui mercado é alimentação.
     messages: ['gastei 50 no mercado'],
-    expectActions: [{ kind: 'expense', amount: 50, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 50, category: 'mercado' }],
   },
   {
     id: 'ad-19', group: 'adaptativo', ...other, state: outroDaCasa1,
@@ -475,7 +475,7 @@ export const ADAPTATIVO: AssistantCase[] = [
     // Mesmo estado de ad-03. Com o aprendizado desligado, vale a lista
     // genérica — e nada mais muda: valor, data e tipo são os mesmos.
     messages: ['gastei 50 no mercado'],
-    expectActions: [{ kind: 'expense', amount: 50, category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 50, category: 'mercado' }],
   },
   {
     id: 'ad-23', group: 'adaptativo', ...other,

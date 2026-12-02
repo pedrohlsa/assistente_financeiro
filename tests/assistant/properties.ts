@@ -1527,7 +1527,10 @@ export async function runProperties(): Promise<PropertyReport> {
   // aprendizado ser o DAQUELE backup — sem migração e sem cache sobrevivente.
   check(r, 'nada é aprendido de fábrica, e o aprendizado morre com o estado', () => {
     const vazio = buildState()
-    const frases = ['Mercado', 'Zé da esquina', 'Posto do Tião', 'Uber', 'Gasolina', 'Casa 1', 'Padaria']
+    // "Mercado" virou NOME de categoria fora do motorista (02/12/2026): o nome
+    // de uma categoria dele é a categoria, e isso não é aprendizado. O lugar
+    // genérico continua sem nada aprendido.
+    const frases = ['Mercadinho', 'Zé da esquina', 'Posto do Tião', 'Uber', 'Gasolina', 'Casa 1', 'Padaria']
     for (const f of frases) {
       for (const tipo of ['income', 'expense'] as const) {
         const out: any = withLearnedCategory(vazio, { kind: tipo, amount: 10, description: f } as any, TODAY)

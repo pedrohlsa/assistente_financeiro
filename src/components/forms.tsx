@@ -7,18 +7,23 @@ import { findGoalByExactName, useStore } from '../store/store'
 import { ConfirmDialog, MoneyInput, useToast } from './ui'
 import { Budget, CategoryType, FinancialGoal, FuelRecord, IntervalUnit, MaintenanceItem, RecurringExpense, Transaction } from '../models/types'
 import { addDays, formatMoneyInput, fromISO, nowPaymentTime, parseMoney, todayISO, uid, fmtBRL } from '../utils/format'
-import { describeRecurrence, occurrencesBetween } from '../services/calc'
+import { carryResolvedOccurrences, describeRecurrence, occurrencesBetween, recurrenceAnchor, recurrenceStep } from '../services/calc'
 import { validPaymentDate } from '../services/cards'
 import { sentenceCase } from '../utils/text'
-import { guessCategory, initialCategory, profileCategories } from '../data/categories'
+import { guessCategory, initialCategory, profileCategories, simpleExpenseCategory } from '../data/categories'
 import { defaultIncomeCategory, isBusiness, isDriver } from '../services/profile'
 import { goalFeasibility } from '../services/goalFeasibility'
 import { GoalPaceNotice } from './GoalPaceNotice'
+import { PropertyPicker } from './PropertyPicker'
 
 const PAYMENTS = ['Dinheiro', 'Pix', 'Débito', 'Crédito', 'Outro']
 
 /** `service`: o "Fiz um atendimento" da tela inicial do salão — entrada em Atendimentos, com serviço e cliente. */
-export function TransactionForm({ type: initialType, onDone, service }: { type?: CategoryType; onDone: () => void; service?: boolean }) {
+export function TransactionForm({ type: initialType, onDone, service, presetOrigin }: {
+  type?: CategoryType; onDone: () => void; service?: boolean
+  /** Aberto de dentro de um imóvel: a origem já vem preenchida. */
+  presetOrigin?: string
+}) {
   const { state, dispatch } = useStore()
   const toast = useToast()
   const driverMode = isDriver(state.settings)
@@ -27,7 +32,7 @@ export function TransactionForm({ type: initialType, onDone, service }: { type?:
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState('')
   const [description, setDescription] = useState('')
-  const [origin, setOrigin] = useState('')
+  const [origin, setOrigin] = useState(presetOrigin || '')
   const [date, setDate] = useState(todayISO())
   const [payment, setPayment] = useState('Pix')
   const [note, setNote] = useState('')
@@ -41,7 +46,9 @@ export function TransactionForm({ type: initialType, onDone, service }: { type?:
   const clienteDe = (clientId: string) => (state.businessClients || []).find(c => c.id === clientId)?.name
 
   const cats = profileCategories(state.categories, state.settings, type)
-  const guess = description ? guessCategory(description, type) : undefined
+  const palpite = description ? guessCategory(description, type) : undefined
+  const guess = palpite && type === 'expense' && !driverMode
+    ? simpleExpenseCategory(palpite, description, id => cats.some(c => c.id === id)) : palpite
   const suggested = cats.some(c => c.id === guess) ? guess : undefined
   const today = todayISO()
   const dateValid = validPaymentDate(date, today)
@@ -117,6 +124,7 @@ export function TransactionForm({ type: initialType, onDone, service }: { type?:
           </div>
         </div>
       )}
+      {!service && !businessMode && <PropertyPicker origin={origin} onChange={setOrigin} />}
       <div className="field">
         <label>{origemRotulo}</label>
         <input aria-label={origemRotulo} className="input" placeholder={service || (businessMode && type === 'income') ? 'ex.: Joana' : type === 'income' ? 'ex.: Casa 1, Cliente João, Empresa X' : 'ex.: Casa 1'} value={origin} onChange={e => setOrigin(e.target.value)} />
@@ -377,19 +385,33 @@ const UNIT_LABEL: Record<IntervalUnit, string> = { day: 'dias', week: 'semanas',
 const legacyFrequency = (unit: IntervalUnit): RecurringExpense['frequency'] =>
   unit === 'week' || unit === 'day' ? 'weekly' : unit === 'year' ? 'yearly' : 'monthly'
 
-export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDone: () => void; defaultKind?: 'income' | 'expense'; lockKind?: boolean }) {
+export function RecurringForm({ onDone, defaultKind, lockKind = false, recurring, onRemove, presetOrigin }: {
+  onDone: () => void; defaultKind?: 'income' | 'expense'; lockKind?: boolean
+  presetOrigin?: string
+  /** Editando uma conta já cadastrada: os campos vêm dela e salvar ATUALIZA. */
+  recurring?: RecurringExpense
+  onRemove?: () => void
+}) {
   const { state, dispatch } = useStore()
   const toast = useToast()
-  const [kind, setKind] = useState<'income' | 'expense'>(defaultKind || 'expense')
-  const [name, setName] = useState('')
-  const [amount, setAmount] = useState('')
-  const [freqId, setFreqId] = useState('monthly')
-  const [customInterval, setCustomInterval] = useState('15')
-  const [customUnit, setCustomUnit] = useState<IntervalUnit>('day')
-  const [startDate, setStartDate] = useState(todayISO())
-  const [endDate, setEndDate] = useState('')
-  const [noEnd, setNoEnd] = useState(true)
-  const [category, setCategory] = useState(()=>initialCategory(state.categories,state.settings,defaultKind || 'expense',defaultKind==='income'?'salario':'casa'))
+  const editing = !!recurring
+  const passoInicial = recurring ? recurrenceStep(recurring) : undefined
+  const quickInicial = passoInicial && QUICK_FREQUENCIES.find(f => f.interval === passoInicial.interval && f.unit === passoInicial.unit)
+  const [kind, setKind] = useState<'income' | 'expense'>(recurring?.kind || defaultKind || 'expense')
+  const [name, setName] = useState(recurring?.name || '')
+  const [amount, setAmount] = useState(recurring ? formatMoneyInput(String(recurring.amount).replace('.', ',')) : '')
+  const [freqId, setFreqId] = useState(passoInicial ? quickInicial?.id || 'custom' : 'monthly')
+  const [customInterval, setCustomInterval] = useState(passoInicial && !quickInicial ? String(passoInicial.interval) : '15')
+  const [customUnit, setCustomUnit] = useState<IntervalUnit>(passoInicial && !quickInicial ? passoInicial.unit : 'day')
+  const [startDate, setStartDate] = useState(recurring ? recurrenceAnchor(recurring) : todayISO())
+  const [endDate, setEndDate] = useState(recurring?.endDate || '')
+  const [noEnd, setNoEnd] = useState(!recurring?.endDate)
+  const [category, setCategory] = useState(()=>recurring?.category || initialCategory(state.categories,state.settings,defaultKind || 'expense',defaultKind==='income'?'salario':'casa'))
+  const [origin, setOrigin] = useState(recurring?.origin || presetOrigin || '')
+  // Aluguel, boleto e conta de consumo vencidos no sábado são pagos na segunda.
+  // Ligado por padrão fora do motorista; o motorista segue como era (regra 2).
+  const [diaUtil, setDiaUtil] = useState(recurring ? recurring.businessDayShift === true : !isDriver(state.settings))
+  const [variavel, setVariavel] = useState(recurring?.variableAmount === true)
   const [askReceived, setAskReceived] = useState(false)
 
   const catList = profileCategories(state.categories, state.settings, kind)
@@ -414,9 +436,10 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
       frequency: legacyFrequency(unit), dueDay: anchor.getDate(),
       interval, intervalUnit: unit, startDate,
       endDate: !noEnd && endDate ? endDate : undefined,
+      businessDayShift: diaUtil || undefined,
     }
     return occurrencesBetween(fake, startDate, addDays(startDate, 400)).slice(0, 4)
-  }, [startDate, interval, unit, intervalOk, endDate, noEnd, category, kind])
+  }, [startDate, interval, unit, intervalOk, endDate, noEnd, category, kind, diaUtil])
 
   const description = useMemo(() => {
     if (!startDate || !intervalOk) return ''
@@ -428,11 +451,13 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
   }, [startDate, interval, unit, intervalOk, category, kind])
 
   const valid = !!name.trim() && parseMoney(amount)>0 && !!startDate && intervalOk && (noEnd || (!!endDate && endDate>=startDate))
+  const porMes = unit === 'month' || unit === 'year'
   // A primeira ocorrência já chegou? Aí faz sentido perguntar se já foi recebida.
   const firstAlreadyDue = startDate <= today
 
   const build = (): RecurringExpense => ({
-    id: uid(), name: name.trim(), amount: parseMoney(amount), category, kind,
+    ...(recurring || {}),
+    id: recurring?.id || uid(), name: name.trim(), amount: parseMoney(amount), category, kind,
     frequency: legacyFrequency(unit),
     // `dueDay` é o campo LEGADO: em semanal/diário ele significa dia da SEMANA,
     // nos demais, dia do mês. Manter a semântica certa evita que um leitor
@@ -442,7 +467,19 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
     interval, intervalUnit: unit,
     startDate,
     endDate: !noEnd && endDate ? endDate : undefined,
+    origin: origin.trim() || undefined,
+    businessDayShift: porMes && diaUtil ? true : undefined,
+    variableAmount: variavel ? true : undefined,
   })
+
+  const saveEdit = () => {
+    if (!valid || !recurring) return
+    const r = build()
+    // Mudou o dia ou a frequência: o que já foi pago continua pago (DU-).
+    dispatch({ type: 'updateRecurring', id: recurring.id, patch: { ...r, occurrences: carryResolvedOccurrences(recurring, r) } })
+    toast({ text: 'Alteração salva.' })
+    onDone()
+  }
 
   /** Só cadastra a previsão: nada de movimentação, nada de saldo. */
   const saveOnly = (rec?: RecurringExpense) => {
@@ -477,6 +514,7 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
 
   const save = () => {
     if (!valid) return
+    if (editing) { saveEdit(); return }
     // Data futura não pergunta nada: é previsão, por definição.
     if (firstAlreadyDue) { setAskReceived(true); return }
     saveOnly()
@@ -501,10 +539,22 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
       </p>
       <div className="form-grid">
         <div className="field full"><label>Nome</label><input aria-label="Nome" className="input" autoFocus placeholder={kind === 'income' ? 'ex.: Salário, Aluguel casa 1' : 'ex.: Aluguel, Internet, Netflix'} value={name} onChange={e => setName(e.target.value)} /></div>
-        <div className="field"><label>Valor (R$)</label><MoneyInput aria-label="Valor (R$)" value={amount} onChange={setAmount} /></div>
+        <div className="field"><label>{variavel ? 'Valor médio (R$)' : 'Valor (R$)'}</label><MoneyInput aria-label="Valor (R$)" value={amount} onChange={setAmount} /></div>
         <div className="field"><label>Categoria</label>
           <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...catList.map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
         </div>
+        <div className="field full">
+          <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+            <input type="checkbox" checked={variavel} onChange={e => setVariavel(e.target.checked)} />
+            <span className="tiny">O valor muda todo mês (como luz e água). No dia, eu pergunto quanto veio.</span>
+          </label>
+        </div>
+        <PropertyPicker origin={origin} onChange={setOrigin} />
+        {!isDriver(state.settings) && (
+          <div className="field full"><label>{kind === 'income' ? 'De quem ou de onde vem (opcional)' : 'De qual imóvel ou lugar (opcional)'}</label>
+            <input aria-label="Origem" className="input" maxLength={60} placeholder={kind === 'income' ? 'ex.: Apt 202, Cliente João' : 'ex.: Casa 1, Cardoso Quintão'} value={origin} onChange={e => setOrigin(e.target.value)} />
+          </div>
+        )}
         <div className="field full"><label>Com que frequência se repete?</label>
           <Picker label="Frequência" value={freqId} onChange={v=>setFreqId(v)} options={[...QUICK_FREQUENCIES.map(f=>({value:f.id,label:f.label})),{value:'custom',label:'Personalizada…'}]}/>
         </div>
@@ -524,6 +574,14 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
           <DateField label="Primeira ocorrência" value={startDate} onChange={setStartDate} />
           <span className="tiny">Todas as próximas datas são contadas a partir daqui.</span>
         </div>
+        {porMes && (
+          <div className="field full">
+            <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+              <input type="checkbox" checked={diaUtil} onChange={e => setDiaUtil(e.target.checked)} />
+              <span className="tiny">Se cair em sábado, domingo ou feriado, vale o próximo dia útil.</span>
+            </label>
+          </div>
+        )}
         <div className="field full">
           <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
             <input type="checkbox" checked={noEnd} onChange={e => setNoEnd(e.target.checked)} />
@@ -549,7 +607,8 @@ export function RecurringForm({ onDone, defaultKind, lockKind = false }: { onDon
         </div>
       )}
 
-      <button className="btn btn-primary btn-block" disabled={!valid} onClick={save}>Salvar</button>
+      <button className="btn btn-primary btn-block" disabled={!valid} onClick={save}>{editing ? 'Salvar alteração' : 'Salvar'}</button>
+      {editing && onRemove && <button type="button" className="btn btn-ghost btn-block" onClick={onRemove}>{kind === 'income' ? 'Apagar esta entrada' : 'Apagar esta conta'}</button>}
 
       <ConfirmDialog
         open={askReceived}

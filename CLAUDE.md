@@ -709,3 +709,26 @@ autorização explícita.
     pagou 200 NO MERCADO" é dinheiro de outra pessoa. Pergunta sobre dinheiro
     que chega ("o salário já caiu?", "a Casa 2 já pagou?") responde pelo que
     está REGISTRADO e diz a previsão como previsão (`assistant/arrival.ts`).
+70. **Vencimento é o DIA ÚTIL, e a data devida é a chave.** Com
+    `businessDayShift`, `occurrencesBetween` já devolve o próximo dia útil
+    bancário (`utils/holidays.ts`: fins de semana e feriados nacionais, sem
+    municipais) — a data que aparece, que decide quando perguntar "já caiu?" e
+    que identifica a ocorrência. Só em repetição por mês ou ano ("a cada 15
+    dias" é contagem corrida). Registro feito antes de ligar ou desligar a
+    opção continua valendo (`sameOccurrence`), e editar o dia de uma conta paga
+    carrega o pagamento (`carryResolvedOccurrences`). Blocos `DU-`.
+71. **Fora do motorista, a categoria de saída é a lista curta.** Casa, Contas,
+    Obra e construção, Lazer e saídas, Mercado, Compras, Viagem, Imóvel e
+    investimento, Outros (`SIMPLE_EXPENSE_ORDER`). O parser e a IA remota falam
+    a lista longa; a tradução é UMA, em `validateAction`
+    (`simpleExpenseCategory`, que mora em `contracts.ts` porque o servidor não
+    pode importar outro módulo). O motorista nunca vê a lista curta e o
+    não-motorista nunca vê Alimentação, Lazer, Assinaturas e Autocuidado — que
+    seguem no histórico, sem reinterpretação. "Mercado" na CONSULTA continua
+    sendo lugar. Bloco `LC-`.
+72. **Imóvel não guarda dinheiro.** `Property` é só nome e unidades; o painel
+    é derivado das movimentações pela origem ("Imóvel · Unidade") ou pelo nome
+    distintivo do imóvel na descrição (`propertyMatch`). Nome genérico ("Casa")
+    só vale pela origem escolhida. Investimento (`Investment`) também não entra
+    no saldo nem na receita, e a estimativa usa o CDI que o usuário informou —
+    sem ele, não há número. Blocos `IM-` e `INV-`.

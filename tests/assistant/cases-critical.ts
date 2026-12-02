@@ -92,7 +92,7 @@ export const CRITICAL: AssistantCase[] = [
     messages: ['Gastei 79 com gás e depois 190 de cimento.', 'Gás de cozinha'],
     // Depois da escolha, o valor de 79 volta sozinho e o cimento continua lá.
     expectActions: [
-      { kind: 'expense', amount: 79, category: 'casa' },
+      { kind: 'expense', amount: 79, category: 'contas' },
       { kind: 'expense', amount: 190, category: 'obra' },
     ],
   },
@@ -128,14 +128,14 @@ export const CRITICAL: AssistantCase[] = [
   { id: 'val-10', group: 'valores', ...other, messages: ['recebi 1 real'], expectActions: [{ kind: 'income', amount: 1 }] },
 
   // ============ CATEGORIAS ============
-  { id: 'cat-01', group: 'categorias', ...other, messages: ['gastei 50 no ifood'], expectActions: [{ kind: 'expense', amount: 50, category: 'alimentacao' }] },
+  { id: 'cat-01', group: 'categorias', ...other, messages: ['gastei 50 no ifood'], expectActions: [{ kind: 'expense', amount: 50, category: 'saidas' }] },
   { id: 'cat-02', group: 'categorias', ...other, messages: ['gastei 90 de condomínio'], expectActions: [{ kind: 'expense', amount: 90, category: 'casa' }] },
   { id: 'cat-03', group: 'categorias', ...other, messages: ['gastei 30 no estacionamento'], expectActions: [{ kind: 'expense', amount: 30, category: 'estacionamento' }] },
-  { id: 'cat-04', group: 'categorias', ...other, messages: ['gastei 70 na academia'], expectActions: [{ kind: 'expense', amount: 70, category: 'autocuidado' }] },
+  { id: 'cat-04', group: 'categorias', ...other, messages: ['gastei 70 na academia'], expectActions: [{ kind: 'expense', amount: 70, category: 'outros-out' }] },
   { id: 'cat-05', group: 'categorias', ...other, messages: ['gastei 200 de tijolo'], expectActions: [{ kind: 'expense', amount: 200, category: 'obra' }] },
   { id: 'cat-06', group: 'categorias', ...other, messages: ['gastei 120 no shopping'], expectActions: [{ kind: 'expense', amount: 120, category: 'compras' }] },
-  { id: 'cat-07', group: 'categorias', ...other, messages: ['gastei 60 no bar'], expectActions: [{ kind: 'expense', amount: 60, category: 'lazer' }] },
-  { id: 'cat-08', group: 'categorias', ...other, messages: ['gastei 45 no netflix'], expectActions: [{ kind: 'expense', amount: 45, category: 'assinaturas' }] },
+  { id: 'cat-07', group: 'categorias', ...other, messages: ['gastei 60 no bar'], expectActions: [{ kind: 'expense', amount: 60, category: 'saidas' }] },
+  { id: 'cat-08', group: 'categorias', ...other, messages: ['gastei 45 no netflix'], expectActions: [{ kind: 'expense', amount: 45, category: 'contas' }] },
   { id: 'cat-09', group: 'categorias', ...driver, messages: ['gastei 15 de pedágio'], expectActions: [{ kind: 'expense', amount: 15, category: 'pedagio' }] },
   { id: 'cat-10', group: 'categorias', ...other, messages: ['gastei 33 em algo qualquer'], expectActions: [{ kind: 'expense', amount: 33, category: 'outros-out' }] },
 

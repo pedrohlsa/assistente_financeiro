@@ -653,8 +653,12 @@ export async function runCopilotProperties(): Promise<PropertyReport> {
           const frase = `${pre} ${lugar}${per}`
           const pl = planQuery(st, frase, { today: hoje })
           const texto = normalizeName(String(pl?.plan.filter?.text || ''))
-          if (!pl || texto !== normalizeName(lugar)) return `"${frase}" virou a busca "${pl?.plan.filter?.text}"`
-          if (pl.plan.filter.categories?.length) return `"${frase}" virou a categoria ${pl.plan.filter.categories}`
+          // "Mercado" é também o NOME de uma categoria fora do motorista: a
+          // categoria inclui o histórico antigo que tem "mercado" no nome, então
+          // nada do lugar se perde.
+          const peloNome = normalizeName(lugar) === 'mercado' && pl?.plan.filter.categories?.join() === 'mercado' && !texto
+          if (!pl || (texto !== normalizeName(lugar) && !peloNome)) return `"${frase}" virou a busca "${pl?.plan.filter?.text}"`
+          if (pl.plan.filter.categories?.length && !peloNome) return `"${frase}" virou a categoria ${pl.plan.filter.categories}`
           for (const remoto of [false, true]) {
             const out = await orchestrate({
               state: st, message: frase, today: hoje, remoteEnabled: remoto,

@@ -160,7 +160,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       ['paguei 10,00 e não 100,00 de estacionamento ontem', [['expense', 10, 'estacionamento', yesterday]]],
       ['paguei dez reais e não cem no estacionamento ontem', [['expense', 10, 'estacionamento', yesterday]]],
       ['no estacionamento paguei 10 não 100', [['expense', 10, 'estacionamento', today]]],
-      ['gastei no mercado cento e vinte e não cento e dois ontem', [['expense', 120, 'alimentacao', yesterday]]],
+      ['gastei no mercado cento e vinte e não cento e dois ontem', [['expense', 120, 'mercado', yesterday]]],
       ['recebi da Uber 250 e não 520 hoje', [['income', 250, 'Uber', today]]],
       ['recebi 250 e não 520 da Uber hoje', [['income', 250, 'Uber', today]]],
       ['hoje não ganhei 500 e sim 250 na Uber', [['income', 250, 'Uber', today]]],
@@ -1419,7 +1419,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const ok = asked.response.mode === 'clarify' && !asked.response.actions.length
         && (g?.kind === 'expense' || g?.kind === 'fuel') && g.date === '2026-09-14' && g.amount === 45
         && (profile === 'driver' ? g.kind === 'fuel' : g.kind === 'expense' && g.description === 'GNV' && g.time === '08:30')
-        && c?.kind === 'expense' && c.category === 'casa' && c.amount === 45 && c.date === '2026-09-14' && c.time === '08:30'
+        && c?.kind === 'expense' && c.category === (profile === 'driver' ? 'casa' : 'contas') && c.amount === 45 && c.date === '2026-09-14' && c.time === '08:30'
         && both.response.mode === 'clarify' && !both.response.actions.length
         && mix.response.mode === 'clarify' && mix.response.actions.length === 1 && joined.correctedPending?.length === 2
         && joined.correctedPending.some(a => a.id === mix.response.actions[0].id && a.action.kind === 'expense' && a.action.amount === 60)
@@ -2158,7 +2158,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     'corrige o gasto de R$ 90 da farmácia para R$ 75 da padaria anteontem e preserva saída independente de R$ 20',
     appliedCorrection.applied && appliedCorrection.state.transactions.length === 2 && calledForNegation === 0
       && appliedCorrection.state.transactions.some(t => t.amount === 75 && t.description === 'Padaria'
-        && t.category === 'alimentacao' && t.date === addDays(spokenDate, -2))
+        && t.category === 'mercado' && t.date === addDays(spokenDate, -2))
       && appliedCorrection.state.transactions.some(t => t.amount === 20 && t.description === 'Ônibus')
       && !appliedCorrection.state.transactions.some(t => t.amount === 90)))
 
@@ -4580,8 +4580,8 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
   out.push(result('I-valor-fora-do-limite', gigante.reply, 'pede para conferir o valor, sem nome de campo',
     /confere o valor/i.test(gigante.reply) && !interno.test(gigante.reply) && gigante.actions.length === 0))
   const nomeDaCategoria = await turn(buildState(), 'gastei 50 no mercado')
-  out.push(result('I-proposta-mostra-nome-da-categoria', nomeDaCategoria.reply, '(Alimentação), não (alimentacao)',
-    /\(Alimenta[çc][ãa]o\)/.test(nomeDaCategoria.reply) && !interno.test(nomeDaCategoria.reply)))
+  out.push(result('I-proposta-mostra-nome-da-categoria', nomeDaCategoria.reply, '(Mercado), não (mercado)',
+    /\(Mercado\)/.test(nomeDaCategoria.reply) && !interno.test(nomeDaCategoria.reply)))
   const personalizada = buildState()
   personalizada.categories = [...personalizada.categories,
     { id: 'c-uid-k3j9', name: 'Feirinha', type: 'expense', icon: '🏷️', custom: true }]
@@ -4735,8 +4735,10 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const casos: [string, string, string, (r: string, acts: any[]) => boolean][] = [
       ['X-sobrou-respondido', 'gastei 50 no mercado, quanto sobrou esse mes?', `sobra ${brl(doMes('income') - doMes('expense') - 50)}, marcada`,
         (r, a) => r.includes(brl(doMes('income') - doMes('expense') - 50)) && marcado(r) && registrou(a, 'expense', 50)],
-      ['X-categoria-com-registro', 'gastei 50 no mercado, quanto gastei de alimentacao esse mes?', `${brl(doMes('expense', 'alimentacao') + 50)}, marcado`,
-        (r, a) => r.includes(brl(doMes('expense', 'alimentacao') + 50)) && marcado(r) && registrou(a, 'expense', 50)],
+      // Fora do motorista, mercado é Mercado e não Alimentação (02/12/2026):
+      // o caso pergunta pela MESMA categoria do registro, que é o que ele mede.
+      ['X-categoria-com-registro', 'gastei 50 em roupa, quanto gastei de compras esse mes?', `${brl(doMes('expense', 'compras') + 50)}, marcado`,
+        (r, a) => r.includes(brl(doMes('expense', 'compras') + 50)) && marcado(r) && registrou(a, 'expense', 50)],
       ['X-saldo-marcado', 'gastei 50 no mercado, qual meu saldo?', 'saldo com o registro marcado como hipotético',
         (r, a) => marcado(r) && registrou(a, 'expense', 50)],
       ['X-falta-meta', 'guardei 200 na meta notebook, quanto falta?', `Notebook: faltam ${brl(2600)}, marcado`,
@@ -4759,9 +4761,10 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     st.categories = [...st.categories,
       { id: 'k3x9pet', name: 'Pet', type: 'expense', icon: '🐶', custom: true },
       { id: 'k7saude', name: 'Saúde', type: 'expense', icon: '💊', custom: true }] as AppState['categories']
-    for (const [frase, cat] of [['gastei 50 de lazer', 'lazer'], ['gastei 50 de alimentacao', 'alimentacao'],
+    // Fora do motorista, Lazer e Alimentação viram a lista curta (02/12/2026).
+    for (const [frase, cat] of [['gastei 50 de lazer', 'saidas'], ['gastei 50 de alimentacao', 'mercado'],
       ['gastei 50 de compras', 'compras'], ['gastei 50 de casa', 'casa'], ['gastei 50 de pet', 'k3x9pet'],
-      ['gastei 50 com saude', 'k7saude'], ['gastei 50 no bar', 'lazer'], ['gastei 50 de areia', 'obra']] as [string, string][]) {
+      ['gastei 50 com saude', 'k7saude'], ['gastei 50 no bar', 'saidas'], ['gastei 50 de areia', 'obra']] as [string, string][]) {
       const r = await turnoHoje(st, frase)
       out.push(result(`Z-${frase.replace(/\W+/g, '-')}`, r.actions, `categoria ${cat}`,
         r.actions.length === 1 && r.actions[0].kind === 'expense' && r.actions[0].category === cat))
@@ -5629,9 +5632,9 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('PN-foi-no-cartao-continua-cartao', noInter.response.actions.map(a => a.action), 'cartão Inter, descrição intacta',
       (noInter.response.actions as { action: any }[]).some(a => /inter/i.test(a.action.cardName || '') && /tv/i.test(a.action.description || ''))))
     const pao = await turnoHoje(rico, 'gastei 20 de pão')
-    out.push(result('PN-pao-e-alimentacao', pao.actions, 'Alimentação', pao.actions.some(a => a.kind === 'expense' && a.category === 'alimentacao')))
+    out.push(result('PN-pao-e-alimentacao', pao.actions, 'Mercado', pao.actions.some(a => a.kind === 'expense' && a.category === 'mercado')))
     const paoSem = await turnoHoje(rico, 'gastei 20 de pao')
-    out.push(result('PN-pao-sem-acento', paoSem.actions, 'Alimentação', paoSem.actions.some(a => a.kind === 'expense' && a.category === 'alimentacao')))
+    out.push(result('PN-pao-sem-acento', paoSem.actions, 'Mercado', paoSem.actions.some(a => a.kind === 'expense' && a.category === 'mercado')))
     const japao = await turnoHoje(rico, 'gastei 40 no japao')
     out.push(result('PN-japao-nao-e-pao', japao.actions, 'não vira Alimentação', japao.actions.some(a => a.kind === 'expense' && a.category !== 'alimentacao')))
   }
@@ -6158,11 +6161,11 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
   {
     const rico = autonomoRico(hoje)
     const gasto = async (msg: string) => ((await turnoHoje(rico, msg)).actions as { kind: string, amount?: number, category?: string }[])
-    for (const [id, msg, valor] of [['RF-almocei', 'almocei 32 reais', 32], ['RF-jantei-no-lugar', 'jantei 45 no restaurante', 45],
-      ['RF-comprei-dois-itens', 'comprei pão e leite 18', 18]] as const) {
+    for (const [id, msg, valor, cat] of [['RF-almocei', 'almocei 32 reais', 32, 'saidas'], ['RF-jantei-no-lugar', 'jantei 45 no restaurante', 45, 'saidas'],
+      ['RF-comprei-dois-itens', 'comprei pão e leite 18', 18, 'mercado']] as const) {
       const a = await gasto(msg)
-      out.push(result(id, a, `despesa de ${valor} em Alimentação`,
-        a.length === 1 && a[0].kind === 'expense' && a[0].amount === valor && a[0].category === 'alimentacao'))
+      out.push(result(id, a, `despesa de ${valor} em ${cat}`,
+        a.length === 1 && a[0].kind === 'expense' && a[0].amount === valor && a[0].category === cat))
     }
     const semValor = await gasto('almocei com o joao hoje')
     out.push(result('RF-sem-valor-controle', semValor, 'nada a registrar', semValor.length === 0))
@@ -6286,7 +6289,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       out.push(result(id, c, 'compras', c === 'compras'))
     }
     const conta = await cat('paguei 60 do celular')
-    out.push(result('CEL-conta-do-celular-controle', conta, 'assinaturas (a conta)', conta === 'assinaturas'))
+    out.push(result('CEL-conta-do-celular-controle', conta, 'contas (a conta; lista curta fora do motorista)', conta === 'contas'))
   }
 
   // "Receber" e "entrar" no infinitivo são entrada. Sem eles, "quanto vou
@@ -7022,7 +7025,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('DATE-acao-aguarda-data-e-propoe-apos-escolha', { pergunta, escolhida: escolhida.response, futura: futura.response,
       contraria: contraria.response, absoluta },
       'só o gasto independente pode ser confirmado; data válida recupera o valor original; data futura ou valor corrigido não registram',
-      contestada?.field === 'date-choice' && pergunta.actions.length === 1 && /Padaria/.test(pergunta.reply) && !/Mercado/.test(pergunta.reply)
+      contestada?.field === 'date-choice' && pergunta.actions.length === 1 && /Padaria/.test(pergunta.reply) && !/—\s*Mercado/.test(pergunta.reply)
         && escolhida.response.actions.length === 2 && escolhida.response.actions.some(({ action }) => action.kind === 'expense'
           && action.amount === 50 && action.date === '2026-10-25')
         && escolhida.correctedPending?.length === 2 && futura.response.mode === 'clarify'
@@ -8378,9 +8381,9 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
         && corridas.actions.some((a: any) => a.kind === 'work' && a.trips === 12) && corridas.actions.some((a: any) => a.kind === 'work' && a.km === 180)))
     // Item seguido de valor.
     const compras = await turnoHoje(buildState({ profile: 'autonomo' }), 'comprei pão 8 leite 6 e café 12')
-    out.push(result('ML-item-valor', lido(compras.actions), 'Pão 8, Leite 6, Café 12, todos em Alimentação',
+    out.push(result('ML-item-valor', lido(compras.actions), 'Pão 8, Leite 6, Café 12, todos em Mercado',
       compras.actions.length === 3 && compras.actions.reduce((t, a) => t + (a.amount || 0), 0) === 26
-        && compras.actions.every((a: any) => a.category === 'alimentacao')))
+        && compras.actions.every((a: any) => a.category === 'mercado')))
     const umSo = await turnoHoje(buildState({ profile: 'autonomo' }), 'comprei cimento 190')
     out.push(result('ML-item-valor-um-par-continua', lido(umSo.actions), 'uma despesa de 190', umSo.actions.length === 1 && umSo.actions[0].amount === 190))
     // Gasto à parte depois do abastecimento.
@@ -8563,7 +8566,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     for (const [frase, valor, cat] of [
       ['paguei o boleto de 300', 300, 'outros-out'], ['paguei a taxa de 5', 5, 'outros-out'],
       ['paguei uma multa de 130', 130, 'outros-out'], ['comprei uma camisa de 60', 60, 'compras'],
-      ['paguei a conta de luz de 120', 120, 'casa'], ['paguei a taxa de entrega de 8', 8, 'outros-out'],
+      ['paguei a conta de luz de 120', 120, 'contas'], ['paguei a taxa de entrega de 8', 8, 'outros-out'],
     ] as const) {
       const r = await turnoHoje(buildState({ profile: 'clt' }), frase)
       out.push(result(`MN-${frase.replace(/\W+/g, '-')}`, r.actions, `despesa de ${valor} em ${cat}`,
@@ -8753,8 +8756,8 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     for (const [perfil, frase, valor, cat, desc] of [
       ['driver', 'dei 20 pro flanelinha', 20, 'estacionamento', 'Flanelinha'],
       ['driver', 'ontem dei 10 de gorjeta', 10, 'outros-out', 'Gorjeta'],
-      ['clt', 'comi um pastel de 12', 12, 'alimentacao', 'Pastel'],
-      ['clt', 'tomei um café de 8', 8, 'alimentacao', 'Café'],
+      ['clt', 'comi um pastel de 12', 12, 'saidas', 'Pastel'],
+      ['clt', 'tomei um café de 8', 8, 'mercado', 'Café'],
     ] as const) {
       const r = await turnoHoje(buildState({ profile: perfil }), frase)
       out.push(result(`MN-${frase.replace(/\W+/g, '-')}`, r.actions, `${desc} ${valor} em ${cat}`,
@@ -8809,8 +8812,8 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       out.push(result('MN-conta-veio-nao-e-paga', { reply: veio.reply.split('\n')[0], actions: veio.actions }, 'nada registrado; diz que pode não estar paga',
         veio.actions.length === 0 && /ainda pode não estar paga/.test(veio.reply)))
       const paga = await turnoHoje(clt(), 'a conta de luz veio 180 e já paguei')
-      out.push(result('MN-conta-veio-e-ja-paguei', paga.actions, 'despesa 180 em Casa',
-        paga.actions.length === 1 && gastos(paga.actions)[0]?.amount === 180 && gastos(paga.actions)[0]?.category === 'casa'))
+      out.push(result('MN-conta-veio-e-ja-paguei', paga.actions, 'despesa 180 em Contas',
+        paga.actions.length === 1 && gastos(paga.actions)[0]?.amount === 180 && gastos(paga.actions)[0]?.category === 'contas'))
       const falta = await turnoHoje(clt(), 'gastei 30 no mercado e paguei a luz')
       out.push(result('MN-parte-sem-valor-avisa', falta.reply, 'mercado 30 e avisa que falta o valor da luz',
         gastos(falta.actions).length === 1 && /Faltou o valor de “paguei a luz”/.test(falta.reply)))
@@ -9691,7 +9694,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && applied.state.transactions[0]?.amount === 75 && currentBalance(applied.state, date) === 925
       && !applied.state.recurring[0].occurrences?.length
       && mixed.response.mode === 'answer_and_actions' && mixed.response.actions.length === 1
-      && mixed.response.actions.some(({ action }) => action.kind === 'expense' && action.amount === 60 && action.category === 'casa')
+      && mixed.response.actions.some(({ action }) => action.kind === 'expense' && action.amount === 60 && action.category === 'contas')
       && full.response.actions[0]?.action.kind === 'recurring-confirm'))
 
     const received = await send('ontem me pagaram só noventa dos duzentos')
@@ -10361,10 +10364,12 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
   // mcdonalds" gravava "Cnto no mcdonalds" em Outros, "120 d luz" gravava
   // "D luz", "40 rs no uber" gravava "Rs no uber".
   for (const [id, frase, valor, desc, cat] of [
-    ['AB-cnto', 'gastei 35 cnto no mcdonalds', 35, 'Mcdonalds', 'alimentacao'],
-    ['AB-d-de', 'pguei 120 d luz', 120, 'Luz', 'casa'],
-    ['AB-rs', 'gastei 40 rs no bar', 40, 'Bar', 'lazer'],
-    ['AB-pila', 'gastei 15 pila na padaria', 15, 'Padaria', 'alimentacao'],
+    // Lista curta fora do motorista (02/12/2026): lanche e bar são Lazer e
+    // saídas, luz é Contas, padaria é Mercado.
+    ['AB-cnto', 'gastei 35 cnto no mcdonalds', 35, 'Mcdonalds', 'saidas'],
+    ['AB-d-de', 'pguei 120 d luz', 120, 'Luz', 'contas'],
+    ['AB-rs', 'gastei 40 rs no bar', 40, 'Bar', 'saidas'],
+    ['AB-pila', 'gastei 15 pila na padaria', 15, 'Padaria', 'mercado'],
   ] as const) {
     const r = await turnoHoje(buildState({ profile: 'other' }), frase)
     const a: any = r.actions[0]
@@ -13934,7 +13939,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       [driver, 'paguei gasolina 85,', [['fuel', 85, '']]],
       // O rótulo valia só para nada: R$ 1.800 em Outros e R$ 1.750 em pergunta.
       [autonomo, 'aluguel: recebi 1800 e 1750', [['income', 1800, 'aluguel'], ['income', 1750, 'aluguel']]],
-      [autonomo, 'mercado: gastei 120, 45 e 30', [['expense', 120, 'alimentacao'], ['expense', 45, 'alimentacao'], ['expense', 30, 'alimentacao']]],
+      [autonomo, 'mercado: gastei 120, 45 e 30', [['expense', 120, 'mercado'], ['expense', 45, 'mercado'], ['expense', 30, 'mercado']]],
       // A gorjeta dita como incluída ou por fora não precisa de pergunta.
       [driver, 'a corrida deu 45 com 5 de gorjeta já incluída', [['income', 45, 'corridas'], ['work', 1, '']]],
       [driver, 'a corrida deu 45 com 5 de gorjeta por fora', [['income', 45, 'corridas'], ['work', 1, ''], ['income', 5, 'corridas']]],
@@ -17679,8 +17684,8 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
   {
     const salao = buildState({ profile: 'negocio' })
     const gastos = profileCategories(salao.categories, salao.settings, 'expense').map(c => c.id)
-    out.push(result('CAT-negocio-tem-gasto-pessoal', gastos, 'salão primeiro, depois Alimentação, Casa, Compras…; nada do veículo',
-      gastos[0] === 'material-produtos' && gastos[1] === 'despesas-salao' && ['alimentacao', 'casa', 'compras', 'outros-out'].every(id => gastos.includes(id))
+    out.push(result('CAT-negocio-tem-gasto-pessoal', gastos, 'salão primeiro, depois Casa, Contas, Mercado, Compras…; nada do veículo',
+      gastos[0] === 'material-produtos' && gastos[1] === 'despesas-salao' && ['mercado', 'casa', 'contas', 'compras', 'outros-out'].every(id => gastos.includes(id))
       && !['combustivel', 'manutencao', 'pedagio', 'reserva'].some(id => gastos.includes(id))))
     const autonomo = buildState({ profile: 'autonomo' })
     const doAutonomo = profileCategories(autonomo.categories, autonomo.settings, 'expense').map(c => c.id)
@@ -20333,7 +20338,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
       const [plan] = applied.state.installmentPlans
       out.push(result('QD-mercado-no-plano-' + i, { message, response, plan }, { description, total },
-        applied.applied && normalizeName(plan?.description) === description && plan?.totalAmount === total && plan.categoryId === 'alimentacao'))
+        applied.applied && normalizeName(plan?.description) === description && plan?.totalAmount === total && plan.categoryId === 'mercado'))
     }
   }
 
@@ -20412,7 +20417,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const a = response.actions[0]?.action
       out.push(result('QH-compra-por-peso-' + i, { message, response }, { description, amount, day },
         response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
-        && a?.kind === 'expense' && a.amount === amount && a.category === 'alimentacao'
+        && a?.kind === 'expense' && a.amount === amount && a.category === 'mercado'
         && normalizeName(a.description).includes(description) && (a.date || today) === day))
     }
     const missing = await orchestrate({ state, message: 'comprei 2 kg de arroz no Mercado Central ontem', today, remoteEnabled: false })
@@ -20439,7 +20444,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       out.push(result('QI-lugar-despesa-e-busca-' + i, { message, response, recorded, reply: search.response.reply }, { store, amount },
         response.mode === 'propose_actions' && response.actions.length === 1 && applied.applied
         && normalizeName(recorded?.description) === normalizeName(store) && recorded?.date === '2026-11-24'
-        && recorded.amount === amount && recorded.category === 'alimentacao'
+        && recorded.amount === amount && recorded.category === 'mercado'
         && !search.response.actions.length && search.response.reply.includes(fmtBRL(amount))))
     }
   }
@@ -20458,7 +20463,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const a = response.actions[0]?.action
       out.push(result('QJ-feira-e-mercado-' + i, { message, response }, { amount, store, date },
         response.mode === 'propose_actions' && response.actions.length === 1
-        && a?.kind === 'expense' && a.amount === amount && a.category === 'alimentacao'
+        && a?.kind === 'expense' && a.amount === amount && a.category === 'mercado'
         && normalizeName(a.description) === store && (a.date || today) === date))
     }
   }
@@ -20684,7 +20689,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const confirmed = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
       out.push(result('QA-mercado-misto-separa-caixa-e-credito-' + i, { message, response, results: confirmed.results }, { amount, total, purchaseDay, due },
         response.mode === 'propose_actions' && response.actions.length === 2 && cash?.kind === 'expense'
-        && cash.amount === amount && cash.category === 'alimentacao' && (cash.date || today) === (i === 1 ? '2026-11-24' : today)
+        && cash.amount === amount && cash.category === 'mercado' && (cash.date || today) === (i === 1 ? '2026-11-24' : today)
         && credit?.kind === 'card-purchase' && credit.total === total && credit.installments === 3 && (credit.date || today) === purchaseDay
         && credit.cardName === 'Cartão do Léo' && credit.firstDueDate === due && confirmed.applied
         && confirmed.state.transactions.length === 1 && confirmed.state.installments.length === 3))
@@ -20857,7 +20862,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       out.push(result('QG-mercado-quantidade-sem-preco-' + i, { message, first: first.response, second: second.response }, { amount, day, item },
         first.response.mode === 'clarify' && first.response.clarification.field === 'amount' && !first.response.actions.length
         && second.response.mode === 'propose_actions' && second.response.actions.length === 1
-        && a?.kind === 'expense' && a.category === 'alimentacao' && a.amount === amount && (a.date || today) === day
+        && a?.kind === 'expense' && a.category === 'mercado' && a.amount === amount && (a.date || today) === day
         && a.description?.toLowerCase().includes(item)))
     }
     const { response } = await orchestrate({ state, today, message: 'comprei 2 caixas de leite por 28 no mercado', remoteEnabled: false })
@@ -20879,8 +20884,8 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const yesterday = addDays(today, -1)
       out.push(result('QH-mercado-dois-dias-' + i, { message, response }, { firstAmount, firstStore, yesterday, secondAmount, secondStore, today },
         response.mode === 'propose_actions' && response.actions.length === 2 && !response.unresolved.length && a?.kind === 'expense'
-        && a.amount === firstAmount && a.date === yesterday && a.category === 'alimentacao' && normalizeName(a.description) === firstStore
-        && b?.kind === 'expense' && b.amount === secondAmount && b.date === today && b.category === 'alimentacao'
+        && a.amount === firstAmount && a.date === yesterday && a.category === 'mercado' && normalizeName(a.description) === firstStore
+        && b?.kind === 'expense' && b.amount === secondAmount && b.date === today && b.category === 'mercado'
         && normalizeName(b.description) === secondStore))
     }
   }
@@ -21093,7 +21098,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const a = response.actions[0]?.action
       out.push(result('QA-peso-milesimo-e-arredondamento-' + i, { message, response }, amount,
         response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'expense'
-        && a.category === 'alimentacao' && a.amount === amount))
+        && a.category === 'mercado' && a.amount === amount))
     }
     const price = await orchestrate({ state, today, message: 'comprei 2,090 kg de queijo a 8,500 reais o quilo', remoteEnabled: false })
     out.push(result('QA-peso-preco-ambiguo-ainda-pede-moeda', price.response, 'pergunta pelos R$ 8,500, sem confundir o peso 2,090 kg com dinheiro',
@@ -21117,7 +21122,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const a = response.actions[0]?.action
       out.push(result('QB-mercado-peso-por-extenso-' + i, { message, response }, amount,
         response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
-        && a?.kind === 'expense' && a.amount === amount && a.category === 'alimentacao'))
+        && a?.kind === 'expense' && a.amount === amount && a.category === 'mercado'))
     }
   }
 
@@ -21197,7 +21202,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     const a = response.actions[0]?.action
     out.push(result('QE-cartao-negado-depois-do-mercado', response, 'só o gasto de R$ 40 no Mercado Central em 24/11',
       response.mode === 'propose_actions' && response.actions.length === 1 && a?.kind === 'expense'
-      && a.amount === 40 && a.date === '2026-11-24' && a.category === 'alimentacao' && normalizeName(a.description) === 'mercado central'))
+      && a.amount === 40 && a.date === '2026-11-24' && a.category === 'mercado' && normalizeName(a.description) === 'mercado central'))
   }
 
   // QF — promessa e previsão narradas são pendências, mesmo com valor e data.
@@ -21236,7 +21241,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const a = response.actions[0]?.action
       out.push(result('QG-mercado-numero-do-estabelecimento-' + i, { message, response }, { amount, store, date },
         response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
-        && a?.kind === 'expense' && a.amount === amount && a.date === date && a.description === store && a.category === 'alimentacao'))
+        && a?.kind === 'expense' && a.amount === amount && a.date === date && a.description === store && a.category === 'mercado'))
     }
     const { response } = await orchestrate({ state, today, message: 'gastei 48 no Mercado Central 7 ontem', remoteEnabled: false })
     out.push(result('QG-mercado-numero-desconhecido-continua-ambiguo', response, 'pede confirmação do 7 quando o estabelecimento não é conhecido',
@@ -21280,7 +21285,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       out.push(result('QI-mercado-preco-de-dois-pesos-' + i, { message, response }, { totalA, totalB, dayA, dayB },
         response.mode === 'propose_actions' && response.actions.length === 2 && !response.unresolved.length
         && a?.kind === 'expense' && b?.kind === 'expense' && a.amount === totalA && b.amount === totalB
-        && a.category === 'alimentacao' && b.category === 'alimentacao'
+        && a.category === 'mercado' && b.category === 'mercado'
         && (a.date || today) === dayA && (b.date || today) === dayB))
     }
   }
@@ -21298,7 +21303,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       const a = response.actions[0]?.action
       out.push(result('QJ-mercado-pacote-com-peso-e-preco-' + i, { message, response }, total,
         response.mode === 'propose_actions' && response.actions.length === 1 && !response.unresolved.length
-        && a?.kind === 'expense' && a.amount === total && a.category === 'alimentacao' && /arroz/i.test(a.description || '')))
+        && a?.kind === 'expense' && a.amount === total && a.category === 'mercado' && /arroz/i.test(a.description || '')))
     }
     const missing = await orchestrate({ state, today, message: 'comprei 2 pacotes de 500 g de arroz no mercado ontem', remoteEnabled: false })
     const confirmed = await orchestrate({ state, today, message: '30 reais', draft: missing.draft, remoteEnabled: false })
@@ -21641,6 +21646,179 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && juntou.length === 2 && juntou[0].name === 'extensao de cilios' && juntou[0].price === 190 && juntou[1].name === 'Sobrancelha'
       && semValor[2].price === undefined && semValor.length === 3
       && nomes(novo) === nomes(servicos) + ' | Volume russo'))
+  }
+
+  // ===== DU- : conta fixa que vence em fim de semana ou feriado =====
+  // O inquilino não precisa pagar no sábado: o aluguel do dia 21/11/2026
+  // (sábado) é devido na segunda, 23/11, e só vira "já caiu?" nesse dia.
+  {
+    const hol = await import('../../src/utils/holidays')
+    const calc = await import('../../src/services/calc')
+    const dias = [hol.easterSunday(2026), hol.easterSunday(2027), hol.nextBusinessDay('2026-11-21'), hol.nextBusinessDay('2026-11-20'),
+      hol.nextBusinessDay('2026-12-25'), hol.nextBusinessDay('2026-12-31'), hol.nextBusinessDay('2027-02-08'), hol.nextBusinessDay('2026-06-04'),
+      hol.nextBusinessDay('2026-11-24')]
+    out.push(result('DU-feriados-bancarios', dias,
+      'Páscoa 05/04/2026 e 28/03/2027; sáb → seg; Consciência Negra; Natal; 31/12 + 1º/01 → 04/01; Carnaval 2027; Corpus Christi; dia útil fica',
+      JSON.stringify(dias) === JSON.stringify(['2026-04-05', '2027-03-28', '2026-11-23', '2026-11-23', '2026-12-28', '2027-01-04', '2027-02-10', '2026-06-05', '2026-11-24'])))
+
+    const base = buildState({ profile: 'autonomo', balance: 1000 })
+    const aluguel = { id: 'cf-a', name: 'Aluguel apt 202', amount: 1200, kind: 'income' as const, category: 'aluguel', frequency: 'monthly' as const,
+      dueDay: 21, interval: 1, intervalUnit: 'month' as const, startDate: '2026-11-21', businessDayShift: true }
+    const seco = { ...aluguel, id: 'cf-s', businessDayShift: undefined }
+    const datas = occurrencesBetween(aluguel, '2026-11-01', '2027-03-01', '2026-11-01')
+    const secas = occurrencesBetween(seco, '2026-11-01', '2027-03-01', '2026-11-01')
+    out.push(result('DU-vencimento-no-dia-util', { datas, secas }, 'com a opção: 23/11, 21/12, 21/01, 22/02; sem ela, a data seca',
+      JSON.stringify(datas) === JSON.stringify(['2026-11-23', '2026-12-21', '2027-01-21', '2027-02-22'])
+      && JSON.stringify(secas) === JSON.stringify(['2026-11-21', '2026-12-21', '2027-01-21', '2027-02-21'])))
+
+    const comAluguel = { ...base, recurring: [aluguel] }
+    const noDomingo = pendingRecurrings(comAluguel, '2026-11-22').map(p => p.dueDate)
+    const naSegunda = pendingRecurrings(comAluguel, '2026-11-23').map(p => p.dueDate)
+    out.push(result('DU-so-pergunta-no-dia-util', { noDomingo, naSegunda }, 'domingo: nada pendente; segunda: o aluguel do dia 23',
+      noDomingo.length === 0 && JSON.stringify(naSegunda) === '["2026-11-23"]'))
+
+    // Ligar a opção depois de já ter confirmado o sábado não reabre o mês.
+    const confirmadoNoSabado = { ...comAluguel, recurring: [{ ...seco, id: 'cf-a', businessDayShift: true,
+      occurrences: [{ date: '2026-11-21', status: 'confirmed' as const, txId: 'tx-cf' }] }],
+      transactions: [{ id: 'tx-cf', type: 'income' as const, amount: 1200, category: 'aluguel', date: '2026-11-21', recurringId: 'cf-a', occurrenceDate: '2026-11-21' }] }
+    const reaberto = pendingRecurrings(confirmadoNoSabado, '2026-11-25').map(p => p.dueDate)
+    out.push(result('DU-ligar-depois-nao-reabre', reaberto, 'o mês confirmado no sábado continua resolvido na segunda', reaberto.length === 0))
+
+    // Mudar o dia do vencimento de uma conta já paga no mês não reabre o mês.
+    const luz = { id: 'cf-l', name: 'Luz', amount: 180, kind: 'expense' as const, category: 'casa', frequency: 'monthly' as const,
+      dueDay: 10, interval: 1, intervalUnit: 'month' as const, startDate: '2026-10-10',
+      occurrences: [{ date: '2026-11-10', status: 'confirmed' as const, txId: 'tx-luz' }, { date: '2026-10-10', status: 'confirmed' as const }] }
+    const editada = { ...luz, dueDay: 5, startDate: '2026-10-05' }
+    const carregadas = calc.carryResolvedOccurrences(luz, editada)
+    const comLuz = { ...base, recurring: [{ ...editada, occurrences: carregadas }] }
+    const pend = pendingRecurrings(comLuz, '2026-11-25').map(p => p.dueDate)
+    out.push(result('DU-editar-dia-nao-reabre', { pend, carregadas }, 'outubro e novembro continuam pagos depois de mudar do dia 10 para o 5',
+      pend.length === 0 && !!carregadas?.some(o => o.date === '2026-11-05' && o.txId === 'tx-luz')))
+
+    // Conta de valor variável: "paguei a luz" sem valor pergunta quanto veio;
+    // com valor, confirma a conta fixa com o valor dito.
+    const hoje = todayISO()
+    const comVariavel = { ...base, recurring: [{ id: 'cf-v', name: 'Luz', amount: 180, kind: 'expense' as const, category: 'casa',
+      frequency: 'monthly' as const, dueDay: Number(addDays(hoje, -2).slice(8, 10)), interval: 1, intervalUnit: 'month' as const,
+      startDate: addDays(hoje, -2), variableAmount: true }] }
+    const fala = async (message: string) => (await orchestrate({ state: comVariavel, message, today: hoje, remoteEnabled: false })).response
+    const semValor = await fala('paguei a luz')
+    const comValor = await fala('paguei 132 da luz')
+    const a = comValor.actions.map(x => x.action)[0] as { kind?: string; amount?: number } | undefined
+    out.push(result('DU-variavel-pergunta-o-valor', { semValor: semValor.reply.slice(0, 160), n: semValor.actions.length, a },
+      'sem valor: pergunta quanto veio e não propõe nada; com valor: confirma a Luz com 132',
+      semValor.actions.length === 0 && /quanto veio/i.test(semValor.reply) && a?.kind === 'recurring-confirm' && a.amount === 132))
+  }
+
+  // ===== LC- : lista curta de categorias fora do motorista (02/12/2026) =====
+  // Casa, Contas, Obra e construção, Lazer e saídas, Mercado, Compras, Viagem,
+  // Imóvel e investimento, Outros. O motorista continua com a lista longa.
+  {
+    const hoje = todayISO()
+    const auto = buildState({ profile: 'autonomo', balance: 5000 })
+    const moto = buildState({ profile: 'driver', balance: 5000 })
+    const ordem = profileCategories(auto.categories, auto.settings, 'expense').map(c => c.id)
+    const doMotorista = profileCategories(moto.categories, moto.settings, 'expense').map(c => c.id)
+    out.push(result('LC-ordem-da-lista-curta', { ordem, doMotorista },
+      'lista curta na ordem combinada; motorista sem Mercado/Contas/Viagem e com Alimentação',
+      JSON.stringify(ordem) === JSON.stringify(['casa', 'contas', 'obra', 'saidas', 'mercado', 'compras', 'viagem', 'imovel-investimento', 'outros-out'])
+      && !doMotorista.some(id => ['mercado', 'contas', 'viagem', 'saidas', 'imovel-investimento'].includes(id))
+      && ['alimentacao', 'lazer', 'combustivel'].every(id => doMotorista.includes(id))))
+
+    const cat = async (st: AppState, message: string) => {
+      const r = await orchestrate({ state: st, message, today: hoje, remoteEnabled: false })
+      const a = r.response.actions[0]?.action as { category?: string } | undefined
+      return a?.category
+    }
+    const casos: [string, string][] = [
+      ['paguei 6000 da parcela do apartamento', 'imovel-investimento'],
+      ['gastei 300 na passagem de ônibus pra viagem', 'viagem'],
+      ['paguei 95 de água', 'contas'],
+      ['paguei 1200 de aluguel', 'casa'],
+      ['paguei 450 de condomínio', 'casa'],
+      ['gastei 80 no ifood', 'saidas'],
+      ['gastei 230 no supermercado', 'mercado'],
+    ]
+    const lidos = await Promise.all(casos.map(([m]) => cat(auto, m)))
+    out.push(result('LC-frases-do-dia-a-dia', lidos.map((c, i) => `${casos[i][0]} → ${c}`), casos.map(([m, c]) => `${m} → ${c}`).join('; '),
+      lidos.every((c, i) => c === casos[i][1])))
+
+    const [mercadoMoto, luzMoto] = await Promise.all([cat(moto, 'gastei 230 no mercado'), cat(moto, 'paguei 120 de luz')])
+    out.push(result('LC-motorista-igual', { mercadoMoto, luzMoto }, 'motorista: mercado é Alimentação e luz é Casa, como sempre (regra 2)',
+      mercadoMoto === 'alimentacao' && luzMoto === 'casa'))
+  }
+
+  // ===== IM- : imóvel com unidades e o painel por imóvel =====
+  {
+    const im = await import('../../src/services/properties')
+    const hoje = todayISO()
+    const cq = { id: 'p-cq', name: 'Cardoso Quintão', units: ['Apt 201', 'Apt 202', 'Apt 203'], createdAt: hoje }
+    const casa = { id: 'p-casa', name: 'Casa', createdAt: hoje }
+    const props = [cq, casa]
+    const m1 = im.propertyMatch(props, { origin: 'Cardoso Quintão · Apt 202' })
+    const m2 = im.propertyMatch(props, { description: 'Água da Cardoso Quintão' })
+    const m3 = im.propertyMatch(props, { description: 'Conta de luz da casa' })
+    const m4 = im.propertyMatch(props, { description: 'Aluguel do 201 da cardoso quintao' })
+    const m5 = im.propertyMatch(props, { origin: 'Casa' })
+    out.push(result('IM-de-qual-imovel', { m1: [m1?.property.id, m1?.unit], m2: [m2?.property.id, m2?.unit], m3: m3?.property.id, m4: [m4?.property.id, m4?.unit], m5: m5?.property.id },
+      'origem com unidade; nome na descrição; "casa" genérica não casa sozinha; número da unidade; origem "Casa" escolhida vale',
+      m1?.property.id === 'p-cq' && m1.unit === 'Apt 202' && m2?.property.id === 'p-cq' && !m2.unit && !m3
+      && m4?.property.id === 'p-cq' && m4.unit === 'Apt 201' && m5?.property.id === 'p-casa'))
+
+    const ini = `${hoje.slice(0, 8)}01`
+    const st = { ...buildState({ profile: 'autonomo', balance: 1000 }), properties: props,
+      transactions: [
+        { id: 'i1', type: 'income' as const, amount: 1200, category: 'aluguel', description: 'Aluguel', origin: 'Cardoso Quintão · Apt 202', date: ini },
+        { id: 'i2', type: 'income' as const, amount: 1100, category: 'aluguel', description: 'Aluguel', origin: 'Cardoso Quintão · Apt 201', date: ini },
+        { id: 'e1', type: 'expense' as const, amount: 400, category: 'contas', description: 'Água da Cardoso Quintão', date: ini },
+        { id: 'e2', type: 'expense' as const, amount: 3000, category: 'obra', description: 'Piso da entrada', origin: 'Cardoso Quintão', date: ini },
+        { id: 'x1', type: 'expense' as const, amount: 50, category: 'mercado', description: 'Mercado', date: ini },
+      ] }
+    const rel = im.propertyReport(st, cq, ini, hoje, hoje)
+    out.push(result('IM-painel-do-imovel', { income: rel.income, expense: rel.expense, net: rel.net, byUnit: rel.byUnit, common: rel.common, byCategory: rel.byCategory },
+      'entrou 2300 (201 e 202), saiu 3400 (água 400 em Contas, obra 3000), resultado −1100; o mercado fica fora',
+      rel.income === 2300 && rel.expense === 3400 && rel.net === -1100 && rel.transactions.length === 4
+      && rel.byUnit.find(u => u.unit === 'Apt 202')?.income === 1200 && rel.byUnit.find(u => u.unit === 'Apt 201')?.income === 1100
+      && rel.common.expense === 3400 && rel.byCategory[0]?.category === 'obra' && rel.byCategory[1]?.amount === 400))
+
+    const norm = hydrateForTest({ settings: { profile: 'autonomo', onboarded: true, cdiAnnualPct: 'x' } as any,
+      properties: [cq, null, { id: 'ruim' }, { ...cq, id: 'p2', units: [42] }] as any,
+      investments: [{ id: 'n1', name: 'CDB Neon', amount: 100000, startDate: '2026-12-01', maturityDate: '2027-02-01', rateKind: 'cdi', ratePct: 160, createdAt: '2026-12-01' },
+        { id: 'n2', name: 'Sem data', amount: -5, startDate: '2026-12-01', rateKind: 'cdi', ratePct: 100, createdAt: '2026-12-01' }] as any })
+    out.push(result('IM-fronteira-filtra', { props: norm.properties?.map(p => p.id), inv: norm.investments?.map(i => i.id), cdi: norm.settings.cdiAnnualPct },
+      'item inválido é descartado na fronteira (regra 46); CDI que não é número some',
+      JSON.stringify(norm.properties?.map(p => p.id)) === '["p-cq"]' && JSON.stringify(norm.investments?.map(i => i.id)) === '["n1"]'
+      && norm.settings.cdiAnnualPct === undefined))
+
+    const comImovel = { ...st, transactions: [] }
+    const agua = await orchestrate({ state: comImovel, message: 'paguei 400 de água da cardoso quintão', today: hoje, remoteEnabled: false })
+    const a = agua.response.actions[0]?.action as { kind?: string; amount?: number; description?: string; origin?: string; category?: string } | undefined
+    const doImovel = a && im.propertyMatch(props, { description: a.description, origin: a.origin })
+    out.push(result('IM-assistente-liga-ao-imovel', { a }, 'a água de 400 vai para Contas e é achada no painel da Cardoso Quintão',
+      a?.kind === 'expense' && a.amount === 400 && a.category === 'contas' && doImovel?.property.id === 'p-cq'))
+  }
+
+  // ===== INV- : investimento com vencimento e rendimento estimado =====
+  {
+    const inv = await import('../../src/services/investments')
+    const neon = { id: 'n1', name: 'CDB Neon', amount: 100000, startDate: '2026-12-01', maturityDate: '2027-02-01',
+      rateKind: 'cdi' as const, ratePct: 160, createdAt: '2026-12-01' }
+    const du = inv.businessDaysBetween('2026-12-01', '2027-02-01')
+    const est = inv.investmentEstimate(neon, 15, '2026-12-02')
+    const semCdi = inv.investmentEstimate(neon, undefined, '2026-12-02')
+    // 41 dias úteis (Natal, 31/12 e 1º/01 fora); 160% de um CDI de 15% ao ano.
+    const esperadoBruto = 100000 * Math.pow(1 + (Math.pow(1.15, 1 / 252) - 1) * 1.6, 41)
+    out.push(result('INV-estimativa-do-cdb', { du, est, semCdi },
+      '41 dias úteis; bruto ≈ 103.704; IR de 22,5% (62 dias); sem CDI, pede o CDI em vez de chutar',
+      du === 41 && Math.abs((est.grossAtMaturity || 0) - esperadoBruto) < 0.01 && est.tax !== undefined
+      && Math.abs((est.netAtMaturity || 0) - (esperadoBruto - (esperadoBruto - 100000) * 0.225)) < 0.02
+      && est.daysToMaturity === 61 && !est.matured && semCdi.needsCdi && semCdi.netAtMaturity === undefined))
+    const venceu = inv.investmentEstimate(neon, 15, '2027-02-05')
+    out.push(result('INV-vencido-avisa', { venceu }, 'depois do vencimento: vencido, e o valor de hoje para de crescer no vencimento',
+      venceu.matured && Math.abs(venceu.valueToday - (venceu.grossAtMaturity || 0)) < 0.01))
+    out.push(result('INV-impostos', [inv.iofRate(10), inv.iofRate(30), inv.incomeTaxRate(180), inv.incomeTaxRate(181), inv.incomeTaxRate(721)],
+      'IOF 66% no 10º dia e zero no 30º; IR 22,5% até 180 dias, 20% depois, 15% acima de 720',
+      inv.iofRate(10) === 0.66 && inv.iofRate(30) === 0 && inv.incomeTaxRate(180) === 0.225 && inv.incomeTaxRate(181) === 0.2 && inv.incomeTaxRate(721) === 0.15))
   }
 
   return out

@@ -640,6 +640,13 @@ export function validateAction(
     const v = raw[f.name]
     if (v === undefined || v === null || v === '') {
       if (f.required) return { ok: false, code: 'missing-field', detail: f.name }
+      // Sem categoria, fora do motorista, a descrição ainda pode dizer qual é
+      // ("Hotel" é Viagem, "Parcela do apartamento" é Imóvel e investimento).
+      if (f.categoryOf === 'expense' && !caps.isDriver) {
+        const lida = simpleExpenseCategory('outros-out', `${raw.description || ''} ${raw.origin || ''} ${raw.item || ''}`,
+          id => caps.categories.some(c => c.id === id && c.type === 'expense'))
+        if (lida !== 'outros-out') out[f.name] = lida
+      }
       continue
     }
     if (opts?.allowRemoteOnly && f.localOnly) return { ok: false, code: 'unsupported-action', detail: f.name }
@@ -674,6 +681,12 @@ export function validateAction(
           const cat = caps.categories.find(c => c.id === t)
           if (!cat) return { ok: false, code: 'category-not-found', detail: t }
           if (cat.type !== f.categoryOf) return { ok: false, code: 'category-wrong-type', detail: cat.name }
+          // Fora do motorista, a lista longa do parser vira a lista curta da tela.
+          if (cat.type === 'expense' && !caps.isDriver) {
+            out[f.name] = simpleExpenseCategory(t, `${raw.description || ''} ${raw.origin || ''} ${raw.item || ''}`,
+              id => caps.categories.some(c => c.id === id && c.type === 'expense'))
+            break
+          }
         }
         out[f.name] = t
         break
@@ -811,4 +824,37 @@ export function buildActionSchemaDoc(caps: Pick<AssistantCapabilities, 'isDriver
     lines.push(`- {"kind":"${spec.kind}", ${fields}} — ${spec.label}. ${detail}.${spec.promptHint ? ` ${spec.promptHint}.` : ''}`)
   }
   return lines.join('\n')
+}
+
+const sem = (t: string) => ` ${t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `
+const MERCADO = /\s(?:mercad|supermercad|hipermercad|minimercad|atacad|assai|carrefour|feira|sacolao|hortifruti|quitanda|mercearia|acougue|padaria|pao|paes|paozinho|leite|ovos|arroz|feijao|carne|frango|fruta|verdura|compra do mes|compras do mes)/
+const COMER_FORA = /\s(?:restaurante|lanchonete|ifood|i food|delivery|pizza|lanche|lanchar|lanchei|almoc|almoss|almos|janta|jantei|jantamos|marmit|quentinha|prato feito|hamb|burger|mc ?donald|habib|subway|bar |barzinho|bares|acai|sorvete|pastel|esfirra|espetinho|churrascaria|sanduiche|x tudo|x salada|x bacon|x egg|x burg|cafe da manha fora|cafeteria|coxinha|salgad|tapioca|refri|refrigerante|cerveja|chopp)/
+const VIAGEM = /\s(?:viage|viajei|viajamos|passage|hotel|pousada|hospedage|airbnb|rodoviaria|aeroporto|voo |bagage|resort)/
+const IMOVEL = /\s(?:(?:parcela|prestacao|financiamento|entrada)\s+d[oa]\s+(?:meu\s+|minha\s+|nov[oa]\s+)?(?:apartamento|apto|apt|imovel|terreno|lote)|investimento|consorcio)/
+const CONTA_DE_CONSUMO = /\s(?:luz|energia|eletrica|agua|esgoto|saneamento|gas de cozinha|gas encanado|botijao|internet|wi fi|wifi|telefone|celular|conta d[ae]|netflix|spotify|streaming|assinatura|plano )/
+const CASA_MESMO = /\s(?:aluguel|condominio|iptu|reforma|conserto|chuveiro|moveis?|movel)/
+
+/**
+ * A categoria de SAÍDA na lista curta de quem não é motorista. O parser e a
+ * IA remota ainda falam a lista longa ("alimentacao", "lazer"), e é aqui, na
+ * validação (`validateAction`), que a palavra vira a categoria que a pessoa
+ * vê. Só troca para uma categoria que o usuário TEM; personalizada nunca muda.
+ */
+export function simpleExpenseCategory(id: string, text: string, has: (id: string) => boolean): string {
+  const t = sem(text)
+  const para = (alvo: string) => has(alvo) ? alvo : id
+  if (IMOVEL.test(t) && ['casa', 'outros-out', 'compras', 'obra'].includes(id)) return para('imovel-investimento')
+  switch (id) {
+    // Comida é Mercado, a não ser que seja comer FORA (restaurante, lanche, ifood).
+    case 'alimentacao': return COMER_FORA.test(t) && !MERCADO.test(t) ? para('saidas') : para('mercado')
+    case 'lazer': return para('saidas')
+    case 'assinaturas': return para('contas')
+    case 'autocuidado': return para('outros-out')
+    case 'casa': return CONTA_DE_CONSUMO.test(t) && !CASA_MESMO.test(t) ? para('contas') : id
+    case 'outros-out':
+      if (VIAGEM.test(t)) return para('viagem')
+      if (MERCADO.test(t)) return para('mercado')
+      return CONTA_DE_CONSUMO.test(t) ? para('contas') : id
+    default: return id
+  }
 }

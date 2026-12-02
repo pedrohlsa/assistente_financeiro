@@ -23,6 +23,14 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'compras', name: 'Compras', type: 'expense', icon: '🛍️' },
   { id: 'autocuidado', name: 'Autocuidado', type: 'expense', icon: '🧴' },
   { id: 'outros-out', name: 'Outros', type: 'expense', icon: '📦' },
+  // Lista curta de quem NÃO é motorista (02/12/2026). O motorista não vê
+  // estas, e quem não é motorista não vê Alimentação, Lazer, Assinaturas e
+  // Autocuidado — que continuam existindo para o histórico já gravado.
+  { id: 'contas', name: 'Contas', type: 'expense', icon: '🧾' },
+  { id: 'mercado', name: 'Mercado', type: 'expense', icon: '🛒' },
+  { id: 'saidas', name: 'Lazer e saídas', type: 'expense', icon: '🍻' },
+  { id: 'viagem', name: 'Viagem', type: 'expense', icon: '✈️' },
+  { id: 'imovel-investimento', name: 'Imóvel e investimento', type: 'expense', icon: '🏢' },
   // Reserva/investimento: usada só por lançamentos type:'saving' (14.3).
   // Arquivada para não aparecer como opção de despesa nos seletores.
   { id: 'reserva', name: 'Reserva', type: 'expense', icon: '🏦', archived: true },
@@ -56,10 +64,19 @@ export function isEntryCategoryVisible(category: Category, settings: Settings): 
   return !Object.values(BUSINESS_CATEGORIES).some(id => id === category.id)
 }
 
+/** Saídas de quem não é motorista, na ordem em que aparecem. */
+export const SIMPLE_EXPENSE_ORDER = ['casa', 'contas', 'obra', 'saidas', 'mercado', 'compras', 'viagem', 'imovel-investimento', 'outros-out']
+/** Só do motorista: a lista longa de antes (regra 2). */
+const DRIVER_ONLY_EXPENSES = ['alimentacao', 'lazer', 'assinaturas', 'autocuidado']
+export const SIMPLE_ONLY_EXPENSES = ['contas', 'mercado', 'saidas', 'viagem', 'imovel-investimento']
+
 /** Opções dos formulários e filtros. A consulta do histórico continua independente. */
 export function isProfileChoice(category: Category, settings: Settings): boolean {
   if (category.archived) return false
   if (category.custom) return true
+  if (category.type === 'expense') {
+    if (isDriver(settings) ? SIMPLE_ONLY_EXPENSES.includes(category.id) : DRIVER_ONLY_EXPENSES.includes(category.id)) return false
+  }
   if (isBusiness(settings)) {
     if (Object.values(BUSINESS_CATEGORIES).some(id => id === category.id)) return true
     // Gasto pessoal também acontece: o mercado no cartão virava "Despesas do
@@ -73,7 +90,14 @@ export function isProfileChoice(category: Category, settings: Settings): boolean
 
 /** As opções de um seletor, na ordem do perfil: no Negócio próprio, as do salão primeiro. */
 export function profileCategories(cats: Category[], settings: Settings, type: Category['type']): Category[] {
-  const list = cats.filter(c => c.type === type && !c.archived && isProfileChoice(c, settings))
+  const filtered = cats.filter(c => c.type === type && !c.archived && isProfileChoice(c, settings))
+  // Fora do motorista, as saídas seguem a ordem combinada; a personalizada
+  // entra antes de Outros, que é sempre a última.
+  const ordem = (c: Category) => {
+    const i = SIMPLE_EXPENSE_ORDER.indexOf(c.id)
+    return i >= 0 ? (c.id === 'outros-out' ? 1000 : i) : 500
+  }
+  const list = type === 'expense' && !isDriver(settings) ? [...filtered].sort((a, b) => ordem(a) - ordem(b)) : filtered
   if (!isBusiness(settings)) return list
   const doSalao = (c: Category) => Object.values(BUSINESS_CATEGORIES).some(id => id === c.id) ? 0 : 1
   return [...list].sort((a, b) => doSalao(a) - doSalao(b))
@@ -161,3 +185,7 @@ export function guessCategory(text: string, type: 'income' | 'expense'): string 
   }
   return undefined
 }
+
+// Mora em `assistant/contracts.ts`, que o servidor importa sem empacotador:
+// lá ele não pode depender de outro módulo (regra 24).
+export { simpleExpenseCategory } from '../assistant/contracts'

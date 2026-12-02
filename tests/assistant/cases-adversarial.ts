@@ -34,7 +34,7 @@ export const ADVERSARIAL: AssistantCase[] = [
   { id: 'neg-11', group: 'negacao', ...auto, messages: ['n gsatei 37 no mercado, foi só orçamento'],
     expectNoActions: true, expectReply: [/não aconteceu/i], forbidReply: [/confirmar\?/i] },
   { id: 'neg-12', group: 'negacao', ...auto, messages: ['gasstei 37 no mercado e n recebbi 120 da Casa 2'],
-    expectActions: [{ kind: 'expense', amount: 37, category: 'alimentacao', description: 'Mercado' }],
+    expectActions: [{ kind: 'expense', amount: 37, category: 'mercado', description: 'Mercado' }],
     forbidReply: [/receita de/i, /não registrei esta parte/i] },
   { id: 'neg-13', group: 'negacao', ...auto, messages: ['não anota o mercado de 30 mas registra a despesa de 15 da farmácia'],
     expectActions: [{ kind: 'expense', amount: 15, description: 'Farmácia' }], forbidReply: [/30,00/] },
@@ -95,7 +95,7 @@ export const ADVERSARIAL: AssistantCase[] = [
 
   // ===== BUG 3 — DESCRIÇÃO ENGOLINDO A PERGUNTA =====
   { id: 'dsc-01', group: 'descricao', ...other, messages: ['gastei 80 de mercado quanto sobrou'],
-    expectActions: [{ kind: 'expense', amount: 80, category: 'alimentacao', description: 'Mercado' }] },
+    expectActions: [{ kind: 'expense', amount: 80, category: 'mercado', description: 'Mercado' }] },
   { id: 'dsc-02', group: 'descricao', ...other, messages: ['gastei 190 de cimento quanto ainda tenho'],
     expectActions: [{ kind: 'expense', amount: 190, category: 'obra', description: 'Cimento' }] },
 
@@ -119,7 +119,7 @@ export const ADVERSARIAL: AssistantCase[] = [
       { kind: 'income', amount: 1800, origin: 'casa 1' },
       { kind: 'income', amount: 1750, origin: 'casa 2' },
       { kind: 'expense', amount: 200, category: 'obra' },
-      { kind: 'expense', amount: 80, category: 'alimentacao', description: 'Mercado' },
+      { kind: 'expense', amount: 80, category: 'mercado', description: 'Mercado' },
     ] },
   { id: 'sem-04', group: 'sempontuacao', ...driver,
     messages: ['ganhei 430 na uber 399 na 99 abasteci 163 deu 24 litros rodei 161km trabalhei 8 horas e meu hodometro ta 220007'],
@@ -154,7 +154,7 @@ export const ADVERSARIAL: AssistantCase[] = [
 
   // ===== BUG 7 — CORREÇÃO DENTRO DA MESMA MENSAGEM =====
   { id: 'cim-01', group: 'correcaomsg', ...other, messages: ['gastei 100 no mercado quer dizer 80'],
-    expectActions: [{ kind: 'expense', amount: 80, category: 'alimentacao', description: 'Mercado' }] },
+    expectActions: [{ kind: 'expense', amount: 80, category: 'mercado', description: 'Mercado' }] },
   { id: 'cim-02', group: 'correcaomsg', ...auto, messages: ['recebi 1800 de aluguel não pera foi 1850'],
     expectActions: [{ kind: 'income', amount: 1850, category: 'aluguel' }] },
   { id: 'cim-03', group: 'correcaomsg', ...other, messages: ['gastei 150 na verdade 130'],
@@ -162,7 +162,7 @@ export const ADVERSARIAL: AssistantCase[] = [
   { id: 'cim-04', group: 'correcaomsg', ...other, messages: ['recebi 500 ou melhor 550'],
     expectActions: [{ kind: 'income', amount: 550 }] },
   { id: 'cim-05', group: 'correcaomsg', ...auto, messages: ['gastei 90 na farmácia, não, foi 75 na padaria e 20 de ônibus'],
-    expectActions: [{ kind: 'expense', amount: 75, category: 'alimentacao', description: 'Padaria' },
+    expectActions: [{ kind: 'expense', amount: 75, category: 'mercado', description: 'Padaria' },
       { kind: 'expense', amount: 20, description: 'Ônibus' }], forbidReply: [/farmácia/i, /90,00/] },
   { id: 'cim-06', group: 'correcaomsg', ...auto, messages: ['recebi 900 da Casa 2, perdão, foi da Casa 1'],
     expectActions: [{ kind: 'income', amount: 900, origin: 'Casa 1' }], forbidReply: [/Casa 2|R\$\s1,00/i] },
@@ -188,7 +188,7 @@ export const ADVERSARIAL: AssistantCase[] = [
 
   // A correção pode chegar na mensagem seguinte, com a confirmação ainda na tela.
   { id: 'ctp-01', group: 'correcaoproposta', ...auto, messages: ['gastei 90 na farmácia', 'não foi 90, foi 75 que gastei na padaria'],
-    expectActions: [{ kind: 'expense', amount: 75, description: 'Padaria', category: 'alimentacao' }],
+    expectActions: [{ kind: 'expense', amount: 75, description: 'Padaria', category: 'mercado' }],
     thenConfirm: state => state.transactions.length === 1 && state.transactions[0].amount === 75 ? null : 'gravou dados da proposta substituída' },
   { id: 'ctp-02', group: 'correcaoproposta', ...auto, messages: ['gastei 90 na farmácia', 'foi na Padaria São José e não na farmácia'],
     expectActions: [{ kind: 'expense', amount: 90, description: /^padaria são josé$/i }] },

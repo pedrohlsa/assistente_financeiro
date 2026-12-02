@@ -2,6 +2,11 @@
 import React from 'react'
 import {
   Banknote,
+  Building2,
+  Plane,
+  ShoppingCart,
+  Wine,
+  Zap,
   BriefcaseBusiness,
   CarFront,
   CreditCard,
@@ -44,6 +49,11 @@ const icons: Record<string, LucideIcon> = {
   compras: ShoppingBag,
   autocuidado: Sparkles,
   'outros-out': Package,
+  contas: Zap,
+  mercado: ShoppingCart,
+  saidas: Wine,
+  viagem: Plane,
+  'imovel-investimento': Building2,
   reserva: Landmark,
   atendimentos: Scissors,
   'venda-produtos': Tag,
