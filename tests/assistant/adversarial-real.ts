@@ -21804,6 +21804,35 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOO: “primeira parcela dia ...” qualifica o vencimento no cartão.
+  {
+    const today = hoje
+    const due = addDays(today, 6)
+    const day = Number(due.slice(-2))
+    const formatted = due.split('-').reverse().join('/')
+    for (const [i, [message, amount, date]] of ([
+      ['comprei 452,90 em 3x no cartão do Léo, primeira parcela dia ' + day, 452.9, today],
+      ['ontem comprei uma furadeira de 362,37 em 3x no cartão do Léo, primeira parcela dia ' + formatted, 362.37, addDays(today, -1)],
+      ['passei 1.250,75 em 3 vezes no cartão do Léo com primeira parcela no dia ' + day, 1250.75, today],
+      ['comprei no Mercado Central 93,90 em 3x no cartão do Léo, 1ª parcela dia ' + formatted, 93.9, today],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500, cards: [{ name: 'Cartão do Léo' }] })
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [action] = response.actions.map(x => x.action)
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const plan = saved.state.installmentPlans[0]
+      const installments = saved.state.installments
+      out.push(result('NOO-primeira-parcela-dita-' + i, { message, response, plan, installments },
+        'Guarda a data da compra e o primeiro vencimento separadamente e conserva os centavos',
+        response.actions.length === 1 && action?.kind === 'card-purchase'
+        && action.firstDueDate === due && action.total === amount && action.installments === 3 && saved.applied
+        && plan?.purchaseDate === date && plan.firstDueDate === due && plan.cardId === state.cards[0].id
+        && installments.length === 3 && installments[0].dueDate === due
+        && installments.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) === Math.round(amount * 100)
+        && !state.installmentPlans.length && currentBalance(saved.state, today) === 500))
+    }
+  }
+
   return out
 }
 

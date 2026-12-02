@@ -4,7 +4,7 @@ import { dateAnswerCorrection, dateInAnswer, findDate } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
 
 const MARKER = /(?<![\p{L}\p{M}])(?:com\s+)?(?:(?:o\s+)?(?:primeiro|1[ºo°])\s+vencimento|(?:a\s+)?(?:primeira|1[ªa°])\s*(?:parcela\s+(?:(?:vai\s+)?vence[r]?|(?:tem|com)\s+vencimento)|parcela\s+fica\s+para))(?![\p{L}\p{M}])\s*(?:[:=]\s*|(?:[ée]|ser[áa]|para)\s+)?/iu
-const SPOKEN_DUE = /(?<![\p{L}\p{M}])(?:(?:com\s+|o\s+)?vencimento|vence)(?![\p{L}\p{M}])\s*(?:[:=]\s*|(?:[ée]|ser[áa]|para)\s+)?(?:todo\s+(?=dia\b))?(?=(?:(?:em|no|na)\s+)?(?:dia\b|\d|amanh[ãa](?![\p{L}\p{M}])|pr[óo]xim[oa]\b|(?:domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[áa]bado)\b))/iu
+const SPOKEN_DUE = /(?<![\p{L}\p{M}])(?:(?:com\s+|o\s+)?vencimento|vence|(?:com\s+)?(?:a\s+)?(?:primeira|1[ªa°])\s+parcela)(?![\p{L}\p{M}])\s*(?:[:=]\s*|(?:[ée]|ser[áa]|para)\s+)?(?:todo\s+(?=dia\b))?(?=(?:(?:em|no|na)\s+)?(?:dia\b|\d|amanh[ãa](?![\p{L}\p{M}])|pr[óo]xim[oa]\b|(?:domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[áa]bado)\b))/iu
 const PREP_DATE = /^(?:(?:foi|era|e|para)(?:\s+|$))?(?:em|no|na)?$/i
 
 /** Separa o vencimento expresso da data em que a compra aconteceu. */
