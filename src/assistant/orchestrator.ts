@@ -1298,6 +1298,18 @@ function respostaLocal(
 
 const DAILY_MONEY_CHECK = /^(?:sera\s+(?:que|q)\s+)?(?:(?<before>hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?<verb>fiz|ganhei|faturei|recebi|gastei|paguei)\s+(?:(?<comparison>mais de|menos de|pelo menos|no maximo)\s+)?(?:r\$\s*)?(?<value>\d+(?:[.,]\d+)*)(?:\s+reais?)?(?:\s+(?<scope>(?:de|do|da|em|no|na|com|pela|pelo)\s+[\p{L}\d' -]{1,60}?))?(?:\s+(?<after>hoje|hj|ontem|anteontem))?\s*\?+$/u
 const SPOKEN_BILL_COVERAGE = /^(?:(?:e|eu)\s+)*(?:(?:tenho|tem)\s+saldo(?:\s+suficiente)?\s+(?:para|pra|pras)|(?:meu|o)\s+saldo\s+da\s+(?:para|pra|pras))\s+(?:pagar\s+)?(?:as\s+)?(?:proximas|prox)\s+contas[.!?]*$/
+const STATED_INSTALLMENTS = /^(?:quanto\s+(?:falta|sai|da|vou\s+pagar)\s+se\s+(?:faltam?|restam?|sao)|(?:se\s+)?(?:ainda\s+)?(?:faltam?|restam?))\s+(?<count>\d{1,3}|uma?)(?<installments>\s+parcelas?)?\s+de\s+(?:r\$\s*)?(?<amount>\d+(?:[.,]\d+)*)(?:\s+reais?)?(?<card>\s+(?:no|do)\s+(?:meu\s+)?cartao(?:\s+d[aoe]\s+[\p{L}'’-]+(?:\s+[\p{L}'’-]+){0,2})?)?(?:,?\s+quanto\s+(?:falta|da|sai)(?:\s+ao\s+todo)?)?[.!?]*$/u
+
+function statedInstallmentsReply(text: string): string | undefined {
+  if (!/\b(?:faltam?|restam?|parcelas?)\b/i.test(text)) return undefined
+  const reading = normalizeName(normalizeNumberWords(text).text).match(STATED_INSTALLMENTS)?.groups
+  if (!reading || (!reading.installments && !reading.card)) return undefined
+  const count = /^um/.test(reading.count) ? 1 : Number(reading.count)
+  const cents = Math.round(parseMoney(reading.amount) * 100)
+  const total = count * cents
+  if (count <= 0 || cents <= 0 || !Number.isSafeInteger(total)) return undefined
+  return `Pelos valores que você informou, faltam ${fmtBRL(total / 100)} (${count} ${count === 1 ? 'parcela' : 'parcelas'} de ${fmtBRL(cents / 100)}).`
+}
 
 function answerDailyMoneyCheck(state: AppState, message: string, today: string): string | undefined {
   if (!isDriver(state.settings)) return undefined
@@ -3840,9 +3852,16 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     .replace(/(\d)(?:\.{2,}|,{2,})/g, '$1').replace(/\.{3,}|,{2,}/g, ' ')
     .replace(/(?<![\p{L}\d])ont(?=\s)/giu, 'ontem')
   if (semVdd !== input.message) input = { ...input, message: semVdd }
-  if (!isDriver(input.state.settings) && !input.pendingClarification && !input.draft
-    && SPOKEN_BILL_COVERAGE.test(normalizeName(input.message))) {
-    input = { ...input, message: 'O saldo vai cobrir as próximas contas?' }
+  if (!isDriver(input.state.settings) && !input.pendingClarification && !input.draft) {
+    const installments = statedInstallmentsReply(input.message)
+    if (installments) {
+      return { draft: null, focus: input.focus, keepPending: !!input.pending?.length, response: {
+        version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: installments,
+      } }
+    }
+    if (SPOKEN_BILL_COVERAGE.test(normalizeName(input.message))) {
+      input = { ...input, message: 'O saldo vai cobrir as próximas contas?' }
+    }
   }
   if (isDriver(input.state.settings)) {
     const shorthand = normalizeDriverShorthand(input.message)

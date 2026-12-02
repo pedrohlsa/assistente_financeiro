@@ -21605,6 +21605,28 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOI: a conta que a pessoa disse e a dívida que consta no app são leituras diferentes.
+  {
+    const today = hoje
+    for (const [i, [message, count, amount]] of ([
+      ['faltam 4 parcelas de 87,90 no cartão do Léo', 4, 87.9],
+      ['faltam 4 de 87,50 no cartão do Léo', 4, 87.5],
+      ['quanto falta se são 4 parcelas de 87,90 no cartão?', 4, 87.9],
+      ['se faltam 4 parcelas de 87,90 quanto falta ao todo?', 4, 87.9],
+      ['restam seis parcelas de 99,99 no cartão', 6, 99.99],
+      ['falta uma parcela de 132,89', 1, 132.89],
+    ] as const).entries()) {
+      const state = estadoDeFaturas(today)
+      const total = Math.round(amount * 100) * count / 100
+      const before = currentBalance(state, today)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('NOI-parcelas-ditas-na-frase-' + i, { message, response }, 'Calcula o total com o valor dito, sem criar dívida nem baixar o saldo',
+        response.mode === 'answer' && response.engine === 'local' && !response.actions.length
+        && response.reply.split('\n')[0].includes(fmtBRL(total)) && response.reply.includes(fmtBRL(amount))
+        && /informou/.test(response.reply) && currentBalance(state, today) === before))
+    }
+  }
+
   return out
 }
 
