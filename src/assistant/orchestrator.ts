@@ -4249,6 +4249,14 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     }, today, read)
     const actualReceipt = normalizeReceiptAfterDelay(input.state, input.message, today)
     if (actualReceipt) return orchestrate({ ...input, message: actualReceipt })
+    const [opening, following] = segment(input.message, today)
+    if (following && looksPast(following.text)) {
+      const openingPromise = answerTenantPromise(input.state, opening.text.replace(/[\s,;]+$/, '').replace(/\s+e$/i, ''), today)
+      if (openingPromise) {
+        const result = await orchestrate({ ...input, message: input.message.slice(following.start) })
+        return { ...result, response: { ...result.response, reply: openingPromise + '\n\n' + result.response.reply } }
+      }
+    }
     const promise = answerTenantPromise(input.state, input.message, today)
     if (promise) return { draft: null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: promise } }

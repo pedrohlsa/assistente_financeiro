@@ -368,6 +368,8 @@ export function normalizeReceiptAfterDelay(state: AppState, text: string, today:
 }
 
 const EXPECTED_RENT = new RegExp(String.raw`^(?:o\s+)?aluguel\s+d[ao]\s+(${RENT_NAME})\s+(?:deve|vai)\s+(?:cair|entrar)\s+(.+)$`, 'u')
+const PROMISED_REMAINDER = /^(?:ficou\s+de\s+pagar|prometeu\s+pagar)\s+o\s+(?:resto|restante)(?:\s+(.+))?$/
+const PROPERTY_IN_PROMISE = new RegExp(String.raw`(?:^(?:a\s+|o\s+)?|\s+d[ao]\s+)(${PROPERTY})$`, 'u')
 const WAITING_FOR_RENT = new RegExp(String.raw`^(?:(?:to|estou)\s+)?aguardando\s+(?:os?\s+)?${MONEY}\s+d[eo]\s+aluguel\s+d[ao]\s+(.+)$`, 'u')
 
 function pendingRentNote(label: string | undefined, when: string | undefined, today: string, expected = false): string {
@@ -387,6 +389,12 @@ function pendingRentNote(label: string | undefined, when: string | undefined, to
 export function answerTenantPromise(state: AppState, text: string, today: string): string | undefined {
   if (text.includes('?')) return undefined
   const said = normalizeName(normalizeNumberWords(text).text).replace(/[.!]+$/, '')
+  const remainder = said.match(PROMISED_REMAINDER)
+  if (remainder) {
+    const date = remainder[1] && promisedDate(remainder[1], today)
+    return date ? `O restante ficou pendente, com pagamento prometido para ${brDate(date)}.`
+      : 'O restante ficou pendente. Qual foi a data combinada?'
+  }
   const expected = said.match(EXPECTED_RENT)
   if (expected) return pendingRentNote(sentenceCase(expected[1]), expected[2], today, true)
   const waiting = said.match(WAITING_FOR_RENT)
@@ -401,11 +409,13 @@ export function answerTenantPromise(state: AppState, text: string, today: string
   const report = delay || said.match(TENANT_PROMISE)
   if (!report) return undefined
   const tenant = rentPayer(state, report[1])
-  if (!tenant) return undefined
-  const { origin: label } = tenant
+  const property = report[1].match(PROPERTY_IN_PROMISE)?.[1]
+  if (!tenant && !property) return undefined
+  const label = property ? sentenceCase(property) : tenant?.origin
   const promise = report[2]?.match(PAYMENT_PROMISE) || report[2]?.match(RESCHEDULED_PAYMENT)
   if (!promise && (!delay || report[2])) return undefined
-  return pendingRentNote(label, promise?.[1], today)
+  const when = promise?.[1]?.replace(/^o\s+(?:resto|restante)(?:\s+|$)/, '')
+  return pendingRentNote(label, when, today)
 }
 
 export function incompleteRentArrival(text: string, today: string): IncompleteIntent | undefined {

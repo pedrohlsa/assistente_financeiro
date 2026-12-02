@@ -21779,6 +21779,31 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NON: relato de promessa serve para responder a pendência e preservar fatos separados.
+  {
+    const today = '2026-11-16'
+    for (const [i, [message, label, scheduled, withRent, expense]] of ([
+      ['a Casa 2 disse que paga sexta', 'Casa 2', '20/11/2026', false, 0],
+      ['ficou de pagar o resto dia 15', '', '15/12/2026', true, 0],
+      ['o Bruno da Casa 2 enrolou, falou que paga terça', 'Casa 2', '17/11/2026', true, 0],
+      ['a Casa 2 ficou de pagar o resto dia 15', 'Casa 2', '15/12/2026', true, 0],
+      ['a Casa 2 disse que paga sexta e comprei 90 de areia', 'Casa 2', '20/11/2026', true, 90],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-15T00:00:00'
+      if (withRent) state.recurring = [{ id: 'house2', name: 'Aluguel Casa 2', origin: 'Casa 2', amount: 1800,
+        kind: 'income', category: 'aluguel', frequency: 'monthly', dueDay: 10, startDate: '2026-11-10' }]
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      out.push(result('NON-promessa-fala-real-' + i, { message, response }, 'Mantém o aluguel pendente, interpreta a data prometida e preserva a despesa separada',
+        response.engine === 'local' && !response.unresolved.length && /pendente/i.test(response.reply)
+        && response.reply.includes(scheduled) && (!label || response.reply.includes(label))
+        && response.actions.length === Number(!!expense) && currentBalance(state, today) === 500
+        && (expense ? saved.applied && saved.state.transactions[0]?.type === 'expense'
+          && currentBalance(saved.state, today) === 500 - expense : response.mode === 'answer')))
+    }
+  }
+
   return out
 }
 
