@@ -22006,6 +22006,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOV: cadastros antigos podem identificar o imóvel só pelo nome da recorrência.
+  {
+    const today = '2026-12-02'
+    for (const [i, [message, property, amount, registered]] of ([
+      ['recebi 1800 adiantado da Casa 2', 'Casa 2', 1800, true],
+      ['o inquilino da Casa 2 já pagou o aluguel do mês que vem', 'Casa 2', 1800, true],
+      ['recebi 1800 adiantado da Casa 2', 'Casa 2', 1800, false],
+      ['recebi 1200 adiantado do Apartamento', 'Apartamento', 1200, false],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-30T00:00:00'
+      if (registered) state.recurring = [{ id: 'legacy-rent', name: 'Aluguel ' + property, amount,
+        kind: 'income', category: 'aluguel', frequency: 'monthly', dueDay: 10, startDate: '2026-11-10' }]
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const [action] = response.actions.map(x => x.action)
+      out.push(result('NOV-adiantado-cadastro-legado-' + i, { message, response }, 'Usa o imóvel nomeado e só fecha quando o vencimento futuro existe',
+        currentBalance(state, today) === 500 && response.actions.length === Number(registered)
+        && (registered ? action?.kind === 'recurring-confirm' && action.occurrenceDate === '2027-01-10'
+          && action.recurringId === 'legacy-rent' && saved.applied && currentBalance(saved.state, today) === 500 + amount
+          : /mês que vem|previsão/i.test(response.reply) && currentBalance(saved.state, today) === 500)))
+    }
+  }
+
   return out
 }
 

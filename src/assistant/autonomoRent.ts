@@ -328,10 +328,17 @@ export function readAdvancedRent(state: AppState, text: string, today: string) {
   const said = normalizeName(normalizeNumberWords(text).text).replace(/[.!]+$/, '')
   const advance = (said.match(ADVANCE_PAID) || said.match(ADVANCE_RECEIVED))?.groups
   if (!advance) return undefined
-  const label = rentPayer(state, advance.origin)?.origin
+  const named = rentPayer(state, advance.origin)
+  const literalProperty = RENTAL_PROPERTY.test(advance.origin) || /^(?:apartamento|apto|kitnet)$/.test(advance.origin)
+  const label = named?.origin || (literalProperty ? sentenceCase(advance.origin) : undefined)
   if (!label) return undefined
   const next = monthPeriod(today, -1, today)
-  const rent = state.recurring.filter(r => r.kind === 'income' && r.category === 'aluguel' && normalizeName(r.origin) === normalizeName(label))
+  const property = normalizeName(label)
+  const rent = state.recurring.filter(r => {
+    if (r.kind !== 'income' || r.category !== 'aluguel') return false
+    const registered = normalizeName(r.origin) || normalizeName(r.name).replace(/^aluguel\s+(?:d[aoe]\s+)?/, '')
+    return registered === property
+  })
     .flatMap(rec => occurrencesBetween(rec, next.from, next.to, today).map(due => ({ rec, due })))
   if (rent.length !== 1) return { note: 'Qual é o vencimento do aluguel do mês que vem? Confira a previsão no Planejamento.' }
   const [{ rec, due }] = rent
