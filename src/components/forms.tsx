@@ -299,7 +299,7 @@ export function GoalForm({ onDone, goal, preset }: { onDone: () => void; goal?: 
 
   return (
     <div className="stack">
-      <div className="field"><label>O que você quer?</label><input aria-label="O que você quer?" className="input" autoFocus placeholder="ex.: iPhone, viagem, reserva" value={name} onChange={e => setName(e.target.value)} /></div>
+      <div className="field"><label>O que você quer?</label><input aria-label="O que você quer?" className="input" autoFocus autoComplete="off" placeholder="ex.: iPhone, viagem, reserva" value={name} onChange={e => setName(e.target.value)} /></div>
       <div className="form-grid">
         <div className="field"><label>Valor total (R$)</label><MoneyInput aria-label="Valor total (R$)" value={target} onChange={setTarget} /></div>
         <div className="field"><label>Já guardado (R$)</label><MoneyInput aria-label="Já guardado (R$)" value={saved} onChange={setSaved} /></div>

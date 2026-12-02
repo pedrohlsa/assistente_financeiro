@@ -8500,3 +8500,16 @@ Pedido: "simplifica tudo, sem dó". Motorista fora, como nas rodadas anteriores 
 - **Resto**: "Ver mais" da tela inicial ("Quanto quero guardar por mês", "Entrou/Saiu", "Vai entrar/Vai vencer", "Como o mês deve terminar", "Hoje na conta", "Dicas" no lugar de "Insights"); agenda ("Terminei", "Feito", "Somar ao saldo"); painel do salão ("Salvo.", "O que foi"); cadastro ("Quanto quer lucrar por mês?" no salão, "Dá para mudar tudo depois"); metas ("Apagar meta", "Coloque um prazo e eu digo quanto guardar por mês").
 - No navegador (5202, salão, dados fictícios): "Vou registrar isto: • Entrada de R$ 45,00 (Atendimentos) — Manicure / Posso registrar?", cartão "1. Entrada"; "quantos atendimentos fiz esse mês?" → "Atendimentos este mês: 3. Conta feita com 1 registro, de 01/12/2026."
 
+### Pedidos de 02/12 — primeira parte (Claude)
+
+Feito nesta parte:
+- **Datas**: o modelo do campo de data virou "dia/mês/ano" (era "dd/mm/aaaa"), sem preenchimento automático do navegador; o nome da meta também sem preenchimento automático (o Chrome sugeria "DD/MM/AAAA" no "O que você quer?").
+- **Manutenção de novo**: o formulário oferece "2 semanas" e "3 semanas" contadas da última visita (`nextMaintenance` devolve `lastVisit`); o padrão continua 21 dias.
+- **Quem eu devo**: "Quantas parcelas faltam" + "Parcela por mês" bastam — o total vira a conta (`saldoPelasParcelas`, o total dito manda); "Vence todo dia" grava o `dueDay` que já existia no tipo e aparece na lista; o pagamento diz que pode ser a parcela, uma parte ou um adiantamento, e a confirmação diz "saem do seu saldo" (sem "despesa"); "Apagar". Os CARTÕES com dívida entram na lista e no total (`cardDebts`, leitura de `cardOutstanding`/`currentInvoice`, nada somado de novo), com a fatura e o vencimento, e o toque leva a Cartões.
+- **Cartão**: dia de fechamento começa em branco num cartão novo (era 25 pré-preenchido); a sugestão de vencimento continua 7 dias depois do fechamento. O botão da fatura diz "Paguei a fatura (toda ou parte)" e o formulário explica que o resto continua na fatura.
+- Bloco `DBT-` (2 casos), fail-first.
+
+Ainda por fazer (lista do dono em 02/12): apagar tudo só depois do backup; 13º em duas partes (novembro e dezembro); cadastro de cliente com "cliente de sempre", manutenção e sinal de 50%; sugestões do chat que giram e lembram o mais usado; tema escuro.
+
+Dúvidas para o dono: "adiar fatura" quer dizer pagar depois (a fatura fica em aberto e vira atrasada), pagar o mínimo ou parcelar a fatura no banco?
+

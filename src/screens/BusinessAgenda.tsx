@@ -48,7 +48,7 @@ function ClientForm({ client, onDone }: { client?: BusinessClient; onDone: () =>
   )
 }
 
-type AppointmentPreset = Partial<Pick<BusinessAppointment, 'clientId' | 'service' | 'price' | 'date'>>
+type AppointmentPreset = Partial<Pick<BusinessAppointment, 'clientId' | 'service' | 'price' | 'date'>> & { lastVisit?: string }
 
 function AppointmentForm({ day, appointment, preset, onDone, onClient }: {
   day: string; appointment?: BusinessAppointment; preset?: AppointmentPreset; onDone: (date: string) => void; onClient: () => void
@@ -97,6 +97,19 @@ function AppointmentForm({ day, appointment, preset, onDone, onClient }: {
         <input id={id + '-service'} className="input" required maxLength={100} value={service} onChange={event => setService(event.target.value)} />
       </div>
       <div className="field"><label htmlFor={id+'-price'}>Valor (R$)</label><MoneyInput id={id+'-price'} value={price} onChange={setPrice}/></div>
+      {/* A manutenção volta em duas ou três semanas: a escolha é dela, a conta é do app. */}
+      {preset?.lastVisit && (
+        <div className="field">
+          <span>Volta daqui a quanto tempo?</span>
+          <ChipRow label="Volta da manutenção" wrap>
+            {[14, 21].map(dias => {
+              const alvo = addDays(preset.lastVisit!, dias)
+              const data = alvo < todayISO() ? todayISO() : alvo
+              return <Chip key={dias} selected={date === data} onClick={() => setDate(data)}>{dias === 14 ? '2 semanas' : '3 semanas'} · {fromISO(data).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })}</Chip>
+            })}
+          </ChipRow>
+        </div>
+      )}
       <div className="grid-2">
         <div className="field">
           <label htmlFor={id + '-date'}>Data</label>

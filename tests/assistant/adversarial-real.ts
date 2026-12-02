@@ -21,6 +21,7 @@ import { buildState } from './harness'
 import { nextMaintenance } from '../../src/services/businessCalendar'
 import { resultByOrigin, salonServicesThisMonth, weekSentence } from '../../src/services/homeSummary'
 import { falaSimples, rotuloSimples } from '../../src/assistant/plainSpeech'
+import { cardDebts, saldoPelasParcelas } from '../../src/services/debts'
 import { goalExtensionOptions, goalFeasibility as viabilidadeDaMeta, goalPaceMessage as avisoDaMeta } from '../../src/services/goalFeasibility'
 import { PALAVRAS_REAIS_PROTEGIDAS, repairStructuralTypos } from '../../src/assistant/semantic/normalize'
 import { guessCategory, profileCategories } from '../../src/data/categories'
@@ -17758,6 +17759,24 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       if (numeros(r) !== numeros(falaSimples(r))) mudou.push(m)
     }
     out.push(result('PLN-nenhum-numero-muda', mudou, 'os mesmos números, na mesma ordem, em todas as respostas', mudou.length === 0))
+  }
+
+  // DBT — "Quem eu devo" (02/12, prints do dono): (1) quem não sabe o total sabe
+  // "faltam 3 parcelas de 150"; (2) o cartão cadastrado com fatura não aparecia
+  // na lista do que se deve.
+  {
+    out.push(result('DBT-total-pelas-parcelas', [saldoPelasParcelas(NaN, 3, 150), saldoPelasParcelas(2500, 3, 150), saldoPelasParcelas(NaN, undefined, 150)],
+      '3 × 150 = 450 quando o total não foi dito; o total dito manda; sem parcelas, NaN',
+      saldoPelasParcelas(NaN, 3, 150) === 450 && saldoPelasParcelas(2500, 3, 150) === 2500 && Number.isNaN(saldoPelasParcelas(NaN, undefined, 150))))
+    const hoje = todayISO()
+    const st = buildState({ profile: 'negocio' })
+    st.cards = [
+      { id: 'billy', name: 'Billy', limit: 2500, closingDay: 25, dueDay: 5, initialInvoiceBalance: 2000, createdAt: hoje },
+      { id: 'vazio', name: 'Sem nada', limit: 1000, closingDay: 10, dueDay: 17, createdAt: hoje },
+    ] as AppState['cards']
+    const cartoes = cardDebts(st, hoje)
+    out.push(result('DBT-cartao-com-fatura-aparece', cartoes, 'o Billy com R$ 2.000 e a data da fatura; o cartão sem dívida fica de fora',
+      cartoes.length === 1 && cartoes[0].name === 'Billy' && cartoes[0].owed === 2000 && /^\d{4}-\d{2}-\d{2}$/.test(cartoes[0].dueDate)))
   }
 
   return out

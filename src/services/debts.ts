@@ -1,5 +1,6 @@
 import type { AppState, Debt, DebtKind, Receivable } from '../models/types'
 import { fromISO, isCalendarDate, todayISO } from '../utils/format'
+import { cardOutstanding, currentInvoice } from './cards'
 
 // Dívidas (o que o usuário deve) e "quem me deve" (o que emprestou ou cobrou
 // e não recebeu). Nenhuma das duas listas é receita nem despesa por si só:
@@ -103,3 +104,28 @@ export const daysSince = (iso: string, today = todayISO()) =>
   Math.round((fromISO(today).getTime() - fromISO(iso).getTime()) / 86400000)
 
 const round2 = (v: number) => Math.round(v * 100) / 100
+
+/**
+ * Quem não sabe o total da dívida quase sempre sabe "faltam 3 parcelas de
+ * 150". O total dito manda; sem ele, o total é parcelas × valor. Sem nenhum
+ * dos dois, NaN — nunca um zero silencioso (regra 12).
+ */
+export function saldoPelasParcelas(total: number, parcelasQueFaltam?: number, parcela?: number): number {
+  if (Number.isFinite(total) && total > 0) return round2(total)
+  if (parcelasQueFaltam && parcelasQueFaltam > 0 && parcela && parcela > 0) return round2(parcelasQueFaltam * parcela)
+  return NaN
+}
+
+/**
+ * O cartão também é o que se deve: a lista "Eu devo" mostra cada cartão
+ * ativo com o que falta pagar nele (parcelas e saldo anterior) e a próxima
+ * fatura. Os números saem de `services/cards.ts`, a mesma fonte da tela de
+ * Cartões (regra 10): aqui só se lê, nada é somado de novo ao saldo.
+ */
+export function cardDebts(s: AppState, today = todayISO()): { id: string; name: string; owed: number; invoice: number; dueDate: string }[] {
+  return (s.cards || []).filter(c => c && !c.archived).map(card => {
+    const inv = currentInvoice(s, card, today)
+    const owed = round2(Math.max(cardOutstanding(s, card.id), inv.pending))
+    return { id: card.id, name: card.name, owed, invoice: round2(inv.pending), dueDate: inv.dueDate }
+  }).filter(c => c.owed > 0.009)
+}

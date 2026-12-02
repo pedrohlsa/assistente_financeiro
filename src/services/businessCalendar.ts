@@ -69,7 +69,7 @@ export const MAINTENANCE_RETURN_DAYS = 21
  * nesse serviço e a data de retorno contada da última visita. Retorno que já
  * passou é hoje. Sem valor anterior, o valor fica vazio — nunca um chute.
  */
-export function nextMaintenance(state: AppState, clientId: string, today: string): { service: string; price?: number; date: string } {
+export function nextMaintenance(state: AppState, clientId: string, today: string): { service: string; price?: number; date: string; lastVisit?: string } {
   const visitas = (state.businessAppointments || [])
     .filter(a => a && a.clientId === clientId && a.status !== 'cancelled' && a.date <= today)
     .sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')))
@@ -79,5 +79,5 @@ export function nextMaintenance(state: AppState, clientId: string, today: string
     ?? (state.transactions || []).filter(t => t && t.type === 'income' && t.businessClientId === clientId && sameName(t.description, service) && t.date <= today)
       .sort((a, b) => b.date.localeCompare(a.date))[0]?.amount
   const retorno = visitas[0] ? addDays(visitas[0].date, MAINTENANCE_RETURN_DAYS) : today
-  return { service, ...(price ? { price } : {}), date: retorno < today ? today : retorno }
+  return { service, ...(price ? { price } : {}), date: retorno < today ? today : retorno, ...(visitas[0] ? { lastVisit: visitas[0].date } : {}) }
 }

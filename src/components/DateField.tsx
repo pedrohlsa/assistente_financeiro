@@ -72,8 +72,9 @@ export function DateField({
           aria-describedby={invalid ? uid : undefined}
           required={required}
           disabled={disabled}
-          placeholder="dd/mm/aaaa"
+          placeholder="dia/mês/ano"
           inputMode="numeric"
+          autoComplete="off"
           value={text}
           onChange={(e) => {
             const digits = e.target.value.replace(/\D/g, '').slice(0, 8)

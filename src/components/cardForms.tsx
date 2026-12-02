@@ -49,7 +49,9 @@ export function CardForm({ onDone, card: initialCard }: { onDone: () => void; ca
   const [institution, setInstitution] = useState(card?.institution || '')
   const [last4, setLast4] = useState(card?.lastFourDigits || '')
   const [limit, setLimit] = useState(card ? String(card.limit) : '')
-  const [closingDay, setClosingDay] = useState(String(card?.closingDay ?? 25))
+  // Cartão novo começa sem dia: o 25 pré-preenchido virava o fechamento de quem
+  // só passava pelo campo.
+  const [closingDay, setClosingDay] = useState(card?.closingDay ? String(card.closingDay) : '')
   const [dueDay, setDueDay] = useState(card ? String(card.dueDay) : '')
   const [initial, setInitial] = useState(card?.initialInvoiceBalance ? String(card.initialInvoiceBalance) : '')
   const [color, setColor] = useState(card?.color || CARD_COLORS[0])
@@ -672,6 +674,7 @@ export function CardPaymentForm({ onDone, card, referenceMonth }: { onDone: () =
       <div className="form-grid">
         <div className="field"><label>Valor pago (R$)</label>
           <MoneyInput aria-label="Valor pago (R$)" autoFocus value={amount} onChange={setAmount} />
+          <span className="tiny">Pagou só uma parte? Digite quanto pagou: o resto continua na fatura.</span>
         </div>
         <div className="field"><label>Data do pagamento</label>
           <DateField label="Data" max={todayISO()} value={date} onChange={setDate} />

@@ -320,7 +320,7 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
 
               <div className="suggestion-row" style={{ marginTop: 12 }}>
                 {inv.pending > 0 && (
-                  <button className="btn btn-primary btn-sm" onClick={() => setPaying({ card, mk: inv.monthKey })}>Pagar fatura</button>
+                  <button className="btn btn-primary btn-sm" onClick={() => setPaying({ card, mk: inv.monthKey })}>{simples ? 'Paguei a fatura (toda ou parte)' : 'Pagar fatura'}</button>
                 )}
                 {!card.archived && <button className="btn btn-soft btn-sm" onClick={() => onAddPurchase(card.id)}>Nova compra</button>}
                 {!card.archived && <button className="btn btn-soft btn-sm" onClick={() => onAddCharge(card.id)}>Assinatura</button>}
