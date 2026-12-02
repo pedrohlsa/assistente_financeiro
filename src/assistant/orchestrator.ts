@@ -57,7 +57,7 @@ import { classifyLocalDecision } from './semantic/confidence'
 import { modalidadeExplicita, planoContradizModalidade } from './semantic/modality'
 import { semAlegacaoDeExecucao } from './claims'
 import { composeAnswer, explainQueryResult, isQueryFailure, runPlannedQuery, runQuery, validateQueryPlan } from './query'
-import { looksLikeDataQuestion, normalizeQuery, PAYER_PRONOUN_QUERY, planQuery } from './query/parse'
+import { looksLikeDataQuestion, normalizeQuery, PAYER_PRONOUN_QUERY, planPendingRent, planQuery } from './query/parse'
 import { namedCalendarWeek, parsePeriod, weekdayInCalendarWeek } from './query/period'
 import { rememberQuery } from './conversation'
 import type { RepairedText } from './semantic/normalize'
@@ -4217,6 +4217,24 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   const declined = caps.profile === 'autonomo' ? handleDeclinedCardFollowUp(input) : undefined
   if (declined) return declined
   if (caps.profile === 'autonomo') {
+    // Perguntar quais aluguéis ficaram em aberto não responde à escolha de
+    // baixar ou registrar uma parte de um recebimento que está na tela.
+    if (planPendingRent(input.message, today)) {
+      const readList = (state: AppState) => answerConversation(state, input.message, { today })
+      const list = readList(input.state)
+      if (list?.kind === 'query') {
+        const existence = /^(?:e\s+)?(?:ainda\s+)?(?:tem|ha|existe[m]?)\s/.test(normalizeName(input.message))
+        const reply = existence && !list.focus.lastQuery?.empty ? 'Sim. ' + list.reply : list.reply
+        const draft = isDraftFresh(input.draft) ? input.draft : null
+        const clarification = input.pendingClarification
+        if (clarification) {
+          return { ...keepPendingClarification(input, clarification, `${reply}\n\n${clarification.question}`), draft, focus: list.focus }
+        }
+        return withPendingAnswer(input, { draft, focus: list.focus, keepPending: true,
+          response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply },
+        }, today, state => readList(state)?.reply)
+      }
+    }
     const read = (state: AppState) => answerRemainingRent(state, input.message, today)
     const remaining = read(input.state)
     const parts = remaining ? segment(input.message, today) : []

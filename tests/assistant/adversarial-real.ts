@@ -22190,6 +22190,97 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && denied.response.actions.length === 1 && denied.response.actions[0]?.action.kind === 'income' && denied.response.actions[0].action.amount === 900))
   }
 
+  // NPH — a pergunta pelos aluguéis que ainda não caíram consulta o Planejamento.
+  {
+    const today = '2026-11-25'
+    const firstDay = '2026-11-01'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring = [
+      { id: 'nph-casa1', name: 'Aluguel Casa 1', origin: 'Casa 1', amount: 1800, dueDay: 1 },
+      { id: 'nph-casa2', name: 'Aluguel Casa 2', origin: 'Casa 2', amount: 1200, dueDay: 1 },
+      { id: 'nph-apto', name: 'Aluguel Apartamento', origin: 'Apartamento', amount: 930, dueDay: 2 },
+      { id: 'nph-casa3', name: 'Aluguel Casa 3', origin: 'Casa 3', amount: 500, dueDay: 29 },
+    ].map(plan => ({ ...plan, category: 'aluguel', kind: 'income', frequency: 'monthly', active: true,
+      startDate: `2026-11-${String(plan.dueDay).padStart(2, '0')}` }))
+    state.transactions = [
+      { id: 'nph-pago', type: 'income', date: firstDay, amount: 1800, category: 'aluguel', origin: 'Casa 1', recurringId: 'nph-casa1', occurrenceDate: firstDay },
+      { id: 'nph-salario', type: 'income', date: firstDay, amount: 5000, category: 'salario', description: 'Salário' },
+      { id: 'nph-despesa', type: 'expense', date: firstDay, amount: 400, category: 'casa', description: 'Aluguel pago' },
+    ]
+    const say = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>, snapshot = state) => orchestrate({
+      state: snapshot, message, today, remoteEnabled: false,
+      pending: previous?.correctedPending ?? previous?.response.actions,
+      pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+      draft: previous?.draft ?? undefined, focus: previous?.focus,
+    })
+    const list = (reply: string, amount = 1200, includesFuture = false) => reply.includes('Casa 2') && reply.includes('Apartamento')
+      && reply.includes(fmtBRL(amount)) && reply.includes(fmtBRL(930)) && /previsão/i.test(reply)
+      && !/Casa 1|Salário|Aluguel pago/i.test(reply) && (reply.includes('Casa 3') === includesFuture)
+    for (const [i, message] of [
+      'qual aluguel ainda n caiu esse mes?',
+      'quais os alugueis que ainda nao entraram esse mês',
+      'quais dos alugueis q ainda n cairam nesse mes',
+      'qual aluguel nao caiu ainda esse mes',
+      'QUAIS OS ALUGUEIS QUE AINDA NÃO CAÍRAM NESSE MÊS??',
+      'me diz quais os alugueis q ainda nao recebi nesse mes',
+      'tem algum aluguel que nao caiu esse mes',
+      'ainda tem aluguel atrasado esse mes?',
+      'quais alugueis vencidos que ainda nao entraram?',
+      'quais alugueis faltam receber nesse mes',
+      'tem aluguel que ainda falta cair esse mes?',
+    ].entries()) {
+      const turn = await say(message)
+      out.push(result('NPH-lista-pendente-' + i, { message, turn }, 'Lista só aluguéis pendentes do período e valores previstos',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && list(turn.response.reply, 1200, i >= 9)
+        && (![6, 7, 10].includes(i) || /^Sim\./.test(turn.response.reply))))
+    }
+    const previousMonth = await say('qual aluguel não caiu ainda mês passado')
+    out.push(result('NPH-vazio-no-mes-anterior', previousMonth, 'Não há aluguéis em aberto no período perguntado',
+      previousMonth.response.mode === 'answer' && previousMonth.response.actions.length === 0 && /não encontrei aluguéis em aberto/i.test(previousMonth.response.reply)
+      && /mês passado/i.test(previousMonth.response.reply)))
+    const nextMonth = await say('quais alugueis em aberto mês que vem?')
+    out.push(result('NPH-previsao-futura-continua', nextMonth, 'Novos vencimentos de todos os imóveis para o mês que vem',
+      nextMonth.response.mode === 'answer' && nextMonth.response.actions.length === 0 && /mês que vem/i.test(nextMonth.response.reply)
+      && ['Casa 1', 'Casa 2', 'Apartamento', 'Casa 3', fmtBRL(4430)].every(item => nextMonth.response.reply.includes(item))))
+    const empty = await say('tem algum aluguel que não caiu esse mês?', undefined, buildState({ profile: 'autonomo' }))
+    out.push(result('NPH-pergunta-de-existencia-vazia', empty, 'Responde não quando o Planejamento não mostra aluguéis em aberto',
+      empty.response.mode === 'answer' && empty.response.actions.length === 0 && /^Não\b.*Planejamento/i.test(empty.response.reply)))
+    const fullyReceived = await say('quais alugueis faltam receber nesse mes', undefined, { ...state, transactions: [...state.transactions,
+      { id: 'nph-parte1', type: 'income', date: '2026-11-24', amount: 900, category: 'aluguel', origin: 'Casa 2', description: 'Parte de Aluguel Casa 2' },
+      { id: 'nph-parte2', type: 'income', date: today, amount: 300, category: 'aluguel', origin: 'Casa 2', description: 'Parte de Aluguel Casa 2' },
+    ] })
+    out.push(result('NPH-nao-lista-imovel-totalmente-recebido', fullyReceived, 'As partes da Casa 2 cobrem o aluguel e sua linha sai da previsão',
+      fullyReceived.response.mode === 'answer' && fullyReceived.response.actions.length === 0
+      && !fullyReceived.response.reply.includes('Casa 2') && fullyReceived.response.reply.includes(fmtBRL(1430))))
+    const first = await say('recebi 600 da casa 2 hoje')
+    const history = await say('qual aluguel ainda n caiu esse mes?', first)
+    out.push(result('NPH-consulta-nao-perde-escolha', { first, history }, 'Lista os valores cadastrados e mantém a pergunta se o pagamento foi parcial',
+      history.response.mode === 'clarify' && history.response.clarification.field === 'recurring-partial'
+      && history.response.actions.length === 0 && history.keepPending === true && list(history.response.reply)))
+    const chosen = await say('foi uma parte', history)
+    const chosenAction = chosen.response.actions[0]?.action
+    out.push(result('NPH-escolha-continua-depois-da-lista', chosen, 'Propõe R$ 600 parciais da Casa 2 em 25/11, sem aplicar',
+      chosen.response.mode === 'propose_actions' && chosen.response.actions.length === 1 && chosenAction?.kind === 'income'
+      && chosenAction.amount === 600 && chosenAction.category === 'aluguel' && chosenAction.origin === 'Casa 2' && chosenAction.date === today
+      && state.transactions.length === 3))
+    const preview = await say('quais alugueis ainda faltam esse mes se eu confirmar essa proposta?', chosen)
+    out.push(result('NPH-previa-da-lista-nao-registra', preview, 'Em simulação, Casa 2 cai para R$ 600 e Casa 3 futura continua',
+      preview.response.mode === 'answer' && preview.response.actions.length === 0 && preview.keepPending === true
+      && /se você confirmar/i.test(preview.response.reply) && list(preview.response.reply, 600, true) && state.transactions.length === 3))
+    const applied = applyBatchPure(state, chosen.response.actions, { now: { date: today, time: '12:00' } })
+    const after = await say('qual aluguel ainda n caiu esse mes?', undefined, applied.state)
+    out.push(result('NPH-confirmado-abate-so-o-imovel', { after, results: applied.results }, 'R$ 600 em aberto da Casa 2, R$ 930 do apartamento',
+      applied.applied && applied.state.transactions.length === 4 && after.response.mode === 'answer' && after.response.actions.length === 0
+      && list(after.response.reply, 600) && !after.response.reply.includes(fmtBRL(1200))))
+    const mixed = await say('qual aluguel nao caiu esse mes? e paguei 22 de mercado hoje')
+    out.push(result('NPH-lista-nao-engole-compra', mixed, 'Responde a consulta e propõe somente a compra declarada',
+      list(mixed.response.reply) && mixed.response.actions.length === 1 && mixed.response.actions[0].action.kind === 'expense'
+      && mixed.response.actions[0].action.amount === 22 && mixed.response.actions[0].action.date === today))
+    const reported = await say('os alugueis ainda nao entraram esse mes')
+    out.push(result('NPH-negacao-nunca-propoe-entrada', reported, 'Sem ingestão de valores negados',
+      !reported.response.actions.length))
+  }
+
   return out
 }
 
