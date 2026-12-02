@@ -48,7 +48,7 @@ import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOf
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
-import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
+import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readKnownDatedRentReceipt, readRefundableRentDeposit } from './autonomoRent'
 import { respostaDeChegada, respostaDeChegadaDeAluguel } from './arrival'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
@@ -4218,8 +4218,11 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     }
     const market = readNumberedMarketExpense(input.state, input.message, today)
     if (market) return proposeDatedActions(input, [market], caps, today)
-    const rentPair = readDatedRentPair(input.state, input.message, today)
-    if (rentPair) return proposeDatedActions(input, rentPair, caps, today)
+    const rentText = input.message.trimEnd()
+    const rentQuestion = rentText.endsWith('?')
+    const receiptText = rentQuestion ? rentText.replace(/\?+$/, '') : rentText
+    const rentPair = readDatedRentPair(input.state, receiptText, today)
+    if (rentPair && !rentQuestion) return proposeDatedActions(input, rentPair, caps, today)
     const rent = readAutonomoRentStatement(input.state, input.message, today)
     if (rent?.kind === 'receipt') {
       let output = await orchestrate({ ...input, message: rent.message })
@@ -4243,6 +4246,16 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
       return withPendingAnswer(input, { draft: null, keepPending: true, focus: input.focus,
         response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply } },
       today, readAmount)
+    }
+    const knownReceipt = rentPair ? undefined : readKnownDatedRentReceipt(input.state, receiptText, today)
+    if (knownReceipt && !rentQuestion) return proposeDatedActions(input, [knownReceipt], caps, today)
+    const queriedReceipts = rentQuestion && (rentPair || (knownReceipt ? [knownReceipt] : undefined))
+    if (queriedReceipts) {
+      const read = (state: AppState) => queriedReceipts.map(({ amount, date, origin }) =>
+        answerRentAmountQuestion(state, { kind: 'question', property: origin, amount, dateText: date }, today)).join('\n\n')
+      return withPendingAnswer(input, { draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: read(input.state) },
+      }, today, read)
     }
   }
   if (!caps.isDriver && !input.draft && !input.pendingClarification) {

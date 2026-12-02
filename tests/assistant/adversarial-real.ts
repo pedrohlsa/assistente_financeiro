@@ -21672,6 +21672,79 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && expense?.kind === 'expense' && expense.amount === 20 && questionFirst.response.reply.includes(`Falta receber ${fmtBRL(1200)}`)))
   }
 
+
+  // NPD — data e aluguel de uma parte também identificam o repasse que veio antes.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring = [
+      { id: 'npd-apto', name: 'Aluguel Apartamento', origin: 'Apartamento', amount: 930,
+        kind: 'income', category: 'aluguel', frequency: 'monthly', dueDay: 20, startDate: '2026-11-20', active: true },
+      { id: 'npd-casa', name: 'Aluguel Casa 2', origin: 'Casa 2', amount: 1200,
+        kind: 'income', category: 'aluguel', frequency: 'monthly', dueDay: 20, startDate: '2026-11-20', active: true },
+    ]
+    const say = (message: string, snapshot = state) => orchestrate({ state: snapshot, message, today, remoteEnabled: false })
+    const pairs = [
+      ['recebi 900 ontem e 30 hj do aluguel do apartamento', 900, 'Apartamento', 30, 'Apartamento'],
+      ['recebi novecentos ontem e trinta reais hoje de aluguel do apartamento', 900, 'Apartamento', 30, 'Apartamento'],
+      ['recebi novecentos reais e vinte centavos ontem e 29,80 hoje do aluguel do apartamento', 900.2, 'Apartamento', 29.8, 'Apartamento'],
+      ['recebi ontem 900 e hj 30 do aluguel do apartamento', 900, 'Apartamento', 30, 'Apartamento'],
+      ['recebi 900 ontem do apto e 30 hoje do aluguel do apto', 900, 'Apartamento', 30, 'Apartamento'],
+      ['recebi 900 ontem e 30 hoje do aluguel da casa dois', 900, 'Casa 2', 30, 'Casa 2'],
+      ['recebi 900 ontem do aluguel da casa 2 e 30 hj do aluguel do apartamento', 900, 'Casa 2', 30, 'Apartamento'],
+      ['recebi 900 de aluguel do apartamento ontem e 30 hoje', 900, 'Apartamento', 30, 'Apartamento'],
+    ] as const
+    for (const [i, [message, first, firstOrigin, last, lastOrigin]] of pairs.entries()) {
+      const resultTurn = await say(message)
+      const [a, b] = resultTurn.response.actions.map(c => c.action)
+      out.push(result('NPD-dois-recebimentos-' + i, { message, resultTurn }, { first, firstOrigin, last, lastOrigin },
+        resultTurn.response.mode === 'propose_actions' && resultTurn.response.actions.length === 2 && !resultTurn.response.unresolved.length
+        && a?.kind === 'income' && a.amount === first && a.category === 'aluguel' && a.origin === firstOrigin && a.date === yesterday
+        && b?.kind === 'income' && b.amount === last && b.category === 'aluguel' && b.origin === lastOrigin && b.date === today
+        && state.transactions.length === 0))
+    }
+    for (const [i, [message, when]] of [
+      ['recebi 930 do apartamento hoje', today],
+      ['recebi 930 do apartamento ontem', yesterday],
+      ['entrou novecentos e trinta reais do apartamento no pix hoje', today],
+      ['o apê pagou 930 hj', today],
+      ['recebi 930 de aluguel do apartamento ontem', yesterday],
+    ].entries()) {
+      const resultTurn = await say(message)
+      const action = resultTurn.response.actions[0]?.action
+      out.push(result('NPD-aluguel-de-origem-cadastrada-' + i, { message, resultTurn }, when,
+        resultTurn.response.mode === 'propose_actions' && resultTurn.response.actions.length === 1 && action?.kind === 'recurring-confirm'
+        && action.recurringId === 'npd-apto' && action.amount === 930 && action.date === when && state.transactions.length === 0))
+    }
+    const pair = await say(pairs[0][0])
+    const applied = applyBatchPure(state, pair.response.actions, { now: { date: today, time: '12:00' } })
+    const lookup = await say('quanto falta do aluguel do apartamento?', applied.state)
+    out.push(result('NPD-partes-confirmadas-contam-uma-vez', { results: applied.results, lookup }, 'Dois créditos que totalizam R$ 930 de aluguel',
+      applied.applied && applied.state.transactions.length === 2 && lookup.response.actions.length === 0
+      && lookup.response.reply.includes(`Recebido: ${fmtBRL(930)}`) && !/falta receber/i.test(lookup.response.reply)))
+    const question = await say('recebi 900 ontem e 30 hoje do aluguel do apartamento?')
+    out.push(result('NPD-pergunta-nao-propoe-recebimentos', question, 'Consulta os dois valores e datas no histórico, sem proposta',
+      question.response.mode === 'answer' && question.response.actions.length === 0 && /apartamento/i.test(question.response.reply)
+      && question.response.reply.includes(fmtBRL(900)) && question.response.reply.includes(fmtBRL(30))
+      && /24\/11\/2026/.test(question.response.reply) && /25\/11\/2026/.test(question.response.reply)))
+    const empty = buildState({ profile: 'autonomo' })
+    const withoutPlan = await say('recebi 900 ontem e 30 hj do aluguel do apartamento', empty)
+    const emptyQuestion = await say('recebi 900 ontem e 30 hoje do aluguel do apartamento?', empty)
+    const [previous, current] = withoutPlan.response.actions.map(c => c.action)
+    out.push(result('NPD-apartamento-explicito-sem-previsao', { withoutPlan, emptyQuestion }, 'Dois créditos com origem e datas, e nenhuma ação na consulta',
+      withoutPlan.response.mode === 'propose_actions' && withoutPlan.response.actions.length === 2
+      && previous?.kind === 'income' && previous.category === 'aluguel' && previous.origin === 'Apartamento' && previous.amount === 900 && previous.date === yesterday
+      && current?.kind === 'income' && current.category === 'aluguel' && current.origin === 'Apartamento' && current.amount === 30 && current.date === today
+      && emptyQuestion.response.mode === 'answer' && emptyQuestion.response.actions.length === 0 && /apartamento/i.test(emptyQuestion.response.reply)))
+    const noCalendar = await say('recebi 930 do apartamento hoje', buildState({ profile: 'autonomo' }))
+    const different = await say('recebi 950 da reforma do apartamento ontem')
+    const free = await say('recebi 930 do freela no apartamento hoje')
+    out.push(result('NPD-sem-aluguel-explicito-ou-origem-confirmada', { noCalendar, different, free }, 'Mantém outras origens sem vincular ao aluguel',
+      [noCalendar, different, free].every(turn => turn.response.actions.length === 1
+        && turn.response.actions[0].action.kind === 'income' && turn.response.actions[0].action.category !== 'aluguel')))
+  }
+
   return out
 }
 
