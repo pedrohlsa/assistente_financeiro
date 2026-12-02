@@ -216,11 +216,11 @@ const SOURCE_NOT_PAID = /^\s*(?:(?:a|o)\s+)?(?:casa|kitnet|apartamento|apto|loja
 // Fiado: "a Carla ficou me devendo 60", "o inquilino tá me devendo 200". O
 // dinheiro NÃO entrou — e lido como frase comum virava DESPESA de R$ 60.
 const RESTO_DEPOIS = String.raw`(?:e\s+|mas\s+)?(?:o\s+)?(?:resto|restante|que\s+falta)\s+(?:(?:ele|ela|eles|elas|o\s+inquilino|a\s+inquilina|o\s+cliente|a\s+cliente)\s+)?(?:(?:me\s+)?(?:paga|vai\s+pagar|v[aã]o\s+pagar|deposita|manda|passa)|fic(?:a|ou)\s+(?:pra|para)|vem|entra|cai)\b[^.;!?]*`
-const RESTO_DEPOIS_APOS_VIRGULA = new RegExp(String.raw`\s*[,;]\s*(${RESTO_DEPOIS})`, 'iu')
+const RESTO_DEPOIS_NO_RELATO = new RegExp(String.raw`(?:\s*[,;]\s*|\s+(?:e|mas)\s+)(${RESTO_DEPOIS})`, 'iu')
 /** Sem busca para trás de tamanho variável: ela ficava cúbica em texto longo. */
 function separaRestoDepois(text: string): string {
   if (!/(?<![\p{L}])(?:resto|restante|que\s+falta)(?![\p{L}])/iu.test(text)) return text
-  const m = text.match(RESTO_DEPOIS_APOS_VIRGULA)
+  const m = text.match(RESTO_DEPOIS_NO_RELATO)
   if (!m || m.index === undefined) return text
   const antes = text.slice(0, m.index)
   const frase = antes.slice(Math.max(antes.search(/[^.;!?]*$/), 0))

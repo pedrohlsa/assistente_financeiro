@@ -21367,6 +21367,31 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOA — o dia da promessa não é a data da parte que já entrou.
+  {
+    const today = '2026-11-25'
+    const occurrenceDate = '2026-11-05'
+    for (const [i, [message, origin, date, amount]] of ([
+      ['recebi 600 do aluguel da Casa 1 e o resto ele paga sexta', 'Casa 1', today, 600],
+      ['recebi 600,50 de aluguel da Casa 2 e o restante ela vai pagar amanhã', 'Casa 2', today, 600.5],
+      ['recebi 350 do aluguel do Apartamento mas o restante o inquilino paga dia 27', 'Apartamento', today, 350],
+      ['entrou 410 da Casa 2 e o resto cai amanhã', 'Casa 2', today, 410],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo' })
+      state.recurring = [{ id: 'rent', name: 'Aluguel ' + origin, amount: 1200, frequency: 'monthly', dueDay: 5,
+        category: 'aluguel', kind: 'income', origin, startDate: occurrenceDate, interval: 1, intervalUnit: 'month', occurrences: [] }]
+      const snapshot = JSON.stringify(state)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const { state: saved } = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const [receipt] = saved.transactions
+      out.push(result('NOA-promessa-do-restante-' + i, { message, response, receipt }, 'Preserva a data e a parte realizada e mantém o vencimento em aberto',
+        JSON.stringify(state) === snapshot && response.actions.length === 1 && response.actions[0].action.kind === 'income'
+        && !response.unresolved.length && saved.transactions.length === 1 && receipt.amount === amount
+        && receipt.origin === origin && receipt.date === date && receipt.category === 'aluguel'
+        && !saved.recurring[0].occurrences?.length && response.reply.includes(fmtBRL(1200 - amount))))
+    }
+  }
+
   return out
 }
 
