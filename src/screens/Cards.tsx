@@ -39,6 +39,13 @@ const TABS_SIMPLES: { id: Tab; label: string }[] = [
   { id: 'projections', label: 'Próximos meses' },
 ]
 
+/** Fora do motorista, nomes do dia a dia para a situação da fatura e das compras parceladas. */
+const PALAVRA_SIMPLES: Record<string, string> = {
+  'Parcialmente paga': 'Paga em parte', Quitados: 'Pagos', Ativos: 'Pagando', 'Maior saldo': 'Mais falta pagar',
+  'Menor saldo': 'Menos falta pagar', 'Mais parcelas faltando': 'Mais parcelas faltando', Quitado: 'Pago', Ativo: 'Pagando',
+}
+const simplificar = (simples: boolean, texto: string) => (simples && PALAVRA_SIMPLES[texto]) || texto
+
 const INVOICE_BADGE: Record<string, { label: string; cls: string }> = {
   aberta: { label: 'Aberta', cls: 'neutral' },
   fechada: { label: 'Fechada', cls: 'warn' },
@@ -156,7 +163,7 @@ function Overview({ ov, onAddCard, onAddPurchase, onAddFinanced, onAddPlan, onSe
           <h3 className="muted">Limite dos cartões</h3>
           <div className="stack small" style={{ marginTop: 8, gap: 4 }}>
             <div className="spread"><span className="muted">Limite total</span><span className="mono-num">{fmtBRL(ov.totalLimit)}</span></div>
-            <div className="spread"><span className="muted">Comprometido</span><span className="mono-num amount-neg">{fmtBRL(ov.usedLimit)}</span></div>
+            <div className="spread"><span className="muted">{driverMode ? 'Comprometido' : 'Usado'}</span><span className="mono-num amount-neg">{fmtBRL(ov.usedLimit)}</span></div>
             <div className="spread" style={{ fontWeight: 700 }}><span>Disponível</span><span className="mono-num amount-pos">{fmtBRL(ov.availableLimit)}</span></div>
           </div>
           <div style={{ marginTop: 10 }}>
@@ -176,7 +183,7 @@ function Overview({ ov, onAddCard, onAddPurchase, onAddFinanced, onAddPlan, onSe
           </button>
           {showMath && (
             <div className="stack tiny" style={{ marginTop: 8, gap: 3 }}>
-              <div className="spread"><span>Contas recorrentes previstas</span><span className="mono-num">{fmtBRL(thisMonth.bills)}</span></div>
+              <div className="spread"><span>{driverMode ? 'Contas recorrentes previstas' : 'Contas de todo mês'}</span><span className="mono-num">{fmtBRL(thisMonth.bills)}</span></div>
               <div className="spread"><span>+ Parcelas e assinaturas do mês</span><span className="mono-num">{fmtBRL(thisMonth.installments)}</span></div>
               <div className="spread" style={{ fontWeight: 700 }}><span>= Obrigações previstas</span><span className="mono-num">{fmtBRL(thisMonth.outflow)}</span></div>
               <div className="spread"><span>÷ Entradas previstas</span><span className="mono-num">{fmtBRL(thisMonth.incomes)}</span></div>
@@ -213,6 +220,7 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
 }) {
   const { state, dispatch } = useStore()
   const toast = useToast()
+  const simples = !isDriver(state.settings)
   const [editing, setEditing] = useState<CreditCard | null>(null)
   const [paying, setPaying] = useState<{ card: CreditCard; mk: string } | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -254,21 +262,21 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
                     {card.archived ? ' · arquivado' : ''}
                   </div>
                 </div>
-                <span className={`badge ${badge.cls}`}>{badge.label}</span>
+                <span className={`badge ${badge.cls}`}>{simplificar(simples, badge.label)}</span>
               </div>
 
               <div className="stack small" style={{ marginTop: 12, gap: 4 }}>
-                <div className="spread"><span className="muted">Total previsto da fatura</span><span className="mono-num" style={{ fontWeight: 700 }}>{fmtBRL(inv.total)}</span></div>
+                <div className="spread"><span className="muted">{simples ? 'Total da fatura' : 'Total previsto da fatura'}</span><span className="mono-num" style={{ fontWeight: 700 }}>{fmtBRL(inv.total)}</span></div>
                 {inv.paid > 0 && <div className="spread"><span className="muted">Valor pago</span><span className="mono-num amount-pos">{fmtBRL(inv.paid)}</span></div>}
-                <div className="spread"><span className="muted">Valor pendente</span><span className="mono-num amount-neg" style={{ fontWeight: 700 }}>{fmtBRL(inv.pending)}</span></div>
-                <div className="spread"><span className="muted">Fechamento / vencimento</span><span className="tiny">{fmtDateShort(inv.closingDate)} · {fmtDateShort(inv.dueDate)}</span></div>
+                <div className="spread"><span className="muted">{simples ? 'Falta pagar' : 'Valor pendente'}</span><span className="mono-num amount-neg" style={{ fontWeight: 700 }}>{fmtBRL(inv.pending)}</span></div>
+                <div className="spread"><span className="muted">{simples ? 'Fecha · vence' : 'Fechamento / vencimento'}</span><span className="tiny">{fmtDateShort(inv.closingDate)} · {fmtDateShort(inv.dueDate)}</span></div>
               </div>
 
               {lim.limit > 0 && (
                 <div style={{ marginTop: 12 }}>
                   <Progress pct={lim.pct} tone={lim.pct >= 80 ? 'danger' : lim.pct >= 50 ? 'warn' : undefined} />
                   <div className="spread" style={{ marginTop: 6 }}>
-                    <span className="tiny">{fmtBRL(lim.used)} de {fmtBRL(lim.limit)} comprometido</span>
+                    <span className="tiny">{fmtBRL(lim.used)} de {fmtBRL(lim.limit)} {simples ? 'usado' : 'comprometido'}</span>
                     <span className="tiny" style={{ fontWeight: 650 }}>{fmtBRL(lim.available)} disponível</span>
                   </div>
                 </div>
@@ -301,7 +309,7 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
                     <div key={f.monthKey} className="row list-item">
                       <div className="grow">
                         <div className="small">{fmtDateShort(f.dueDate)}</div>
-                        <div className="tiny">{f.items.length} item(ns) · {INVOICE_BADGE[f.status].label.toLowerCase()}</div>
+                        <div className="tiny">{f.items.length} item(ns) · {simplificar(simples, INVOICE_BADGE[f.status].label).toLowerCase()}</div>
                       </div>
                       <span className="mono-num small">{fmtBRL(f.total)}</span>
                     </div>
@@ -342,6 +350,7 @@ function CardsTab({ onAddCard, onAddPurchase, onAddCharge }: {
 /** Assinaturas recorrentes — não são parcelamentos (não têm fim definido). */
 function ChargesList() {
   const { state, dispatch } = useStore()
+  const simples = !isDriver(state.settings)
   const toast = useToast()
   const charges = (state.cardCharges || []).filter(c => !c.removedAt)
   const [removingId, setRemovingId] = useState<string | null>(null)
@@ -368,7 +377,7 @@ function ChargesList() {
                 dispatch({ type: 'updateCardCharge', id: c.id, patch: { active: c.active === false } })
                 toast({ text: c.active === false ? 'Assinatura retomada.' : 'Assinatura pausada. As cobranças anteriores foram preservadas.' })
               }}>{c.active === false ? 'Retomar' : 'Pausar'}</button>
-              <button className="link tiny" onClick={() => setRemovingId(c.id)}>Remover</button>
+              <button className="link tiny" onClick={() => setRemovingId(c.id)}>{simples ? 'Apagar' : 'Remover'}</button>
             </div>
           )
         })}
@@ -470,15 +479,15 @@ function PlansTab({ ov, onAddPurchase, onAddPlan }: { ov: ReturnType<typeof card
       </div>
 
       <div className="chips" style={{ margin: '12px 0 8px' }}>
-        {FILTERS.map(f => <button key={f.id} className={`chip ${filter === f.id ? 'active' : ''}`} onClick={() => setFilter(f.id)}>{f.label}</button>)}
+        {FILTERS.map(f => <button key={f.id} className={`chip ${filter === f.id ? 'active' : ''}`} onClick={() => setFilter(f.id)}>{simplificar(simples, f.label)}</button>)}
       </div>
       <div className="field" style={{ marginBottom: 12 }}>
         <label>Ordenar por</label>
-        <Picker label="Ordenar por" value={sort} onChange={v=>setSort(v as PlanSort)} options={[...SORTS.map(s=>({value:s.id,label:s.label}))]}/>
+        <Picker label="Ordenar por" value={sort} onChange={v=>setSort(v as PlanSort)} options={[...SORTS.map(s=>({value:s.id,label:simplificar(simples, s.label)}))]}/>
       </div>
 
       {plans.length === 0 ? (
-        <div className="card"><p className="small muted" style={{ margin: 0 }}>Nenhum parcelamento neste filtro.</p></div>
+        <div className="card"><p className="small muted" style={{ margin: 0 }}>{simples ? 'Nenhuma compra parcelada neste filtro.' : 'Nenhum parcelamento neste filtro.'}</p></div>
       ) : (
         <div className="stack">
           {plans.map(pp => (
@@ -492,6 +501,7 @@ function PlansTab({ ov, onAddPurchase, onAddPlan }: { ov: ReturnType<typeof card
 
 function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>; open: boolean; onToggle: () => void }) {
   const { state, dispatch } = useStore()
+  const simples = !isDriver(state.settings)
   const stateRef = useRef(state)
   stateRef.current = state
   const toast = useToast()
@@ -584,7 +594,7 @@ function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>;
       <button onClick={onToggle} style={{ background: 'none', border: 'none', padding: 0, width: '100%', textAlign: 'left', font: 'inherit', color: 'inherit', cursor: 'pointer' }}>
         <div className="spread">
           <h3>{plan.description}</h3>
-          <span className={`badge ${statusCls}`}>{statusLabel}</span>
+          <span className={`badge ${statusCls}`}>{simplificar(simples, statusLabel)}</span>
         </div>
         <p className="small muted" style={{ margin: '4px 0 0' }}>
           {fmtBRL(plan.totalAmount)} em {plan.installmentCount}x de {fmtBRL(pp.currentAmount)}
@@ -678,7 +688,7 @@ function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>;
                 {canPay && (
                   <>
                     <button className="link tiny" onClick={() => markPaid(i)}>{incompleteLegacy ? 'Completar' : 'Pagar'}</button>
-                    <button className="link tiny" onClick={() => setPartialId(i.id)}>Parcial</button>
+                    <button className="link tiny" onClick={() => setPartialId(i.id)}>{simples ? 'Paguei parte' : 'Parcial'}</button>
                   </>
                 )}
                 {i.status === 'paid' && (invoicePayment
@@ -696,14 +706,14 @@ function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>;
           {partial && <PartialPaymentBox installment={partial} left={installmentRemaining(state, partial, t)} onDone={() => setPartialId(undefined)} />}
 
           <div className="suggestion-row" style={{ marginTop: 12 }}>
-            {pp.remainingCount > 1 && advanceable.length > 0 && !futurePaid && <button className="btn btn-soft btn-sm" onClick={() => anticipate(1)}>Antecipar 1</button>}
-            {pp.remainingCount > 2 && advanceable.length > 1 && !futurePaid && <button className="btn btn-soft btn-sm" onClick={() => anticipate(2)}>Antecipar 2</button>}
+            {pp.remainingCount > 1 && advanceable.length > 0 && !futurePaid && <button className="btn btn-soft btn-sm" onClick={() => anticipate(1)}>{simples ? 'Adiantar 1 parcela' : 'Antecipar 1'}</button>}
+            {pp.remainingCount > 2 && advanceable.length > 1 && !futurePaid && <button className="btn btn-soft btn-sm" onClick={() => anticipate(2)}>{simples ? 'Adiantar 2 parcelas' : 'Antecipar 2'}</button>}
             {remaining.length > 0 && remaining.length === payable.length && !futurePaid && <button className="btn btn-soft btn-sm" onClick={() => setConfirmAction('settle')}>Quitar tudo</button>}
             {futurePaid && <span className="tiny muted">Confira o pagamento com data futura antes de quitar o parcelamento.</span>}
             {cancellable > 0 && (
-              <button className="btn btn-soft btn-sm" onClick={() => setConfirmAction('cancel-future')}>Cancelar futuras</button>
+              <button className="btn btn-soft btn-sm" onClick={() => setConfirmAction('cancel-future')}>{simples ? 'Cancelar as que faltam' : 'Cancelar futuras'}</button>
             )}
-            <button className="btn btn-danger-soft btn-sm" onClick={() => { setLegacyReceiptId(''); setConfirmDelete(true) }}>Excluir</button>
+            <button className="btn btn-danger-soft btn-sm" onClick={() => { setLegacyReceiptId(''); setConfirmDelete(true) }}>{simples ? 'Apagar' : 'Excluir'}</button>
           </div>
 
           {confirmDelete && (
@@ -792,6 +802,7 @@ function PartialPaymentBox({ installment, left, onDone }: { installment: Install
 
 function ProjectionsTab() {
   const { state } = useStore()
+  const simples = !isDriver(state.settings)
   const [months, setMonths] = useState(12)
   const [view, setView] = useState<'months' | 'timeline'>('months')
   const proj = useMemo(() => monthlyProjections(state, months), [state, months])
@@ -815,7 +826,7 @@ function ProjectionsTab() {
     <>
       <div className="chips" style={{ marginBottom: 12 }}>
         <button className={`chip ${view === 'months' ? 'active' : ''}`} onClick={() => setView('months')}>Mês a mês</button>
-        <button className={`chip ${view === 'timeline' ? 'active' : ''}`} onClick={() => setView('timeline')}>Linha do tempo</button>
+        <button className={`chip ${view === 'timeline' ? 'active' : ''}`} onClick={() => setView('timeline')}>{simples ? 'Por data' : 'Linha do tempo'}</button>
       </div>
 
       {view === 'months' && (
@@ -831,18 +842,18 @@ function ProjectionsTab() {
                   <span className={`badge ${m.runningBalance >= 0 ? 'pos' : 'neg'}`}>{fmtBRL(m.runningBalance)}</span>
                 </div>
                 <div className="stack small" style={{ marginTop: 10, gap: 4 }}>
-                  <div className="spread"><span className="muted">Entradas previstas</span><span className="mono-num amount-pos">+ {fmtBRL(m.incomes)}</span></div>
-                  <div className="spread"><span className="muted">Contas previstas</span><span className="mono-num amount-neg">− {fmtBRL(m.bills)}</span></div>
-                  <div className="spread"><span className="muted">Parcelas e faturas previstas</span><span className="mono-num amount-neg">− {fmtBRL(m.installments)}</span></div>
+                  <div className="spread"><span className="muted">{simples ? 'Vai entrar' : 'Entradas previstas'}</span><span className="mono-num amount-pos">+ {fmtBRL(m.incomes)}</span></div>
+                  <div className="spread"><span className="muted">{simples ? 'Contas de todo mês' : 'Contas previstas'}</span><span className="mono-num amount-neg">− {fmtBRL(m.bills)}</span></div>
+                  <div className="spread"><span className="muted">{simples ? 'Parcelas e faturas' : 'Parcelas e faturas previstas'}</span><span className="mono-num amount-neg">− {fmtBRL(m.installments)}</span></div>
                   <div className="divider" style={{ margin: '6px 0' }} />
                   <div className="spread" style={{ fontWeight: 700 }}>
-                    <span>Resultado previsto do mês</span>
-                    <span className={m.net >= 0 ? 'amount-pos mono-num' : 'amount-neg mono-num'}>{fmtBRL(m.net)}</span>
+                    <span>{simples ? (m.net >= 0 ? 'Deve sobrar no mês' : 'Deve faltar no mês') : 'Resultado previsto do mês'}</span>
+                    <span className={m.net >= 0 ? 'amount-pos mono-num' : 'amount-neg mono-num'}>{fmtBRL(simples ? Math.abs(m.net) : m.net)}</span>
                   </div>
-                  <div className="spread"><span className="muted">Saldo estimado acumulado</span><span className="mono-num">{fmtBRL(m.runningBalance)}</span></div>
-                  <div className="spread"><span className="muted">Estimado disponível para guardar</span><span className="mono-num">{fmtBRL(m.savable)}</span></div>
+                  <div className="spread"><span className="muted">{simples ? 'Deve ficar na conta' : 'Saldo estimado acumulado'}</span><span className="mono-num">{fmtBRL(m.runningBalance)}</span></div>
+                  <div className="spread"><span className="muted">{simples ? 'Daria para guardar' : 'Estimado disponível para guardar'}</span><span className="mono-num">{fmtBRL(m.savable)}</span></div>
                   {m.incomes > 0 && (
-                    <div className="spread"><span className="muted">Comprometimento da renda</span><span className="mono-num">{m.commitmentPct}%</span></div>
+                    <div className="spread"><span className="muted">{simples ? 'Já comprometido' : 'Comprometimento da renda'}</span><span className="mono-num">{m.commitmentPct}%</span></div>
                   )}
                 </div>
                 {(m.installments > 0 || m.bills > 0) && (

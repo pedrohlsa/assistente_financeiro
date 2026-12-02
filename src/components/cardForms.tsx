@@ -18,7 +18,7 @@ import {
 } from '../services/cards'
 import { monthKey } from '../utils/format'
 import { currentBalance } from '../services/calc'
-import { isBusiness } from '../services/profile'
+import { isBusiness, isDriver } from '../services/profile'
 import { sentenceCase } from '../utils/text'
 
 import { initialCategory, profileCategories } from '../data/categories'
@@ -29,6 +29,10 @@ const CARD_COLORS = ['#6C5CE7', '#0984E3', '#00B894', '#E17055', '#D63031', '#2D
  * Número de parcelas válido, ou null. Nunca "corrige" um valor absurdo em
  * silêncio — o formulário mostra o erro e não deixa salvar.
  */
+/** Rótulo do formulário: fora do motorista, a palavra do dia a dia (regra 2: motorista igual). */
+const ROTULO_SIMPLES: Record<string, string> = {"Instituição (opcional)": "Banco (opcional)", "Fatura atual em aberto (opcional)": "Quanto já tem na fatura de agora (opcional)", "Dia do fechamento": "Dia em que a fatura fecha", "Dia do vencimento": "Dia em que a fatura vence", "Cor de identificação": "Cor do cartão", "Juros ou acréscimo total (opcional)": "Juros ou acréscimo (opcional)", "1º vencimento": "Primeira parcela vence em", "Estabelecimento (opcional)": "Onde comprou (opcional)", "Cartão utilizado": "Qual cartão", "Valor cobrado no cartão (R$)": "Quanto vai ser cobrado no cartão (R$)", "Valor líquido recebido (R$)": "Quanto caiu na sua mão (R$)", "Pessoa ou estabelecimento (opcional)": "De quem ou de onde (opcional)", "Credor / origem (opcional)": "Para quem você paga (opcional)"}
+const rotulo = (simples: boolean, texto: string) => (simples && ROTULO_SIMPLES[texto]) || texto
+
 function clampCount(v: string): number | null {
   const n = parseInt(String(v).trim(), 10)
   if (!Number.isFinite(n) || n < 1 || n > 120) return null
@@ -37,6 +41,7 @@ function clampCount(v: string): number | null {
 
 export function CardForm({ onDone, card: initialCard }: { onDone: () => void; card?: CreditCard }) {
   const { state, dispatch } = useStore()
+  const simples = !isDriver(state.settings)
   const toast = useToast()
   // Ao escolher "Editar o existente" o formulário passa a editar o cartão duplicado.
   const [card, setCard] = useState<CreditCard | undefined>(initialCard)
@@ -133,8 +138,8 @@ export function CardForm({ onDone, card: initialCard }: { onDone: () => void; ca
         <div className="field full"><label>Nome do cartão</label>
           <input aria-label="Nome do cartão" className="input" autoFocus placeholder={isBusiness(state.settings) ? "Ex.: Riachuelo da Ana, Riachuelo da vó" : "ex.: Nubank, Cartão do banco X"} value={name} onChange={e => setName(e.target.value)} />
         </div>
-        <div className="field"><label>Instituição (opcional)</label>
-          <input aria-label="Instituição (opcional)" className="input" placeholder="ex.: Nu, Inter" value={institution} onChange={e => setInstitution(e.target.value)} />
+        <div className="field"><label>{rotulo(simples, "Instituição (opcional)")}</label>
+          <input aria-label={rotulo(simples, "Instituição (opcional)")} className="input" placeholder="ex.: Nu, Inter" value={institution} onChange={e => setInstitution(e.target.value)} />
         </div>
         <div className="field"><label>Final (4 dígitos, opcional)</label>
           <input aria-label="Final (4 dígitos, opcional)" className="input" inputMode="numeric" maxLength={4} placeholder="1234" value={last4} onChange={e => setLast4(e.target.value)} />
@@ -142,15 +147,15 @@ export function CardForm({ onDone, card: initialCard }: { onDone: () => void; ca
         <div className="field"><label>Limite total (R$)</label>
           <MoneyInput aria-label="Limite total (R$)" value={limit} onChange={setLimit} />
         </div>
-        <div className="field"><label>Fatura atual em aberto (opcional)</label>
-          <MoneyInput aria-label="Fatura atual em aberto (opcional)" value={initial} onChange={setInitial} />
+        <div className="field"><label>{rotulo(simples, "Fatura atual em aberto (opcional)")}</label>
+          <MoneyInput aria-label={rotulo(simples, "Fatura atual em aberto (opcional)")} value={initial} onChange={setInitial} />
         </div>
-        <div className="field"><label>Dia do fechamento</label>
-          <input aria-label="Dia do fechamento" className="input" inputMode="numeric" maxLength={2} value={closingDay} onChange={e => setClosingDay(e.target.value)} />
+        <div className="field"><label>{rotulo(simples, "Dia do fechamento")}</label>
+          <input aria-label={rotulo(simples, "Dia do fechamento")} className="input" inputMode="numeric" maxLength={2} value={closingDay} onChange={e => setClosingDay(e.target.value)} />
           {closingError && <span className="tiny" style={{ color: 'var(--danger)' }}>{closingError}</span>}
         </div>
-        <div className="field"><label>Dia do vencimento</label>
-          <input aria-label="Dia do vencimento" className="input" inputMode="numeric" maxLength={2} placeholder={dueSuggested ? String(dueSuggested) : ''} value={dueDay} onChange={e => setDueDay(e.target.value)} />
+        <div className="field"><label>{rotulo(simples, "Dia do vencimento")}</label>
+          <input aria-label={rotulo(simples, "Dia do vencimento")} className="input" inputMode="numeric" maxLength={2} placeholder={dueSuggested ? String(dueSuggested) : ''} value={dueDay} onChange={e => setDueDay(e.target.value)} />
           {dueError
             ? <span className="tiny" style={{ color: 'var(--danger)' }}>{dueError}</span>
             : <span className="tiny">
@@ -161,7 +166,7 @@ export function CardForm({ onDone, card: initialCard }: { onDone: () => void; ca
                     : 'Se ficar em branco, usaremos 7 dias após o fechamento.'}
               </span>}
         </div>
-        <div className="field full"><label>Cor de identificação</label>
+        <div className="field full"><label>{rotulo(simples, "Cor de identificação")}</label>
           <div className="chips">
             {CARD_COLORS.map(c => (
               <button key={c} onClick={() => setColor(c)} aria-label={`Cor ${c}`}
@@ -253,6 +258,7 @@ function InstallmentCount({ count, setCount }: { count: string; setCount: (v: st
 /** Compra no crédito — à vista (1x) ou parcelada. */
 export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; defaultCardId?: string }) {
   const { state, dispatch } = useStore()
+  const simples = !isDriver(state.settings)
   const toast = useToast()
   const cards = activeCards(state)
   const [cardId, setCardId] = useState(defaultCardId || cards[0]?.id || '')
@@ -320,8 +326,8 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
         <div className="field"><label>Valor da compra (R$)</label>
           <MoneyInput aria-label="Valor da compra (R$)" value={total} onChange={setTotal} />
         </div>
-        <div className="field"><label>Juros ou acréscimo total (opcional)</label>
-          <MoneyInput aria-label="Juros ou acréscimo total (opcional)" value={interest} onChange={setInterest} />
+        <div className="field"><label>{rotulo(simples, "Juros ou acréscimo total (opcional)")}</label>
+          <MoneyInput aria-label={rotulo(simples, "Juros ou acréscimo total (opcional)")} value={interest} onChange={setInterest} />
           <span className="tiny">Valor adicional cobrado além do preço da compra.</span>
         </div>
         <InstallmentCount count={count} setCount={setCount} />
@@ -335,14 +341,14 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
             onChange={setPurchaseDate} />
           {!dateValid && <p className="tiny muted">Informe uma data válida até hoje.</p>}
         </div>
-        <div className="field"><label>1º vencimento</label>
+        <div className="field"><label>{rotulo(simples, "1º vencimento")}</label>
           <DateField label="Primeiro vencimento" value={firstDue} onChange={setCustomFirstDue} onInvalidChange={setInvalidDue} />
         </div>
         <div className="field full"><label>Categoria</label>
           <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...cats.map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
         </div>
-        <div className="field full"><label>Estabelecimento (opcional)</label>
-          <input aria-label="Estabelecimento (opcional)" className="input" value={origin} onChange={e => setOrigin(e.target.value)} />
+        <div className="field full"><label>{rotulo(simples, "Estabelecimento (opcional)")}</label>
+          <input aria-label={rotulo(simples, "Estabelecimento (opcional)")} className="input" value={origin} onChange={e => setOrigin(e.target.value)} />
         </div>
         <div className="field full"><label>Observação (opcional)</label>
           <input aria-label="Observação (opcional)" className="input" value={note} onChange={e => setNote(e.target.value)} />
@@ -379,6 +385,7 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
 /** Recebeu dinheiro agora e ficou com dívida parcelada no cartão (seção 7). */
 export function FinancedInflowForm({ onDone }: { onDone: () => void }) {
   const { state, dispatch } = useStore()
+  const simples = !isDriver(state.settings)
   const toast = useToast()
   const cards = activeCards(state)
   const [cardId, setCardId] = useState(cards[0]?.id || '')
@@ -446,15 +453,15 @@ export function FinancedInflowForm({ onDone }: { onDone: () => void }) {
       </p>
       <div className="form-grid">
         {cards.length > 0 && (
-          <div className="field full"><label>Cartão utilizado</label>
+          <div className="field full"><label>{rotulo(simples, "Cartão utilizado")}</label>
             <Picker label="Cartão" value={cardId} onChange={v=>setCardId(v)} options={[...cards.map(c=>({value:c.id,label:c.name})),{value:'',label:'Sem cartão cadastrado'}]}/>
           </div>
         )}
-        <div className="field"><label>Valor cobrado no cartão (R$)</label>
-          <MoneyInput aria-label="Valor cobrado no cartão (R$)" autoFocus value={charged} onChange={setCharged} />
+        <div className="field"><label>{rotulo(simples, "Valor cobrado no cartão (R$)")}</label>
+          <MoneyInput aria-label={rotulo(simples, "Valor cobrado no cartão (R$)")} autoFocus value={charged} onChange={setCharged} />
         </div>
-        <div className="field"><label>Valor líquido recebido (R$)</label>
-          <MoneyInput aria-label="Valor líquido recebido (R$)" value={received} onChange={setReceived} />
+        <div className="field"><label>{rotulo(simples, "Valor líquido recebido (R$)")}</label>
+          <MoneyInput aria-label={rotulo(simples, "Valor líquido recebido (R$)")} value={received} onChange={setReceived} />
         </div>
         <InstallmentCount count={count} setCount={setCount} />
         <div className="field full"><label htmlFor="financed-inflow-date">Data da operação</label>
@@ -462,11 +469,11 @@ export function FinancedInflowForm({ onDone }: { onDone: () => void }) {
             onChange={setDate} />
           {!dateValid && <p className="tiny muted">Informe uma data válida até hoje.</p>}
         </div>
-        <div className="field full"><label>1º vencimento</label>
+        <div className="field full"><label>{rotulo(simples, "1º vencimento")}</label>
           <DateField label="Primeiro vencimento" value={firstDue} onChange={setCustomFirstDue} onInvalidChange={setInvalidDue} />
         </div>
-        <div className="field full"><label>Pessoa ou estabelecimento (opcional)</label>
-          <input aria-label="Pessoa ou estabelecimento (opcional)" className="input" value={source} onChange={e => setSource(e.target.value)} />
+        <div className="field full"><label>{rotulo(simples, "Pessoa ou estabelecimento (opcional)")}</label>
+          <input aria-label={rotulo(simples, "Pessoa ou estabelecimento (opcional)")} className="input" value={source} onChange={e => setSource(e.target.value)} />
         </div>
         <div className="field full"><label>Observação (opcional)</label>
           <input aria-label="Observação (opcional)" className="input" value={note} onChange={e => setNote(e.target.value)} />
@@ -510,6 +517,7 @@ export function FinancedInflowForm({ onDone }: { onDone: () => void }) {
 /** Parcelamento sem cartão: empréstimo, boleto, acordo, crediário, imposto. */
 export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
   const { state, dispatch } = useStore()
+  const simples = !isDriver(state.settings)
   const toast = useToast()
   const [description, setDescription] = useState('')
   const [total, setTotal] = useState('')
@@ -562,14 +570,14 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
     <div className="stack">
       <p className="tiny">Empréstimo, carnê, acordo de dívida, crediário, imposto parcelado ou compra dividida com alguém.</p>
       <div className="form-grid">
-        <div className="field full"><label>Descrição</label>
-          <input aria-label="Descrição" className="input" autoFocus placeholder="ex.: empréstimo, acordo, carnê da loja" value={description} onChange={e => setDescription(e.target.value)} />
+        <div className="field full"><label>{simples ? 'O que é' : 'Descrição'}</label>
+          <input aria-label={simples ? 'O que é' : 'Descrição'} className="input" autoFocus placeholder="ex.: empréstimo, acordo, carnê da loja" value={description} onChange={e => setDescription(e.target.value)} />
         </div>
         <div className="field"><label>Valor total (R$)</label>
           <MoneyInput aria-label="Valor total (R$)" value={total} onChange={setTotal} />
         </div>
-        <div className="field"><label>Juros ou acréscimo total (opcional)</label>
-          <MoneyInput aria-label="Juros ou acréscimo total (opcional)" value={interest} onChange={setInterest} />
+        <div className="field"><label>{rotulo(simples, "Juros ou acréscimo total (opcional)")}</label>
+          <MoneyInput aria-label={rotulo(simples, "Juros ou acréscimo total (opcional)")} value={interest} onChange={setInterest} />
           <span className="tiny">Valor adicional cobrado além do valor original.</span>
         </div>
         <InstallmentCount count={count} setCount={setCount} />
@@ -577,14 +585,14 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
           <input aria-label="Parcelas já pagas" className="input" inputMode="numeric" value={alreadyPaid} onChange={e => setAlreadyPaid(e.target.value.replace(/\D/g, ''))} />
           <span className="tiny">O histórico será marcado como pago com data em branco.</span>
         </div>
-        <div className="field"><label>1º vencimento</label>
+        <div className="field"><label>{rotulo(simples, "1º vencimento")}</label>
           <DateField label="Primeiro vencimento" value={firstDue} onChange={setFirstDue} />
         </div>
         <div className="field full"><label>Categoria</label>
           <Picker label="Categoria" value={category} onChange={v=>setCategory(v)} options={[...cats.map(c=>({value:c.id,label:c.name,icon:<CategoryIcon id={c.id} name={c.name}/>}))]}/>
         </div>
-        <div className="field full"><label>Credor / origem (opcional)</label>
-          <input aria-label="Credor / origem (opcional)" className="input" value={source} onChange={e => setSource(e.target.value)} />
+        <div className="field full"><label>{rotulo(simples, "Credor / origem (opcional)")}</label>
+          <input aria-label={rotulo(simples, "Credor / origem (opcional)")} className="input" value={source} onChange={e => setSource(e.target.value)} />
         </div>
         <div className="field full"><label>Observação (opcional)</label>
           <input aria-label="Observação (opcional)" className="input" value={note} onChange={e => setNote(e.target.value)} />
