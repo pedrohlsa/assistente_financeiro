@@ -17181,6 +17181,63 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && withPending.keepPending === true && /\b4[,.]8\s*%/.test(withPending.response.reply)))
   }
 
+  // PAU — localizar outros gastos não atribui os pagamentos à fonte das receitas.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const state = buildState({ profile: 'clt', transactions: [
+      { type: 'income', amount: 2500, category: 'salario', date: yesterday },
+      { type: 'income', amount: 120, category: 'freelance', date: yesterday },
+      { type: 'expense', amount: 300, category: 'alimentacao', description: 'Mercado', date: yesterday },
+      { type: 'expense', amount: 90, category: 'alimentacao', description: 'Restaurante', date: yesterday },
+      { type: 'expense', amount: 120, category: 'outros-out', description: 'Feira', date: yesterday },
+      { type: 'income', amount: 1000, category: 'salario', date: beforeYesterday },
+      { type: 'expense', amount: 60, category: 'outros-out', description: 'Feira', date: beforeYesterday },
+    ] })
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>, snapshot = state) =>
+      orchestrate({ state: snapshot, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const salaryQuestion = 'qual percentual do salário foi para o mercado ontem'
+    const salary = await say(salaryQuestion)
+    const income = await say('quanto da minha renda foi para o mercado ontem')
+    const category = await say('quanto do salário gastei em alimentação ontem')
+    const next = 'e para onde foi o resto do salário'
+    const cases = [
+      [salary, next, 210],
+      [salary, 'e pra onde foi o restante do meu salário', 210],
+      [salary, 'e o resto do meu salário foi pra onde', 210],
+      [salary, 'e onde gastei o resto do salário', 210],
+      [salary, 'e para onde foi o restante do salário anteontem', 60],
+      [category, 'e para onde foi o resto', 120],
+      [category, 'e onde foi parar o restante', 120],
+      [income, 'e o resto da minha renda foi pra onde', 210],
+      [income, 'e para onde foi o resto', 210],
+      [undefined, 'para onde foi o resto do salário ontem', 510],
+      [undefined, 'o resto do salário foi pra onde ontem', 510],
+      [undefined, 'para onde foi meu salário ontem', 510],
+      [salary, 'e para onde foi o meu salário ontem', 510],
+    ] as const
+    const explains = (reply: string) => /extrato.*(?:fonte|saiu|sal[aá]rio|receita)/i.test(reply) && !/%|Freelance:/.test(reply)
+    for (const [i, [prior, message, expected]] of cases.entries()) {
+      const turn = await say(message, prior)
+      out.push(result(`PAU-destino-salario-${i}`, { message, turn }, expected,
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && explains(turn.response.reply)
+        && turn.response.reply.includes(fmtBRL(expected))
+        && (prior ? turn.focus?.lastQueryPlan?.shareBase === prior.focus?.lastQueryPlan?.shareBase : true)))
+    }
+    const noOther = { ...state, transactions: state.transactions.filter(t => t.type !== 'expense' || t.description === 'Mercado') }
+    const empty = await say(next, await say(salaryQuestion, undefined, noOther), noOther)
+    out.push(result('PAU-destino-salario-sem-outros', empty, 'Explica a fonte e informa falta de outros gastos registrados',
+      explains(empty.response.reply) && /não encontrei outros gastos/i.test(empty.response.reply) && empty.response.actions.length === 0))
+    const open = await say('paguei 30 de feira ontem', salary)
+    const after = await say(next, { ...open, focus: open.focus ?? salary.focus })
+    out.push(result('PAU-destino-salario-proposta', { open, after }, 'Mostra R$ 210 confirmados e mantém a despesa avulsa pendente',
+      open.response.actions.length === 1 && after.response.actions.length === 0 && after.keepPending === true
+      && after.response.reply.includes(fmtBRL(210)) && explains(after.response.reply)))
+  }
+
   return out
 }
 

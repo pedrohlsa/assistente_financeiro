@@ -8407,3 +8407,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - Depois de consultar a parte do salário gasta no Mercado, “e para a feira”, “e pra feira” e “e pro restaurante” continuavam na ajuda. Agora trocam o destino e mantêm a data e a base original, seja salário ou renda.
 - “E para a feira anteontem” muda o destino e a data juntos. “E para a feira ontem comparado com anteontem” compara 4,8% com 6% no cenário testado.
 - A passagem de categoria Alimentação de volta a Mercado recupera a busca pelo estabelecimento. Uma despesa de feira que ainda aguarda confirmação fica fora do cálculo e continua na proposta.
+
+### Gastos registrados após consultar o percentual do salário (PAU)
+
+- “E para onde foi o resto do salário” mostrava Salário e Freelance como destinos e chegava a 104,8%. Agora explica que o extrato não liga cada pagamento a uma fonte de receita. Em seguida mostra os outros gastos confirmados do período.
+- Depois de consultar o Mercado, o cenário de teste mostra R$ 210 de outros gastos de ontem, sem repetir os R$ 300 já consultados. “Anteontem” preserva o destino excluído e usa os gastos daquela data.
+- A pergunta sem consulta anterior mostra os gastos confirmados por categoria. Se só havia o gasto já medido, a resposta informa que não há outros. Uma despesa em proposta permanece aguardando confirmação.

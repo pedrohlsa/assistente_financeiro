@@ -41,5 +41,5 @@
 | “Quanto de aluguel do mês passado caiu este mês” | Respondeu o gasto de Casa no mês passado. | O mês de referência do aluguel e a data do recebimento são informações distintas. Lançamentos avulsos antigos podem não ter a referência. |
 | “Que parte do meu salário foi para o mercado ontem” | Caiu na ajuda genérica. | A construção sem “quanto”, “percentual” ou “porcentagem” pede a mesma proporção. |
 | “Quais aluguéis estão atrasados amanhã” | Respondeu o total gasto deste mês. | A frase pede uma projeção com hipótese sobre o que pode ser recebido até amanhã. |
-| “E para onde foi o resto do salário”, após uma consulta de participação | Respondeu 104,8% e listou Salário e Freelance como destinos. | São entradas. O extrato mistura as fontes disponíveis e não informa qual receita financiou cada gasto. |
 | “E contando a proposta”, depois de consultar a proporção do salário gasta na feira com uma despesa na tela | Caiu na ajuda genérica. | A continuação deve usar o filtro em foco e apresentar a prévia sem gravar a proposta. |
+| “E quanto sobrou do salário ontem”, depois de consultar a participação do Mercado | Repetiu os 12% do Mercado. | Sobra é outra medida. O extrato pode mostrar a diferença aritmética entre salário e gastos confirmados, mas não a origem de cada pagamento. |

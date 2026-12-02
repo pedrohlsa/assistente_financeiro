@@ -68,6 +68,49 @@ export interface ConversationOptions {
   now?: number
 }
 
+const SALARY_OR_INCOME = String.raw`(?:(?:o|a)\s+)?(?:(?:meu|minha)\s+)?(?:salario|renda)`
+const REST_OF_SALARY = String.raw`(?:o\s+)?(?:resto|restante)(?:\s+d[ao]\s+${SALARY_OR_INCOME})?`
+const SALARY_DESTINATION = new RegExp(String.raw`^(?:e\s+)?(?:(?:para\s+)?onde\s+(?:foi(?:\s+parar)?|gastei)\s+(${REST_OF_SALARY}|${SALARY_OR_INCOME})|(${REST_OF_SALARY}|${SALARY_OR_INCOME})\s+foi\s+(?:para\s+)?onde)(?:\s+(.*))?$`)
+
+function answerSalaryDestination(state: AppState, text: string, opts: ConversationOptions): ConversationAnswer | undefined {
+  if (state.settings.profile !== 'clt') return undefined
+  const said = text.replace(/[?.!]+$/, '').trim().match(SALARY_DESTINATION)
+  if (!said) return undefined
+  const [, subjectFirst, subjectLast, dateText] = said
+  const subject = subjectFirst || subjectLast
+  const updatedAt = opts.now ?? Date.now()
+  const focus = isFocusFresh(opts.focus, updatedAt) && opts.focus?.last === 'query' ? opts.focus : undefined
+  const previous = focus?.lastQueryPlan
+  const share = previous?.source === 'transactions' && previous.metric === 'share'
+    && (previous.shareBase === 'salary' || previous.shareBase === 'income') && previous.filter.txType?.[0] === 'expense'
+    ? previous : undefined
+  if (!share && !/\b(?:salario|renda)\b/.test(subject)) return undefined
+
+  const today = opts.today || todayISO()
+  const date = dateText ? parsePeriod(dateText, today) : undefined
+  if (dateText && (!date || !/^(?:n[oa]|em)?$/.test(dateText.replace(normalizeQuery(date.span || date.matched), '').trim()))) return undefined
+  const query = planQuery(state, 'quanto gastei por categoria', { today })
+  if (!query) return undefined
+  const period = date?.period || share?.period || query.plan.period
+  if (period.future) return { kind: 'explain', reply: 'Esse período ainda não aconteceu. O extrato só mostra os gastos já registrados.', focus: { ...focus, updatedAt } }
+
+  // “O resto” pede os outros gastos, sem atribuir despesas a uma entrada específica.
+  const accounted = /\b(?:resto|restante)\b/.test(subject) ? share?.filter : undefined
+  const excludeText = accounted?.categories?.length ? undefined : accounted?.text
+  const excludeCategories = accounted?.text ? undefined : accounted?.categories
+  const otherExpenses = !!(excludeText || excludeCategories?.length)
+  const label = otherExpenses ? 'Outros gastos registrados' : 'Gastos registrados'
+  const report = runPlannedQuery(state, { ...query,
+    plan: { ...query.plan, period, label, filter: { txType: ['expense'], excludeCategories, excludeText } },
+  }, { today })
+  if (!report) return undefined
+  const context = 'O extrato mostra os gastos confirmados sem indicar de qual receita saiu cada pagamento.'
+  const detail = report.result.empty
+    ? `Não encontrei ${otherExpenses ? 'outros ' : ''}gastos registrados ${period.label}.`
+    : report.reply
+  return { kind: 'explain', reply: `${context}\n\n${detail}`, focus: { ...focus, updatedAt }, confidence: 'high' }
+}
+
 export function answerConversation(
   state: AppState,
   message: string,
@@ -95,6 +138,8 @@ export function answerConversation(
       focus: opts.focus || { updatedAt: Date.now() },
     }
   }
+  const destino = answerSalaryDestination(state, queryText, opts)
+  if (destino) return destino
   const escolha = gastoEntreDois(state, queryText, opts)
   if (escolha) return escolha
   const out = respondeConversa(state, message, opts)
