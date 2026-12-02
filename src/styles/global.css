@@ -292,7 +292,10 @@ h3 { font-size: 0.95rem; font-weight: 650; }
   bottom: calc(var(--nav-h) + 24px + env(safe-area-inset-bottom)); z-index: 60;
   background: var(--text); color: var(--bg); padding: 12px 18px; border-radius: 16px;
   box-shadow: var(--shadow-lg); display: flex; align-items: center; gap: 14px;
-  animation: toastIn 0.3s cubic-bezier(0.2, 0.9, 0.3, 1); max-width: 92vw;
+  animation: toastIn 0.3s cubic-bezier(0.2, 0.9, 0.3, 1);
+  /* Com left: 50%, a caixa só podia usar a metade direita da tela e o texto
+     ficava espremido em quatro linhas. A largura agora é a do texto, até 92%. */
+  width: max-content; max-width: min(92vw, 520px); box-sizing: border-box;
 }
 @keyframes toastIn { from { transform: translate(-50%, 20px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
 .toast button { background: none; border: none; color: inherit; font: inherit; font-weight: 750; cursor: pointer; text-decoration: underline; }
@@ -419,3 +422,10 @@ h3 { font-size: 0.95rem; font-weight: 650; }
 .agenda-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .agenda-adjacent { align-self: center; opacity: 0.65; }
 .agenda-appointment { border-top: 1px solid var(--border); padding-top: 10px; overflow-wrap: anywhere; }
+
+/* iPhone: o Safari dá zoom na tela ao tocar num campo com letra menor que
+   16px, e o zoom não volta sozinho. Só no iOS (a regra abaixo só existe lá);
+   o Android continua com o tamanho de sempre. */
+@supports (-webkit-touch-callout: none) {
+  input, textarea, select, .input { font-size: 16px; }
+}

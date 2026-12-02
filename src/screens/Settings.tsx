@@ -74,7 +74,7 @@ export default function SettingsScreen() {
   const download = async (content: string, filename: string, mime: string, rotulo: string, onSaved?: () => void): Promise<boolean> => {
     const out = await saveTextFile(filename, mime, content)
     if (!out.ok) {
-      toast({ text: `Não consegui salvar o arquivo. ${out.error || ''}`.trim() })
+      if (!out.cancelled) toast({ text: `Não consegui salvar o arquivo. ${out.error || ''}`.trim() })
       return false
     }
     onSaved?.()

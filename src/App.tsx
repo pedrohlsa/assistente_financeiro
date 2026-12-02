@@ -85,6 +85,8 @@ function Shell() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = state.settings.theme === 'dark' ? 'dark' : 'light'
+    // A barra do sistema (Android e app instalado no iPhone) acompanha o tema.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', state.settings.theme === 'dark' ? '#141b18' : '#F7F5F0')
   }, [state.settings.theme])
 
   useEffect(() => { if (state.settings.onboarded) prefetchScreens() }, [state.settings.onboarded])

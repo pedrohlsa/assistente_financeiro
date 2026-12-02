@@ -55,7 +55,7 @@ export default function Analytics() {
 
   const exportCSV = async () => {
     const outcome = await saveTextFile(`assistfin-${tab}-${t}.csv`, 'text/csv;charset=utf-8', analyticsCsv(state, range[0], range[1]))
-    if (!outcome.ok) toast({ text: `Não consegui salvar o arquivo. ${outcome.error || ''}`.trim() })
+    if (!outcome.ok && !outcome.cancelled) toast({ text: `Não consegui salvar o arquivo. ${outcome.error || ''}`.trim() })
   }
 
   // Fora do motorista, as mesmas contas com palavras do dia a dia (regra 2).

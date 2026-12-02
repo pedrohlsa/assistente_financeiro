@@ -20,11 +20,38 @@ const Native = registerPlugin<ExportNative>('Export')
 
 const isAndroid = () => Capacitor.getPlatform() === 'android'
 
+// iPhone e iPad pelo navegador (inclusive o app instalado na tela de início).
+// O iPadOS se apresenta como Mac, mas tem toque.
+const isIOSWeb = () => !Capacitor.isNativePlatform() && typeof navigator !== 'undefined'
+  && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
+/**
+ * No iPhone o `<a download>` dentro do app instalado abre uma prévia sem saída
+ * clara, e o arquivo some. A tela de compartilhar (Web Share com arquivo, iOS
+ * 15+) oferece "Salvar em Arquivos", WhatsApp e e-mail — é o caminho que o
+ * próprio iPhone usa.
+ */
+async function shareOnIOS(filename: string, mime: string, data: string): Promise<SaveOutcome | undefined> {
+  if (!isIOSWeb() || typeof File === 'undefined' || !navigator.canShare) return undefined
+  const file = new File([data], filename, { type: mime.split(';')[0] })
+  if (!navigator.canShare({ files: [file] })) return undefined
+  try {
+    await navigator.share({ files: [file], title: filename })
+    return { ok: true }
+  } catch (e: any) {
+    if (e?.name === 'AbortError') return { ok: false, cancelled: true }
+    // Sem gesto do usuário ou outro bloqueio: tenta o download comum.
+    return undefined
+  }
+}
+
 export interface SaveOutcome {
   ok: boolean
   /** Onde o arquivo ficou, para a mensagem dizer ao usuário onde procurar. */
   where?: string
   error?: string
+  /** A pessoa fechou a tela de compartilhar: não é erro, não há o que avisar. */
+  cancelled?: boolean
 }
 
 /** Escreve o arquivo e devolve onde ele ficou. Nunca lança. */
@@ -37,6 +64,9 @@ export async function saveTextFile(filename: string, mime: string, data: string)
       return { ok: false, error: String(e?.message || e) }
     }
   }
+
+  const ios = await shareOnIOS(filename, mime, data)
+  if (ios) return ios
 
   try {
     const blob = new Blob([data], { type: mime })

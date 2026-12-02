@@ -110,7 +110,8 @@ export default function More() {
 
   const imoveis = state.properties || []
   const investimentos = activeInvestments(state.investments)
-  const investimentoVencido = investimentos.find(i => i.maturityDate && i.maturityDate <= hoje)
+  // Sem aviso no celular pela web (iPhone), o destaque daqui é o lembrete.
+  const investimentoVencido = investimentos.find(i => i.maturityDate && i.maturityDate <= addDays(hoje, 3))
 
   return (
     <div className="fade-slide more">
@@ -166,7 +167,7 @@ export default function More() {
           <Link to="/investimentos" className="card tappable more-tile">
             <span className="more-ic"><TrendingUp /></span>
             <span className="more-tile-title">Investimentos</span>
-            <span className={`more-tile-live ${investimentoVencido ? 'warn' : ''}`}>{investimentos.length === 0 ? 'Nenhum cadastrado' : investimentoVencido ? `${sentenceCase(investimentoVencido.name)} venceu` : `${fmtBRL(investimentos.reduce((n, i) => n + i.amount, 0))} aplicados`}</span>
+            <span className={`more-tile-live ${investimentoVencido ? 'warn' : ''}`}>{investimentos.length === 0 ? 'Nenhum cadastrado' : investimentoVencido ? `${sentenceCase(investimentoVencido.name)} ${investimentoVencido.maturityDate! <= hoje ? 'venceu' : 'vence em breve'}` : `${fmtBRL(investimentos.reduce((n, i) => n + i.amount, 0))} aplicados`}</span>
           </Link>
         )}
         {isBusiness(state.settings) && <Link to="/metas" className="card tappable more-tile"><span className="more-ic"><Target/></span><span className="more-tile-title">Metas</span><span className="more-tile-live">{state.goals.length === 0 ? 'Nenhuma meta ainda' : state.goals.length === 1 ? '1 meta' : `${state.goals.length} metas`}</span></Link>}

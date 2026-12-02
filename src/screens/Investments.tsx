@@ -4,6 +4,7 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { TrendingUp } from 'lucide-react'
+import { Capacitor } from '@capacitor/core'
 import type { Investment } from '../models/types'
 import { useStore } from '../store/store'
 import { Chip, ChipRow } from '../components/design'
@@ -69,7 +70,10 @@ function InvestmentForm({ investment, renewFrom, onDone, onRemove }: {
       </div>
       <div className="field"><label>Aplicado em</label><DateField label="Data da aplicação" value={start} onChange={setStart} /></div>
       <div className="field"><label>Vence em (opcional)</label><DateField label="Data do vencimento" min={addDays(start, 1)} value={maturity} onChange={setMaturity} />
-        <span className="tiny">Com a data, eu aviso 3 dias antes e no dia, para colocar para render de novo.</span></div>
+        <span className="tiny">{Capacitor.isNativePlatform()
+          ? 'Com a data, eu aviso no celular 3 dias antes e no dia, para colocar para render de novo.'
+          // Pela web (iPhone) não existe aviso com o app fechado: o destaque aparece ao abrir.
+          : 'Com a data, o investimento fica em destaque aqui e em Mais quando estiver perto de vencer.'}</span></div>
       <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
         <input type="checkbox" checked={taxFree} onChange={e => setTaxFree(e.target.checked)} />
         <span className="tiny">Sem imposto de renda (LCI, LCA)</span>

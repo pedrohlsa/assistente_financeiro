@@ -9067,3 +9067,33 @@ Entregue (cada item com teste no fim de `runAdversarialReal()` e conferido na te
   IOF, sem CDI não chuta. Aviso no celular 3 dias antes e no dia; "Reaplicar"
   cria a aplicação nova com o líquido estimado e manda a anterior para o
   histórico. Não entra no saldo em conta nem na receita.
+
+## Pedidos de 02/12 — quinta parte (app no iPhone pela web)
+
+- **Instalável no iPhone** pelo Safari ("Adicionar à Tela de Início"):
+  `public/manifest.webmanifest`, ícones em `public/icons/` (180, 192, 512, da
+  marca), metas `apple-mobile-web-app-*` no `index.html`, barra do sistema que
+  acompanha o tema.
+- **Abre sem internet**: `scripts/build-sw.mjs` gera `dist/sw.js` no fim de
+  todo build (plugin `serviceWorker()` no `vite.config.ts`, para valer também
+  no build da Vercel). Guarda os 30 arquivos do build, inclusive as telas
+  carregadas sob demanda; página com internet primeiro (4 s) e cópia guardada
+  offline; `/api` nunca é guardado. Versão = hash do build + do próprio
+  gerador: build novo troca o cache e apaga o antigo. `src/pwa.ts` registra só
+  fora do Capacitor e só em produção, e pede armazenamento persistente.
+- Defeito achado no teste offline: o servidor responde `Vary: Origin` e as
+  telas sob demanda (e a fonte) pedem com `Origin` — a cópia guardada não
+  servia e a tela ficava em branco. `ignoreVary: true` (caso em
+  `scripts/test-app.mts`).
+- **Backup no iPhone** vai pela tela de compartilhar (Web Share com arquivo):
+  Salvar em Arquivos, WhatsApp, e-mail. Fechar a tela não mostra erro.
+- iPhone: campo com letra < 16 px dava zoom ao tocar — 16 px só no iOS.
+- Aviso de "Desfazer" ficava espremido na metade da tela (`left: 50%`) — agora
+  usa a largura do texto até 92% da tela (vale para Android também).
+- Pela web não há aviso no celular com o app fechado; o texto do investimento
+  não promete mais isso fora do APK, e "Mais" destaca o investimento que vence
+  em até 3 dias.
+- Testado com o build de produção servido localmente, servidor DESLIGADO:
+  abre, navega por todas as telas, registra e mantém o registro depois de
+  reabrir; atualização troca o cache; nada rola para o lado em 320 px. Não
+  testado num iPhone de verdade (Safari/iOS não roda nesta máquina).

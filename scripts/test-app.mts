@@ -170,4 +170,41 @@ const navChecks = runNavigationTests()
   save.cancel()
 }
 
+// App instalado no iPhone pela web: manifesto, ícones, metas do Safari e o
+// service worker que deixa abrir sem internet.
+{
+  const { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs')
+  const { execFileSync } = await import('node:child_process')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'))
+  assert.equal(manifest.display, 'standalone')
+  assert.equal(manifest.start_url, '/')
+  const png = (f: string) => { const b = readFileSync('public' + f); assert.equal(b.toString('hex', 1, 4), '504e47', f); return [b.readUInt32BE(16), b.readUInt32BE(20)] }
+  for (const icon of manifest.icons) {
+    const [w, h] = png(icon.src)
+    assert.equal(`${w}x${h}`, icon.sizes, icon.src)
+  }
+  assert.deepEqual(png('/icons/apple-touch-icon.png'), [180, 180])
+  const html = readFileSync('index.html', 'utf8')
+  for (const tag of ['rel="manifest" href="/manifest.webmanifest"', 'rel="apple-touch-icon" href="/icons/apple-touch-icon.png"', 'name="apple-mobile-web-app-capable" content="yes"', 'viewport-fit=cover']) {
+    assert.ok(html.includes(tag), tag)
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), 'assistfin-sw-'))
+  mkdirSync(join(dir, 'assets'))
+  for (const f of ['index.html', 'assets/index-abc.js', 'assets/Chat-def.js', 'assets/index-abc.js.map', 'sw.js', 'manifest.webmanifest']) writeFileSync(join(dir, f), f)
+  execFileSync(process.execPath, ['scripts/build-sw.mjs', dir])
+  const sw = readFileSync(join(dir, 'sw.js'), 'utf8')
+  const precache = JSON.parse(sw.match(/const PRECACHE = (\[.*\])/)![1])
+  assert.deepEqual(precache, ['/', '/assets/Chat-def.js', '/assets/index-abc.js', '/manifest.webmanifest'], 'tela carregada sob demanda entra; .map e o próprio sw.js não')
+  assert.ok(sw.includes("url.pathname.startsWith('/api/')"), 'a IA nunca é guardada')
+  assert.ok(sw.includes('ignoreVary: true'), 'servidor com "Vary: Origin" não pode invalidar a cópia guardada')
+  const v1 = sw.match(/const VERSION = "(\w+)"/)![1]
+  writeFileSync(join(dir, 'assets/index-abc.js'), 'mudou')
+  execFileSync(process.execPath, ['scripts/build-sw.mjs', dir])
+  assert.notEqual(readFileSync(join(dir, 'sw.js'), 'utf8').match(/const VERSION = "(\w+)"/)![1], v1, 'build novo, cache novo')
+  rmSync(dir, { recursive: true, force: true })
+}
+
 console.log(`Todos os testes do núcleo passaram (inclui ${navChecks} verificações de navegação).`)

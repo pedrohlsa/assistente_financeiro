@@ -1,5 +1,7 @@
 import { defineConfig, Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { execFileSync } from 'node:child_process'
+import { resolve } from 'node:path'
 import { getDeepSeekConfig, safeErrorMessage } from './api/_lib/deepseek'
 import { handleAssistantRequest } from './api/_lib/assistantHandler'
 
@@ -38,7 +40,24 @@ function aiProxy(): Plugin {
   }
 }
 
+/**
+ * Gera dist/sw.js (scripts/build-sw.mjs) no fim de TODO build — o de
+ * `npm run build` e o da Vercel, que pode chamar só `vite build`. Sem ele o
+ * app instalado no iPhone não abre sem internet.
+ */
+function serviceWorker(): Plugin {
+  let outDir = 'dist'
+  return {
+    name: 'assistfin-service-worker',
+    apply: 'build',
+    configResolved(config) { outDir = config.build.outDir },
+    closeBundle() {
+      execFileSync(process.execPath, ['scripts/build-sw.mjs', resolve(outDir)], { stdio: 'inherit' })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), aiProxy()],
+  plugins: [react(), aiProxy(), serviceWorker()],
   server: { port: 5199 },
 })

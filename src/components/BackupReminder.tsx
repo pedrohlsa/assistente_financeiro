@@ -17,7 +17,7 @@ export function BackupReminder() {
     const today = todayISO()
     const out = await saveTextFile(`assistfin-backup-${today}.json`, 'application/json', backupJson(state))
     if (!out.ok) {
-      toast({ text: `Não consegui salvar o backup. ${out.error || ''}`.trim() })
+      if (!out.cancelled) toast({ text: `Não consegui salvar o backup. ${out.error || ''}`.trim() })
       return
     }
     dispatch({ type: 'settings', patch: { lastBackupAt: today, backupReminderSnoozedUntil: undefined } })
