@@ -241,6 +241,7 @@ const RESTO_DEPOIS_SOZINHO = new RegExp(String.raw`^\s*${RESTO_DEPOIS}\s*[.!]?\s
 const OWED_TO_ME = /(?<![\p{L}\p{M}])(?:(?:ficou|fic[oa]u|t[áa]|est[áa]|continua|vai\s+ficar)\s+(?:me\s+)?devendo|me\s+deve|pendurou|deixou\s+(?:pendurado|fiado)|fiado)(?![\p{L}\p{M}])/iu
 // "Fiquei devendo 60 pro mecânico": também não saiu dinheiro nenhum ainda.
 const I_OWE = /(?<![\p{L}\p{M}])(?:fiquei|t[ôo]|estou|vou\s+ficar)\s+devendo(?![\p{L}\p{M}])/iu
+const PAID_INVOICE_PART = new RegExp(String.raw`\b(?:paguei|quitei)\s+(?:s[oó]\s+)?${CASH_PAIR_VALUE}\s+(?:d[ae]|na)\s+(?:minha\s+)?fatura\b`, 'i')
 const PAYMENT_DENIED = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:n[ãa]o|nem|[nñ]|ningu[eé]m)\s+(?:me|nos)\s+(?:pagou|pagaram|${PIX_INCOMING}|${GAVE_TO_ME})\b`, 'iu')
 const OWN_ACCOUNTS = /\bentre\s+(?:as\s+)?(?:(?:minhas|nossas)\s+(?:duas\s+)?contas|contas\s+pr[óo]prias)\b|\b(?:da|de)\s+(?:minha|nossa)\s+conta\b[^.;!?]{0,55}\b(?:para|pra)\s+(?:a\s+)?(?:minha|nossa)\s+conta\b|\bde\s+uma\s+conta\s+(?:minha|nossa)\s+(?:pra|para)\s+(?:a\s+)?outra\b/i
 const TO_OWN_ACCOUNT = new RegExp(String.raw`^(?:(?:eu|hoje|hj|ontem|anteontem|j[áa])\s+){0,4}(?:(?:transferi|mandei|enviei)\s+(?:(?:um\s+)?pix(?:\s+de)?\s+)?|fiz\s+(?:um\s+)?pix(?:\s+de)?\s+)${RECORD_NUMBER}(?:\s+d[aeo]\s+(?:nubank|inter|ita[uú]|bradesco|santander|caixa|picpay|banco\s+do\s+brasil|(?:meu|minha)\s+[\p{L}][\p{L}\s]{1,25}?))?\s+(?:pra|para)\s+(?:mim(?:\s+mesm[oa])?|(?:a\s+)?(?:minha|nossa)\s+(?:(?:outra|pr[óo]pria)\s+)?conta(?:\s+d[aeo]\s+[\p{L}][\p{L}\s]{1,25}?)?)(?!\s+(?:e|ou)\s+(?:pra|para)\b)(?=\s*(?:[,;.!]|$|e\s*$|(?:hoje|ontem|anteontem)\b))`, 'iu')
@@ -808,6 +809,16 @@ export function segment(text: string, today = todayISO(), driver?: boolean): { t
   // próprias. A modalidade de uma não pode contaminar a outra.
   for (const m of text.matchAll(/[,;]\s*(?=(?:(?:minha|meu|a|o)\s+\w+\s+)?(?:pediu|pediram|tocou|furando|furou|furei)\b)/gi)) {
     push((m.index || 0) + m[0].length)
+  }
+  if (!driver) {
+    for (const m of text.matchAll(/(?:[,;]\s*(?:e\s+)?|\s+(?:e|mas)\s+)(?=(?:ainda\s+)?fiquei\s+devendo\b)/gi)) {
+      const after = m.index + m[0].length
+      const start = Math.max(...[...cuts].filter(cut => cut <= m.index))
+      const paid = text.slice(start, m.index)
+      const debt = text.slice(after).split(/[.!;]\s+/)[0]
+      if (!looksLikeQuestion(paid) && !looksNegated(paid) && !debt.includes('?')
+        && PAID_INVOICE_PART.test(normalizeNumberWords(paid).text)) push(after)
+    }
   }
   for (const m of text.matchAll(/\s+e\s+(?=(?:(?:minha|meu|a|o)\s+\w+\s+)?(?:pediu|pediram|tocou|furando|furou|furei)\b)/gi)) {
     push((m.index || 0) + m[0].length)
@@ -2182,6 +2193,8 @@ export function analyzeMessage(
       // Motorista fora (regra 2): a corrida fiada já vira só a viagem.
       : fiado && OWED_TO_ME.test(following) && !/\d/.test(following) && /\d/.test(part.text) ? owedReply(`${part.text} ${following}`)
       : fiado && OWED_TO_ME.test(part.text) ? owedReply(!/\d/.test(part.text) && previousClause && /\d/.test(previousClause.text) ? `${previousClause.text} ${part.text}` : part.text)
+      : fiado && I_OWE.test(part.text) && previousClause?.actions.some(a => a.kind === 'card-payment')
+        ? 'O que ficou devendo continua pendente. Só a parte já paga sai do saldo após confirmar.'
       : fiado && I_OWE.test(part.text) && /\d/.test(part.text) ? 'Não registrei nada: ficar devendo não tira dinheiro da conta. Quando você pagar, diga quanto pagou que eu lanço.'
       : opts?.driver && !isQuestion && !negated && DISTANCE_ON_FOOT.test(normalizeNumberWords(part.text).text)
         ? 'A quilometragem do veículo conta os trechos dirigidos.'

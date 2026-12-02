@@ -21487,6 +21487,42 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOE: quanto saiu do caixa quando só uma parte da fatura foi paga.
+  {
+    const today = hoje
+    const month = addDays(today, -5).slice(0, 7)
+    const [year, monthNumber] = month.split('-')
+    const reference = month === today.slice(0, 7) ? '' : ` de ${MESES_PT_BR[Number(monthNumber) - 1]} de ${year}`
+    for (const [i, [phrase, amount, paidOn, groceries]] of ([
+      ['paguei 130 da fatura do Inter e fiquei devendo o resto', 130, today, 0],
+      ['paguei 130,50 da fatura do Inter, fiquei devendo 169,50', 130.5, today, 0],
+      ['ontem paguei 149,90 da fatura do Inter e ainda fiquei devendo o restante', 149.9, addDays(today, -1), 0],
+      ['paguei 130 da fatura do Inter, fiquei devendo o resto e comprei 30 de arroz', 130, today, 30],
+    ] as const).entries()) {
+      const message = phrase.replace('fatura do Inter', `fatura do Inter${reference}`)
+      const state = estadoDeFaturas(today)
+      state.settings.balanceAsOf = `${addDays(today, -2)}T00:00:00`
+      const card = state.cards.find(c => c.name === 'Inter')!
+      state.installments = state.installments.filter(i => i.planId !== 'sf-p-inter' || i.number === 1)
+      const balance = currentBalance(state, today)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const payments = response.actions.flatMap(({ action }) => action.kind === 'card-payment' ? [action] : [])
+      const [payment] = payments
+      const unchanged = currentBalance(state, today) === balance && cardInvoice(state, card, month).pending === 300
+      const { applied, state: saved } = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const remaining = (30000 - Math.round(amount * 100)) / 100
+      const invoice = cardInvoice(saved, card, month)
+      const checked = await orchestrate({ state: saved, today, message: `quanto falta da fatura do Inter${reference}?`, remoteEnabled: false })
+      out.push(result('NOE-fatura-parcial-ainda-devendo-' + i, { message, response, invoice: invoice.pending, check: checked.response.reply },
+        'Só o valor pago baixa na fatura e no saldo, com a data original',
+        unchanged && payments.length === 1 && response.actions.length === 1 + Number(!!groceries)
+        && payment?.cardId === card.id && payment.referenceMonth === month && payment.amount === amount && payment.date === paidOn
+        && applied && invoice.pending === remaining && currentBalance(saved, today) === balance - amount - groceries
+        && (groceries === 0 || saved.transactions.some(t => t.type === 'expense' && t.amount === groceries))
+        && checked.response.actions.length === 0 && checked.response.reply.includes(fmtBRL(remaining))))
+    }
+  }
+
   return out
 }
 
