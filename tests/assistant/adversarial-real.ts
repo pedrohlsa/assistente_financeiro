@@ -21427,6 +21427,56 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && !/repasse.*pendente/i.test(purchase.response.reply)))
   }
 
+  // NMA — execução do atendimento e promessa de pagar não confirmam a receita.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const say = (message: string, pending?: Parameters<typeof orchestrate>[0]['pending']) =>
+      orchestrate({ state, message, today, pending, remoteEnabled: false })
+    const cases = [
+      'fiz uma extensao de cilios por cento e oitenta ontem e a Ana ficou de pagar depois',
+      'fiz os cilios da bia ontem por 180 mas ela ficou de me pagar sexta',
+      'fiz a unha 60 da ana ontem ela disse que vai me pagar amanha',
+      'cliente ana prometeu pagar 180 da extensao de cilios na sexta',
+      'fiz uma manutencao de cilios por 180 e ela so paga sexta',
+      'fiz uma manutenção de cílios por 180 mas o cartão vai repassar sexta',
+      'atendi duas clientes por oitenta reais cada mas elas ficaram de pagar depois',
+      'fiz uma extensão 180 e ela falou que paga amanhã',
+    ]
+    for (const [i, message] of cases.entries()) {
+      const { response } = await say(message)
+      out.push(result(`NMA-ficou-de-pagar-${i}`, { message, response }, 'Atendimento com pagamento pendente, sem ação',
+        response.mode === 'answer' && response.actions.length === 0
+        && /recebimento.*pendente/i.test(response.reply) && state.transactions.length === 0))
+    }
+    const mixed = [
+      ['a ana ficou de me pagar 180 do cilios e paguei quarenta e dois e cinquenta de cola ontem', 'expense', 42.5, 'material-produtos', yesterday],
+      ['fiz uma extensao de cilios de 180 ontem e ela vai pagar depois e ja comprei 30 de cola ontem', 'expense', 30, 'material-produtos', yesterday],
+      ['fiz uma extensao de cilios de 180 mas ela vai pagar depois e recebi 45 de unha no pix hoje', 'income', 45, 'atendimentos', today],
+    ] as const
+    for (const [i, [message, kind, amount, category, date]] of mixed.entries()) {
+      const { response } = await say(message)
+      const action = response.actions[0]?.action
+      out.push(result(`NMA-ficou-de-pagar-e-outro-fato-${i}`, { message, response }, { kind, amount, category, date },
+        response.mode === 'propose_actions' && response.actions.length === 1 && /recebimento.*pendente/i.test(response.reply)
+        && action?.kind === kind && action.amount === amount && action.category === category && action.date === date))
+    }
+    const real = await say('fiz uma extensão de cílios por 180 e ela me pagou ontem')
+    const paid = real.response.actions[0]?.action
+    out.push(result('NMA-atendimento-pago', real, 'O atendimento pago continua sendo uma proposta de R$ 180',
+      real.response.mode === 'propose_actions' && real.response.actions.length === 1 && paid?.kind === 'income'
+      && paid.amount === 180 && paid.category === 'atendimentos' && state.transactions.length === 0))
+    const question = await say('se ela ficou de pagar 180 depois da extensao quanto recebi?')
+    out.push(result('NMA-pergunta-com-preco', question, 'Hipótese não propõe lançamento nem afirma uma pendência real',
+      question.response.actions.length === 0 && !/recebimento.*pendente/i.test(question.response.reply) && state.transactions.length === 0))
+    const purchase = await say('comprei 30 de cola ontem')
+    const continued = await say(cases[0], purchase.response.actions)
+    out.push(result('NMA-preserva-proposta', { purchase, continued }, 'O item que estava na tela continua confirmável',
+      purchase.response.actions.length === 1 && continued.response.actions.length === 0
+      && continued.keepPending === true && /recebimento.*pendente/i.test(continued.response.reply)))
+  }
+
   return out
 }
 

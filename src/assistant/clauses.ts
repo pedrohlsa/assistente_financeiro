@@ -209,6 +209,14 @@ const RECIPIENT_OF_PAYMENT = new RegExp(String.raw`\b(?:me|nos)\s+(?:pagou|pagar
 const PAYMENT_NOT_RECEIVED = /^(?:(?:o\s+)?(?:pix|dinheiro|pagamento)\s+)?(?:ainda\s+)?(?:n[ãa]o|nem|[nñ])\s+(?:caiu|entrou|foi\s+creditado)\b/i
 const SALON_PAYMENT_CLAIM = /^(?:(?:hoje|hj|ontem|anteontem|ja|tipo|eh)\s+)*(?:(?:a|o)\s+)?(?:cliente\s+)?[\p{L}][\p{L}'’ -]{1,50}?\s+(?<denied>(?:ainda\s+)?(?:nao|n|nem)\s+)?(?:me\s+)?pagou\b[^.;!?]*\b(?:manutencao|atendimentos?|extensao\s+de\s+cilios|alongamento\s+de\s+cilios|design\s+de\s+sobrancelhas?)\b/u
 const SALON_CREDIT_MISSING = /^(?:eu\s+)?(?:ainda\s+)?(?:n[ãa]o|n|nem)\s+(?:recebi|vi\s+na\s+conta|apareceu\s+no\s+caixa)\b/i
+const SALON_SERVICE_CUE = /\b(?:cilios|unhas?|sobrancelhas?|manicures?|pedicures?|extensao|atendi|atendimentos?|clientes?)\b/
+const SALON_DEFERRED_PAYMENT = /\b(?:(?:ficou|ficaram)\s+de\s+(?:me\s+)?pagar|(?:prometeu|prometeram)\s+(?:me\s+)?pagar|(?:ela|elas|ele|eles)\s+(?:(?:falou|falaram|disse|disseram)\s+que\s+)?(?:vai|vao|so)\s+(?:me\s+)?paga(?:r|m)?|(?:falou|disse)\s+que\s+(?:me\s+)?paga|(?:maquininha|cartao|operadora)\s+vai\s+(?:repassar|depositar))\b/
+const SALON_ACTUAL_CREDIT = /\b(?:recebi|recebemos|me\s+pagou|me\s+pagaram|entrou|caiu)\b/
+
+function salonDeferredPayment(said: string): boolean {
+  return SALON_DEFERRED_PAYMENT.test(said) && !SALON_ACTUAL_CREDIT.test(said) && !DIFFERENT_SALON_ACCOUNT.test(said)
+}
+
 const SALON_CARD_CHANNEL = /\b(?:cartao|credito|maquininha)\b/
 const SALON_CARD_SALE = /^(?:(?:eu|hoje|hj|ontem|anteontem|ja)\s+)*(?:vendi|faturei|passei|(?:(?:a|o)\s+)?(?:cliente\s+)?[\p{L}][\p{L}'’ -]{1,45}?\s+(?:me\s+)?pagou)\b/u
 const SALON_CARD_UNPAID = /\b(?:(?:repasse|credito|pagamento)\s+(?:ainda\s+)?(?:pendente|em\s+aberto)|repasse\s+(?:so\s+)?(?:vai\s+cair|cai\s+(?:segunda|terca|quarta|quinta|sexta|sabado|domingo))|(?:ainda\s+)?(?:nao|n|nem)\s+(?:caiu|entrou|recebi|depositou|repassou|foi\s+creditado|(?:vi|apareceu)\s+(?:o\s+valor\s+)?na\s+(?:minha\s+)?conta)\b(?!\s+(?:a\s+cobranca|a\s+fatura|o\s+cartao)))/
@@ -2151,11 +2159,16 @@ export function analyzeMessage(
     const salonCardPending = cardSale
       ? salonCardUnpaid(salonText) || (SALON_CARD_QUALIFIER.test(nextCardQualifier) && salonCardUnpaid(nextCardQualifier))
       : SALON_CARD_QUALIFIER.test(salonText) && salonCardUnpaid(salonText) && salonCardSale(normalizeName(previous))
+    // A data prometida pertence ao pagamento que ainda falta.
+    const salonDeferred = salonText && !/^\s*(?:e\s+)?(?:se|caso|supondo)\b/i.test(original)
+      && ((SALON_SERVICE_CUE.test(salonText) && !SALON_ACTUAL_CREDIT.test(salonText)
+      && (salonDeferredPayment(salonText) || salonDeferredPayment(nextCardQualifier)))
+      || (salonDeferredPayment(salonText) && SALON_SERVICE_CUE.test(normalizeName(previous))))
     const salonRecipient = salonPayment ? businessPaymentRecipient(part.text) : undefined
     const needsCardSettlement = salonRecipient === 'self'
       && /\b(?:credito|parcelas?|cartao(?!\s+(?:de\s+)?debito))\b/.test(normalizeName(part.text))
     const paymentPending = deniedSpokenPix || standalonePending || PAYMENT_DENIED.test(part.text) || SOURCE_NOT_PAID.test(part.text)
-      || salonCreditPending || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
+      || salonDeferred || salonCreditPending || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
         || (contradictsReceipt && PAYMENT_NOT_RECEIVED.test(following))))
     // "To devendo quanto" é pergunta mesmo sem o ponto de interrogação.
     const fiado = !opts?.driver && !isQuestion && !negated && !/(?<![\p{L}])(?:quanto|qual|quem|quando)(?![\p{L}])/iu.test(part.text)
