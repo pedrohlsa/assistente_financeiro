@@ -43,3 +43,5 @@
 | “Quais aluguéis estão atrasados amanhã” | Respondeu o total gasto deste mês. | A frase pede uma projeção com hipótese sobre o que pode ser recebido até amanhã. |
 | “E contando a proposta”, depois de consultar a proporção do salário gasta na feira com uma despesa na tela | Caiu na ajuda genérica. | A continuação deve usar o filtro em foco e apresentar a prévia sem gravar a proposta. |
 | “E quanto sobrou do salário ontem”, depois de consultar a participação do Mercado | Repetiu os 12% do Mercado. | Sobra é outra medida. O extrato pode mostrar a diferença aritmética entre salário e gastos confirmados, mas não a origem de cada pagamento. |
+| “Faturei 200 em atendimentos a maquininha reteve 12 caiu 188 na conta ontem” | Propôs R$ 200 e R$ 188 como duas receitas. | Os três números podem reconciliar um único repasse. A data do crédito é a data da entrada. |
+| “Vendi 200 de produtos no cartão ontem com taxa de 12 ainda não caiu” | Propôs despesa de R$ 200 e perguntou pela taxa. | A venda ainda pendente deve ficar fora do caixa. |

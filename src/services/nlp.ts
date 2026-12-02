@@ -64,6 +64,32 @@ export function parseBusinessServiceUnit(input: string): ParsedAction | undefine
   }
 }
 
+const SALON_CREDIT_START = new RegExp(String.raw`^(?:(?:eu|ja)\s+)*(?:recebi|recebemos|entrou|entraram|caiu|cairam|(?:a\s+)?maquininha\s+(?:depositou|repassou|creditou))\s+(?:r\$\s*)?${NUM}(?:\s+${MOEDA})?\s+`)
+const SALON_CREDIT_SUBJECT = /^(?:liquidos?\s+)?(?:de|do|da|dos|das|pel[ao]s?)\s+(atendimentos?|cilios|extensao\s+de\s+cilios|servicos?|vendas?(?:\s+de\s+produtos?)?|produtos?(?:\s+vendidos?)?)(?:\s+(?:liquidos?|na\s+(?:minha\s+)?conta|no\s+meu\s+caixa))*$/
+const FEE_AMOUNT = String.raw`(?:r\$\s*)?${NUM}(?:\s+${MOEDA})?`
+const MACHINE_DEDUCTION = String.raw`(?:liquidos?\s+d[aeo]|(?:ja\s+)?(?:descont(?:ad[oa]s?|ando|ou|aram)|tirando|retid[oa]s?))`
+const SALON_WITHHELD_FEE = [
+  new RegExp(String.raw`\b${MACHINE_DEDUCTION}\s+(?:(?:os?|as?)\s+)?${FEE_AMOUNT}\s+(?:d[ae]\s+taxa(?:\s+da\s+maquininha)?|da\s+maquininha)$`),
+  new RegExp(String.raw`\b${MACHINE_DEDUCTION}\s+(?:a\s+)?taxa(?:\s+da\s+maquininha)?\s+de\s+${FEE_AMOUNT}$`),
+  new RegExp(String.raw`\bdepois\s+da\s+maquininha\s+(?:descontar|reter)\s+${FEE_AMOUNT}(?:\s+de\s+taxa)?$`),
+  new RegExp(String.raw`\bja\s+com\s+${FEE_AMOUNT}\s+de\s+taxa(?:\s+da\s+maquininha)?\s+descontada$`),
+]
+
+export function parseBusinessNetReceipt(input: string): { action: Extract<ParsedAction, { kind: 'income' }>; withheldFee: number } | undefined {
+  const text = normalizeName(input).replace(/[.!]+$/, '').replace(/\s+e\s+tambem$/, '')
+  const credit = text.match(SALON_CREDIT_START)
+  if (!credit) return undefined
+  const detail = text.slice(credit[0].length)
+  const deduction = SALON_WITHHELD_FEE.map(pattern => detail.match(pattern)).find(Boolean)
+  if (!deduction || deduction.index === undefined) return undefined
+  const subject = detail.slice(0, deduction.index).replace(/[\s,;]+$/, '').match(SALON_CREDIT_SUBJECT)
+  const amount = parseMoney(credit[1])
+  const withheldFee = parseMoney(deduction[1])
+  if (!subject || !(amount > 0 && withheldFee > 0)) return undefined
+  const category = /^(?:venda|produto)/.test(subject[1]) ? BUSINESS_CATEGORIES.sale : BUSINESS_CATEGORIES.service
+  return { action: { kind: 'income', category, amount, reportedNet: true }, withheldFee }
+}
+
 export function parseBusinessEntry(input: string, readPayer: (name: string) => string | undefined, opts?: { receiptNeedsConfirmation?: boolean }): ParsedAction | undefined {
   const text = input.trim()
     .replace(/^(?:(?:e|eu|é|eh|tipo)\s+)+(?=(?:vendi|comprei|paguei|gastei|fiz|atendi)\b)/i, '')

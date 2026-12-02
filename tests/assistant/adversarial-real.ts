@@ -17238,6 +17238,68 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && after.response.reply.includes(fmtBRL(210)) && explains(after.response.reply)))
   }
 
+  // PAV — o crédito informado como líquido já incorpora a taxa retida.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const cases = [
+      ['entrou 188 líquido de atendimentos descontaram 12 reais da maquininha', 188, today, 'atendimentos'],
+      ['entrou 188 líquido de atendimentos ontem, já descontada a taxa da maquininha de 12', 188, yesterday, 'atendimentos'],
+      ['caiu 188 de atendimentos ontem líquido de 12 de taxa', 188, yesterday, 'atendimentos'],
+      ['recebi cento e oitenta e oito e cinquenta dos atendimentos já tirando onze e cinquenta de taxa', 188.5, today, 'atendimentos'],
+      ['a maquininha depositou 188 líquido de produtos vendidos hoje já descontou doze de taxa', 188, today, 'venda-produtos'],
+      ['entrou 188,50 liquido dos cilios ja descontado 11,50 de taxa ontem', 188.5, yesterday, 'atendimentos'],
+      ['recebi 188 de atendimentos ontem descontados os 12 da taxa da maquininha', 188, yesterday, 'atendimentos'],
+      ['caíram 188 de atendimentos depois da maquininha reter 12 ontem', 188, yesterday, 'atendimentos'],
+      ['entrou ontem 188 de atendimentos líquido da taxa de 12', 188, yesterday, 'atendimentos'],
+      ['eu recebi 188 de atendimento ontem já descontando os 12 reais de taxa', 188, yesterday, 'atendimentos'],
+      ['recebi 188 de atendimento já com 12 de taxa descontada ontem', 188, yesterday, 'atendimentos'],
+    ] as const
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    for (const [i, [message, amount, date, category]] of cases.entries()) {
+      const { response } = await say(message)
+      const action = response.actions[0]?.action
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result(`PAV-credito-liquido-${i}`, { message, response, applied: applied.state.transactions }, { amount, date, category },
+        response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === 'income'
+        && action.amount === amount && action.category === category && (action.date || today) === date
+        && action.reportedNet === true && state.transactions.length === 0 && applied.state.transactions.length === 1
+        && applied.state.transactions[0].type === 'income' && applied.state.transactions[0].amount === amount))
+    }
+
+    const casesMixed = [
+      ['entrou 188 de atendimentos já descontando 12 de taxa e paguei 30 de cola', 30, 'material-produtos'],
+      ['entrou 188 de atendimentos já descontando 12 de taxa e também paguei 3 de mensalidade da maquininha', 3, 'despesas-salao'],
+      ['recebi 188 de atendimentos e paguei doze reais de taxa da maquininha à parte', 12, 'despesas-salao'],
+    ] as const
+    for (const [i, [message, amount, category]] of casesMixed.entries()) {
+      const { response } = await say(message)
+      out.push(result(`PAV-credito-liquido-companheiro-${i}`, { message, response }, { amount, category },
+        response.mode === 'propose_actions' && response.actions.length === 2
+        && response.actions.some(({ action }) => action.kind === 'income' && action.amount === 188 && (i === 2 || action.reportedNet))
+        && response.actions.some(({ action }) => action.kind === 'expense' && action.amount === amount && action.category === category)))
+    }
+    const unclear = await say('entrou 188 de atendimentos com uma taxa de 12')
+    out.push(result('PAV-credito-liquido-taxa-incerta', unclear, 'Pergunta como a taxa de R$ 12 foi cobrada',
+      unclear.response.mode === 'clarify' && /\b12,00\b/.test(unclear.response.reply) && !unclear.response.actions.some(a => a.action.kind === 'expense')))
+    for (const message of ['ainda não recebi 188 líquido dos atendimentos já descontaram 12 de taxa',
+      'vai cair 188 líquido de atendimento amanhã com taxa de 12']) {
+      const turn = await say(message)
+      out.push(result(`PAV-credito-liquido-pendente-${message}`, turn, 'Sem ação para crédito ainda pendente',
+        turn.response.actions.length === 0 && state.transactions.length === 0))
+    }
+    const corrected = await say('na verdade foi cento e oitenta e nove e cinquenta',
+      await say('entrou 188 de atendimentos ontem já descontando 12 de taxa'))
+    const net = corrected.response.actions[0]?.action
+    out.push(result('PAV-credito-liquido-corrige', corrected, 'Corrige somente o crédito líquido para R$ 189,50',
+      corrected.response.mode === 'propose_actions' && corrected.response.actions.length === 1
+      && net?.kind === 'income' && net.amount === 189.5 && net.reportedNet === true && net.date === yesterday))
+  }
+
   return out
 }
 

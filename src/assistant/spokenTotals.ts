@@ -235,7 +235,7 @@ function reconcileDriverResult(text: string, today: string): ReconciledTotal | u
 }
 
 /** Totais declarados e parcelas inclusas explicam os itens de um relato. */
-export function reconcileSpokenTotals(message: string, today: string, driver: boolean, cardNames: string[]): ReconciledTotal | undefined {
+export function reconcileSpokenTotals(message: string, today: string, driver: boolean, cardNames: string[], business = false): ReconciledTotal | undefined {
   const text = normalizeNumberWords(message).text.trim()
   const payslip = text.match(PAYSLIP_NET)?.groups
   if (payslip) {
@@ -265,16 +265,17 @@ export function reconcileSpokenTotals(message: string, today: string, driver: bo
   const included = text.match(INCLUDED)
   if (included) {
     const before = text.slice(0, included.index)
-    const parent = looksLikeQuestion(before) ? undefined : movements(before, today, driver).slice(-1)[0]
+    const after = text.slice(included.index + included[0].length)
+    const withheld = business && /\btaxas?$/i.test(included[1]) && /^\s+descontad[oa]s?\b/i.test(after)
+    const parent = withheld || looksLikeQuestion(before) ? undefined : movements(before, today, driver).slice(-1)[0]
     if (parent) {
       const components = [...included[1].matchAll(ITEMS)].reduce((sum, item) => sum + cents(parseMoney(item[1])), 0)
       if (components > cents(parent.amount)) {
         return { issue: `Os valores incluídos somam ${fmtBRL(components / 100)}, acima do valor informado de ${fmtBRL(parent.amount)}. Qual foi o valor total?` }
       }
-      const after = text.slice(included.index + included[0].length)
       const command = before + after
       // Um relato pode explicar inclusões e concluir com o total dos itens.
-      return reconcileSpokenTotals(command, today, driver, cardNames) || { text: command }
+      return reconcileSpokenTotals(command, today, driver, cardNames, business) || { text: command }
     }
   }
   const total = text.match(TRAILING_TOTAL)

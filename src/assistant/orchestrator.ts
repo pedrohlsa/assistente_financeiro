@@ -3792,7 +3792,7 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
   }
   if (!input.draft && (!input.pendingClarification || input.pendingClarification.field === 'reported-total')) {
     const payout = readPlatformPayout(input.message)
-    const reconciled = payout || reconcileSpokenTotals(input.message, today, isDriver(input.state.settings), caps.cardNames)
+    const reconciled = payout || reconcileSpokenTotals(input.message, today, isDriver(input.state.settings), caps.cardNames, isBusiness(caps))
     const issue = reconciled && 'issue' in reconciled ? reconciled.issue : undefined
     if (issue) {
       const platform = payout && 'description' in payout ? payout.description : undefined

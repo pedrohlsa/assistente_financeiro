@@ -11,7 +11,7 @@ import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
-import { alternateBalances, businessPaymentRecipient, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
+import { alternateBalances, businessPaymentRecipient, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, INCOME_PLATFORM_PREFIX, looksRecurring, parseBusinessEntry, parseBusinessNetReceipt, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
 import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
@@ -66,6 +66,8 @@ export interface AnalyzedClause {
   suspicious?: SuspicionReason[]
   /** Valor dito de uma corrida explicitamente não recebida: não é dinheiro faltando. */
   unpaidRideAmount?: number
+  /** Taxa já descontada do recebimento que o salão descreveu. */
+  withheldBusinessFee?: number
 }
 
 export interface TemporalSignal {
@@ -1599,6 +1601,7 @@ function unaccountedMoney(clause: AnalyzedClause, today: string): number[] {
     return [v.amount ?? v.cost, v.pricePerLiter, v.odometer, v.value]
   }).filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
   if (clause.unpaidRideAmount !== undefined) represented.push(clause.unpaidRideAmount)
+  if (clause.withheldBusinessFee !== undefined) represented.push(clause.withheldBusinessFee)
   // "3 corridas de 40 e uma de 25": quantidade e valor de cada grupo estão no
   // produto registrado (R$ 120,00 e R$ 25,00); não são valores soltos.
   const grupos = gruposDeCorrida(normalized).filter(g => represented.some(v => Math.abs(v - g.n * g.v) < 0.005))
@@ -2086,8 +2089,9 @@ export function analyzeMessage(
     const namedBill = !opts?.driver && canShareContext && paymentText === part.text ? expenseFirst.match(NAMED_BILL_PAID) : null
     const comando = namedBill ? `paguei ${namedBill[2]} de ${namedBill[1]}`
       : canShareContext ? cashPairCommand(expenseFirst, linkedPair ? inheritedKind : undefined) : expenseFirst
-    const businessAction = opts?.business && canShareContext && !looksRecurring(part.text) && !declaresIntention(part.text)
-      ? parseBusinessEntry(comandoPrincipal, spokenPayerName) : undefined
+    const businessContext = opts?.business && canShareContext && !looksRecurring(part.text) && !declaresIntention(part.text)
+    const netReceipt = businessContext ? parseBusinessNetReceipt(comandoPrincipal) : undefined
+    const businessAction = netReceipt?.action || (businessContext ? parseBusinessEntry(comandoPrincipal, spokenPayerName) : undefined)
     const payrollReceipt = payrollClaim && canShareContext ? readOwnPayrollReceipt(fala) : undefined
     const specializedAction = businessAction || payrollReceipt
     const heldSalonReceipt = askSalonRecipient && canShareContext && !businessAction
@@ -2700,6 +2704,7 @@ export function analyzeMessage(
       intention: intencao || undefined,
       unrealized: unrealized || undefined,
       localExplanation,
+      withheldBusinessFee: netReceipt?.withheldFee,
       approximateAmount: actions.length > 0 && APPROXIMATE_AMOUNT.test(semData) || undefined,
       suspicious: suspeitas.size ? [...suspeitas] : undefined,
     })
