@@ -49,6 +49,7 @@ const SALAO_FORMA_DE_PAGAMENTO = /\s*[,;]?\s*(?:e\s+)?(?:(?:ela|ele|a\s+cliente|
 const SALAO_CLIENTE = /^(?:n[ao]|d[ao]|pr[ao]|para\s+[ao])\s+([\p{L}][\p{L}'’-]+(?:\s+[\p{L}][\p{L}'’-]+)?)\s*[.,;!]?$/iu
 const NAO_E_CLIENTE = /^(?:salao|estudio|loja|casa|rua|clinica|espaco|hora|semana|mes|dia|manha|tarde|noite|maquininha|pix|cartao|dinheiro)$/
 const BUSINESS_MATERIAL = /\b(?:colas?|fios?|pincas?|removedor(?:es)?|descartave(?:l|is)|microbrush(?:es)?|adesivos?|pads?)\b/
+export const isSalonMaterial = (description: string): boolean => BUSINESS_MATERIAL.test(normalizeName(description))
 const BUSINESS_OVERHEAD = /\b(?:aluguel|luz|energia|agua|internet|manutencao|equipamentos?|limpeza|divulgacao)\b/
 const BUSINESS_SPACE = /\b(?:salao|estudio|loja|espaco comercial)\b/
 const MACHINE_FEE = /\b(?:taxa|aluguel|mensalidade)\s+d[ae]\s+maquininha\b/

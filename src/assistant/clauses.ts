@@ -11,7 +11,7 @@ import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
-import { alternateBalances, businessPaymentRecipient, isSalonCount, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, readIncomePlatformPrefix, looksRecurring, parseBusinessEntry, parseSalonDeposit, parseBusinessNetReceipt, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
+import { alternateBalances, businessPaymentRecipient, isSalonCount, isSalonMaterial, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, readIncomePlatformPrefix, looksRecurring, parseBusinessEntry, parseSalonDeposit, parseBusinessNetReceipt, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
 import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel, readPaidBillReference } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
@@ -2421,10 +2421,13 @@ export function analyzeMessage(
       : reembolso && !direcaoIncerta ? primeiroReembolso ? [reembolso] : [...parsed.actions, reembolso]
         : /\bcashback\b/i.test(fala) && caixaDoReembolso ? parsed.actions.map(action =>
           action.kind === 'income' ? { ...action, category: 'outros-in', description: 'Cashback' } : action) : parsed.actions
-    const netAmounts = readActions.some(a => a.kind === 'income')
+    const categorized = businessContext ? readActions.map(a =>
+      a.kind === 'expense' && (!a.category || a.category === 'outros-out') && a.description && isSalonMaterial(a.description)
+        ? { ...a, category: BUSINESS_CATEGORIES.materials } : a) : readActions
+    const netAmounts = categorized.some(a => a.kind === 'income')
       ? [...comando.matchAll(STATED_NET_CASH)].map(m => parseMoney(m.groups?.before || m.groups?.after)) : []
-    const actions0 = netAmounts.length ? readActions.map(action =>
-      action.kind === 'income' && netAmounts.includes(action.amount) ? { ...action, reportedNet: true } : action) : readActions
+    const actions0 = netAmounts.length ? categorized.map(action =>
+      action.kind === 'income' && netAmounts.includes(action.amount) ? { ...action, reportedNet: true } : action) : categorized
     const possibleBalances = canShareContext ? alternateBalances(comando) : undefined
     let ambiguity: AnalyzedClause['ambiguity'] = possibleBalances ? {
       field: 'amount-choice',

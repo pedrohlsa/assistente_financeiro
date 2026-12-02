@@ -21895,6 +21895,32 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOR: lista falada de compras separa valores e conserva a categoria de material.
+  {
+    const today = hoje
+    for (const [i, [message, expenses]] of ([
+      ['comprei cola 48,75 descartaveis 21,90 e fios 89,40', [48.75, 21.9, 89.4]],
+      ['paguei 40,20 de cola e 18,50 de pincas', [40.2, 18.5]],
+      ['comprei 48,75 de cola, 21,90 de descartaveis e 89,40 de fios', [48.75, 21.9, 89.4]],
+      ['paguei fios 89 e pinça 30,50', [89, 30.5]],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'negocio', balance: 500 })
+      state.settings.balanceAsOf = addDays(today, -1) + 'T00:00:00'
+      const send = async (data: AppState, message: string) => (await orchestrate({ state: data, today, message, remoteEnabled: false })).response
+      const response = await send(state, message)
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const total = expenses.reduce((sum, x) => sum + Math.round(x * 100), 0) / 100
+      const query = await send(saved.state, 'qnto gastei de material hoje?')
+      const actual = saved.state.transactions.map(t => t.amount).sort((a, b) => a - b)
+      out.push(result('NOR-lista-de-material-do-salao-' + i, { message, response, query }, 'Conserva cada despesa de material, os centavos e o total consultado',
+        !state.transactions.length && response.actions.length === expenses.length && saved.applied
+        && saved.state.transactions.every(t => t.type === 'expense' && t.category === 'material-produtos')
+        && JSON.stringify(actual) === JSON.stringify([...expenses].sort((a, b) => a - b))
+        && query.mode === 'answer' && !query.actions.length && query.reply.includes(fmtBRL(total))
+        && Math.round(currentBalance(saved.state, today) * 100) === 50000 - Math.round(total * 100)))
+    }
+  }
+
   return out
 }
 
