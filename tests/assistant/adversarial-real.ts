@@ -21523,6 +21523,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOF: agendar, remarcar ou cancelar um serviço não muda o caixa.
+  {
+    const today = hoje
+    for (const [i, [message, supply]] of ([
+      ['a Ana marcou manutenção de cílios daqui a 3 semanas', 0],
+      ['a Júlia remarcou a unha pra daqui a duas semanas', 0],
+      ['marquei a unha da Carol pra quinta por 80 reais', 0],
+      ['a Ana marcou manutenção de cílios de 160 pra duas semanas', 0],
+      ['a Ana cancelou a unha de 100 que tinha marcado pra quinta', 0],
+      ['a Ana marcou unha de 80 pra daqui a 2 semanas e comprei cola 27,90', 27.9],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'negocio', balance: 500 })
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [action] = response.actions.map(x => x.action)
+      out.push(result('NOF-relato-de-agenda-' + i, { message, response }, 'Indica a Agenda e mantém apenas o pagamento separado de material',
+        response.engine === 'local' && /\bAgenda\b/.test(response.reply)
+        && !response.unresolved.length && response.actions.length === Number(!!supply)
+        && (supply ? action?.kind === 'expense' && action.amount === supply && action.category === 'material-produtos'
+          : response.mode === 'answer') && currentBalance(state, today) === 500 && !state.businessAppointments?.length))
+    }
+  }
+
+  {
+    const today = hoje
+    const state = buildState({ profile: 'negocio', balance: 500 })
+    const message = 'a Ana marcou unha pra quinta e me pagou 40 de sinal'
+    const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+    const [action] = response.actions.map(x => x.action)
+    out.push(result('NOF-agenda-com-sinal-pago', response, 'Encaminha o horário para a Agenda e propõe o sinal recebido hoje',
+      /\bAgenda\b/.test(response.reply) && response.actions.length === 1 && !response.unresolved.length
+      && action?.kind === 'income' && action.category === 'atendimentos' && action.origin === 'Ana'
+      && action.amount === 40 && (action.date || today) === today && !state.transactions.length))
+  }
+
   return out
 }
 

@@ -1958,12 +1958,25 @@ function spokenBusinessPrice(text: string): string {
 }
 
 const BUSINESS_SCHEDULE_COMMAND = /^(?:(?:e|eu|eh|tipo|por favor)\s+)*(?:agenda|agende|agendar|marca|marque|marcar|remarca|remarque|remarcar|desmarca|desmarque|desmarcar|cancela|cancele|cancelar)\s+/
+const BUSINESS_SCHEDULE_REPORT = /^(?:(?:hoje|hj|ontem|j[áa]|eu)\s+)*(?:(?:marquei|remarquei|agendei|desmarquei|cancelei)|(?:(?:a|o)\s+)?(?:cliente\s+)?(?<client>[\p{L}\p{M}][\p{L}\p{M}'’ -]{0,55}?)\s+(?:marcou|remarcou|agendou|desmarcou|cancelou))\s+/iu
+const BUSINESS_SCHEDULE_SUBJECT = /\b(?:agenda|horario|atendimentos?|clientes?|cilios|sobrancelhas?|unhas?|manicures?|pedicures?)\b/
+const BUSINESS_BOOKING_DEPOSIT = new RegExp(String.raw`^(?<booking>[^?;!]+?)\s+e\s+me\s+(?:pagou|deu)\s+(?<value>${CASH_PAIR_VALUE})\s+de\s+sinal(?<date>\s+(?:hoje|ontem|anteontem))?[.!]*$`, 'iu')
+
+function separateBusinessBookingDeposit(text: string): string {
+  const parts = text.match(BUSINESS_BOOKING_DEPOSIT)?.groups
+  if (!parts || !businessScheduleCommand(parts.booking) || looksNegated(parts.booking)) return text
+  const client = parts.booking.match(BUSINESS_SCHEDULE_REPORT)?.groups?.client
+  const payer = spokenPayerName(client)
+  return payer ? parts.booking + '. ' + payer + ' me pagou ' + parts.value + ' pelo atendimento' + (parts.date || '') : text
+}
 
 function businessScheduleCommand(text: string): boolean {
   const normalized = normalizeName(text)
-  if (!BUSINESS_SCHEDULE_COMMAND.test(normalized)) return false
-  return /\b(?:agenda|horario|atendimento|cliente|cilios|sobrancelhas)\b/.test(normalized.replace(BUSINESS_SCHEDULE_COMMAND, ''))
-    || /\b(?:hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)\s+as\s+/.test(normalized)
+  const report = normalized.match(BUSINESS_SCHEDULE_REPORT)
+  if (report) return BUSINESS_SCHEDULE_SUBJECT.test(normalized.slice(report[0].length))
+  const command = normalized.match(BUSINESS_SCHEDULE_COMMAND)
+  return !!command && (BUSINESS_SCHEDULE_SUBJECT.test(normalized.slice(command[0].length))
+    || /\b(?:hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)\s+as\s+/.test(normalized))
 }
 
 const BILL_DAY = String.raw`(?:hoje|hj|ontem|anteontem|amanh[ãa])`
@@ -2049,7 +2062,8 @@ export function analyzeMessage(
   // "Recebi 1000 da Casa 1, O RESTO ELE PAGA SEMANA QUE VEM": o resto é outra
   // frase, sobre dinheiro que não entrou. Junto, a data futura dele fazia o app
   // perguntar se "semana que vem" já tinha acontecido — e a entrada se perdia.
-  const comResto = (opts?.driver ? input.trim() : separaRestoDepois(input.trim()))
+  const bookingSeparated = opts?.business ? separateBusinessBookingDeposit(input.trim()) : input.trim()
+  const comResto = (opts?.driver ? bookingSeparated : separaRestoDepois(bookingSeparated))
     // "A Casa 2 pagou SÓ 1000": o advérbio entre o verbo e o valor quebrava a
     // leitura, e a frase caía na ajuda.
     .replace(opts?.driver ? /(?!)/ : /\b((?:me\s+)?(?:pagou|pagaram|depositou|depositaram|transferiu|mandou))\s+(?:s[oó]|apenas|somente)\s+(?=(?:r\$\s*)?\d)/gi, '$1 ')
