@@ -16951,6 +16951,59 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && state.transactions.length === 0))
   }
 
+  // PAQ — a resposta pode confirmar o caixa e corrigir o crédito ao mesmo tempo.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const opening = 'a Ana pagou 180 via pix pela manutenção de cílios ontem'
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const first = await say(opening)
+    const cases = [
+      ['sim mas entrou só 150', 150, yesterday],
+      ['entrou só cento e cinquenta', 150, yesterday],
+      ['caiu só 149,50 na minha conta', 149.5, yesterday],
+      ['recebi cento e cinquenta e vinte', 150.2, yesterday],
+      ['entrou na minha conta 150 hoje', 150, today],
+      ['sim recebi 150 de fato', 150, yesterday],
+      ['na verdade entrou 150', 150, yesterday],
+      ['só entrou 150', 150, yesterday],
+    ] as const
+    for (const [i, [message, amount, date]] of cases.entries()) {
+      const { response } = await say(message, first)
+      const [proposed] = response.actions
+      const action = proposed?.action
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result(`PAQ-repasse-corrigido-${i}`, { message, response, saved: saved.state.transactions }, { amount, date },
+        first.response.mode === 'clarify' && first.response.actions.length === 0 && response.mode === 'propose_actions'
+        && response.actions.length === 1 && action?.kind === 'income' && action.amount === amount && action.origin === 'Ana'
+        && action.category === 'atendimentos' && action.date === date && state.transactions.length === 0
+        && saved.state.transactions.length === 1 && saved.results.every(r => r.ok)))
+    }
+    const future = await say('entrou 150 amanhã', first)
+    const correction = await say('ontem', future)
+    const received = correction.response.actions[0]?.action
+    out.push(result('PAQ-repasse-corrigido-data', { future, correction }, 'A data futura é esclarecida antes da receita de R$ 150',
+      future.response.mode === 'clarify' && future.response.clarification.field === 'date' && future.response.actions.length === 0
+      && correction.response.mode === 'propose_actions' && correction.response.actions.length === 1 && received?.kind === 'income'
+      && received.origin === 'Ana' && received.amount === 150 && received.date === yesterday))
+
+    for (const message of ['foi 150', '150', 'não entrou 150', 'entrou 150 ou 160', 'vai cair 150 amanhã', 'caiu 150 pra Paula']) {
+      const turn = await say(message, first)
+      out.push(result(`PAQ-repasse-corrigido-controle-${message}`, { message, turn }, 'Sem proposta de receita com destino, data ou valor incertos',
+        turn.response.actions.length === 0 && state.transactions.length === 0))
+    }
+    const mixed = await say(opening + ' e comprei 20 de cola')
+    const after = await say('sim mas entrou só 150', mixed)
+    out.push(result('PAQ-repasse-corrigido-misto', after, 'Mantém a compra de R$ 20 e propõe o repasse de R$ 150',
+      after.response.mode === 'propose_actions' && after.response.actions.length === 2 && state.transactions.length === 0
+      && after.response.actions.some(({ action }) => action.kind === 'expense' && action.amount === 20)
+      && after.response.actions.some(({ action }) => action.kind === 'income' && action.origin === 'Ana' && action.amount === 150)))
+  }
+
   return out
 }
 

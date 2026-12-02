@@ -1588,6 +1588,8 @@ function exactMoneyAnswer(message: string, signed = false): number | undefined {
   return (match[1] ? -1 : 1) * parseMoney(match[2])
 }
 
+const SALON_RECEIPT_AMOUNT = /^(?:(?:sim(?:\s+mas)?|na\s+verdade|so|apenas|somente)\s+){0,2}(?:entrou|caiu|recebi)\s+(?:(?:so|apenas|somente|na\s+minha\s+conta|no\s+meu\s+(?:caixa|pix))\s+){0,2}(.+?)(?:\s+(?:na\s+minha\s+conta|no\s+meu\s+(?:caixa|pix)|de\s+fato))?\s*[.!]*$/
+
 const MONEY_NOTATION = /(?<![\p{L}\p{N}.,])(?:\d+(?:[.,]\d+)*e[+−-]?\d+|\d+(?:\.\d{3})*,\d{3,})(?![\p{L}\p{N}]|[.,]\d)/giu
 const MONEY_NOTATION_CONTEXT = /(?:\br\$\s*|\b(?:recebi|recebeu|ganhei|ganhou|gastei|pagou|paguei|comprei|abasteci|fiz|faturei|caiu|entrou|saiu|deu|depositei|depositou|repassou|custou|valor|foi|era|saldo)\s+(?:(?:[ée]|de|tipo|uns|umas|cerca\s+de)\s+)?[−+-]?\s*)$/i
 const MONEY_NOTATION_TAIL = /^\s*(?:reais?|contos?|pila|d[aeo]\s+(?:corridas?|combust[íi]vel|gasolina|etanol|diesel|aluguel|sal[áa]rio|ped[áa]gio|estacionamento|repasse))\b/i
@@ -4169,6 +4171,26 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     if (respondida) return respondida
     // Fato novo: a pergunta antiga sai e a mensagem é lida do zero.
     return orchestrate({ ...input, pendingClarification: undefined })
+  }
+  if (pc?.field === 'financial-event' && isBusiness(caps) && !input.message.includes('?')) {
+    const held = pc.options?.find(option => option.value === 'salon-receipt')?.actions?.[0]
+    if (held?.kind === 'income') {
+      const utterance = normalizeSpokenCalendarDays(input.message)
+      const dates = datesMentioned(utterance, today)
+      const unDated = [...dates].sort((a, b) => b.start - a.start)
+        .reduce((text, day) => text.slice(0, day.start) + ' ' + text.slice(day.end), utterance)
+      const saidAmount = normalizeName(unDated).replace(/^sim\s*,\s*/, 'sim ').match(SALON_RECEIPT_AMOUNT)?.[1]
+      const amount = saidAmount ? exactMoneyAnswer(saidAmount) : undefined
+      if (amount !== undefined && amount > 0) {
+        const explicit = dates.length === 1 ? dates[0] : undefined
+        if (dates.length && explicit?.kind !== 'date') {
+          const question = `Em que dia os ${fmtBRL(amount)} entraram no seu caixa?`
+          return keepPendingClarification(input, { field: 'date', question, pendingActions: [{ ...held, amount, date: undefined }] })
+        }
+        const date = explicit?.kind === 'date' ? explicit.date : held.date
+        return proposeDatedActions(input, [{ ...held, amount, date }], caps, today, true)
+      }
+    }
   }
   if (pc?.field === 'query-range-end' && pc.dateWindow && pc.queryTemplate) {
     const said = input.message.replace(/^\s*at[ée]\s+/i, '')

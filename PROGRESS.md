@@ -8383,3 +8383,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “A Ana pagou 180 via Pix pela manutenção de cílios ontem” agora pergunta se o pagamento entrou no caixa. “Entrou no meu caixa”, “sim” e “foi no meu Pix” recuperam valor, cliente e data na proposta, que ainda precisa ser confirmada na tela.
 - “Foi para outra pessoa” e “não foi para mim” deixam o pagamento fora. Uma compra de cola já proposta continua disponível após a resposta.
 - As variantes com “os cento e oitenta”, dinheiro, vírgula e centavos mantêm o valor exato. Data ainda no futuro fica sem opção afirmativa para lançamento.
+
+### Valor recebido corrigido junto com o destino (PAQ)
+
+- “Sim, mas entrou só 150” e “só entrou cento e cinquenta” propõem o valor creditado, com a mesma cliente e a data já informada. Centavos digitados ou ditados mantêm a precisão.
+- Quando “entrou na minha conta 150 hoje” traz a data, ela substitui a anterior. Uma data futura pede esclarecimento antes de preparar a proposta.
+- “Foi 150”, “entrou 150 ou 160” e “caiu 150 pra Paula” deixam a receita de fora até esclarecer o que de fato entrou. Uma compra de material que já estava na proposta é preservada.
