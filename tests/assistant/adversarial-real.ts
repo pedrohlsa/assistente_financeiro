@@ -22465,6 +22465,116 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && /^Não encontrei/i.test(notYet.response.reply) && /aguarda confirmação/i.test(notYet.response.reply) && empty.transactions.length === 0))
   }
 
+  // NPK — o valor pago de uma fatura continua vinculado ao cartão a escolher.
+  {
+    const today = '2026-12-02'
+    const yesterday = '2026-12-01'
+    const state = autonomoRico(today)
+    const say = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>, snapshot = state, asOf = today) =>
+      orchestrate({ state: snapshot, message, today: asOf, remoteEnabled: false,
+        pending: previous?.correctedPending ?? previous?.response.actions,
+        pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+        draft: previous?.draft ?? undefined, focus: previous?.focus })
+    const originalPayments = state.cardPayments?.length || 0
+    for (const [i, [message, amount, day, card]] of ([
+      ['fatura de 400 paguei 120 ontem', 120, yesterday, 'Inter'],
+      ['fatura 400 paguei 120 ontem', 120, yesterday, 'Nubank'],
+      ['a fatura de quatrocentos eu paguei cento e vinte e trinta centavos ontem', 120.3, yesterday, 'Inter'],
+      ['a fatura era 400 paguei só 120 no pix ontem', 120, yesterday, 'Nubank'],
+      ['fatura deu quatrocentos paguei 120,35 hoje', 120.35, today, 'Inter'],
+      ['fatura fechou em 400 paguei 120 hj', 120, today, 'Nubank'],
+      ['paguei 120 da fatura de 400 ontem', 120, yesterday, 'Inter'],
+      ['fatura de 400 do mes atual paguei 120 ontem', 120, yesterday, 'Nubank'],
+      ['fatura de dezembro de 400 paguei 120 ontem', 120, yesterday, 'Inter'],
+      ['FATURA DE 400, PAGUEI 120 ONTEM', 120, yesterday, 'Nubank'],
+      ['fatura 400 paguei 120 ontem faltam 280', 120, yesterday, 'Inter'],
+      ['fatura de 400 paguei 120 ontem, ainda faltam 280', 120, yesterday, 'Nubank'],
+    ] as const).entries()) {
+      const reported = await say(message)
+      const picked = await say(card, reported)
+      const payment = picked.response.actions[0]?.action
+      out.push(result('NPK-fatura-sem-cartao-preserva-valor-' + i, { message, reported, picked }, { amount, day, card },
+        reported.response.mode === 'clarify' && reported.response.clarification.field === 'invoice-reference'
+        && reported.response.actions.length === 0 && reported.response.clarification.options?.length === 2
+        && reported.response.clarification.options.every(option => option.actions?.every(action =>
+          action.kind === 'card-payment' && action.amount === amount && action.date === day && action.referenceMonth === '2026-12'))
+        && picked.response.mode === 'propose_actions' && picked.response.actions.length === 1
+        && payment?.kind === 'card-payment' && payment.cardName === card && payment.amount === amount
+        && payment.date === day && payment.referenceMonth === '2026-12' && (state.cardPayments?.length || 0) === originalPayments))
+    }
+    const mixed = await say('paguei só 120 da fatura de 400 hoje, e gastei 20 de mercado')
+    const selected = await say('Inter', mixed)
+    const proposed = selected.response.actions.map(candidate => candidate.action)
+    out.push(result('NPK-parte-e-mercado-nao-viram-fatura-cheia', { mixed, selected }, 'Fatura parcial de R$ 120 e mercado de R$ 20',
+      mixed.response.mode === 'clarify' && mixed.response.clarification.field === 'invoice-reference'
+      && mixed.response.actions.length === 1 && mixed.response.actions[0].action.kind === 'expense'
+      && selected.response.mode === 'propose_actions' && proposed.length === 2
+      && proposed.some(a => a.kind === 'card-payment' && a.cardName === 'Inter' && a.amount === 120 && a.date === today)
+      && proposed.some(a => a.kind === 'expense' && a.amount === 20 && a.category === 'alimentacao' && a.date === today)))
+    const remainder = await say('fatura de 400 paguei 120 ontem e quanto falta?')
+    out.push(result('NPK-restante-informado-e-condicional', remainder, 'R$ 280 pela conta informada, aguardando o cartão',
+      remainder.response.mode === 'clarify' && remainder.response.clarification.field === 'invoice-reference'
+      && remainder.response.actions.length === 0 && /se (?:você )?confirmar/i.test(remainder.response.reply)
+      && remainder.response.reply.includes(fmtBRL(280)) && !remainder.response.reply.includes(fmtBRL(5200))))
+    const unassigned = await say('fatura de 400 paguei 120 ontem')
+    for (const [i, [question, expected]] of ([
+      ['qual era o valor?', fmtBRL(120)],
+      ['qual a data?', '01/12/2026'],
+      ['qual era o cartão?', 'falta escolher o cartão'],
+    ] as const).entries()) {
+      const reading = await say(question, unassigned)
+      const answered = await say('Nubank', reading)
+      const action = answered.response.actions[0]?.action
+      out.push(result('NPK-conferir-nao-perde-escolha-do-cartao-' + i, { reading, answered }, { expected, amount: 120, date: yesterday },
+        reading.response.mode === 'clarify' && reading.response.clarification.field === 'invoice-reference'
+        && reading.response.actions.length === 0 && reading.keepPending === true && reading.response.reply.includes(expected)
+        && answered.response.mode === 'propose_actions' && answered.response.actions.length === 1
+        && action?.kind === 'card-payment' && action.cardName === 'Nubank' && action.amount === 120 && action.date === yesterday))
+    }
+    const denied = await say('a fatura de 400 não paguei 120 ontem, paguei 20 de mercado hj')
+    const expense = denied.response.actions[0]?.action
+    out.push(result('NPK-negacao-de-fatura-nao-some-com-mercado', denied, 'Só propõe a despesa de R$ 20 realizada hoje',
+      denied.response.mode === 'propose_actions' && denied.response.actions.length === 1 && expense?.kind === 'expense'
+      && expense.amount === 20 && expense.category === 'alimentacao' && expense.date === today))
+    const plan = await say('fatura de 400 vou pagar 120 amanhã')
+    out.push(result('NPK-frase-futura-nao-abre-pagamento', plan, 'Plano futuro permanece fora da proposta',
+      plan.response.mode === 'answer' && plan.response.actions.length === 0 && /planeja|previst|ainda não/i.test(plan.response.reply)))
+    const future = await say('fatura de 400 paguei 120 amanhã')
+    out.push(result('NPK-data-no-futuro-guarda-fatura', future, 'Pede esclarecimento de data e mantém o tipo de fatura',
+      future.response.mode === 'clarify' && future.response.clarification.field === 'date' && future.response.actions.length === 0
+      && future.response.clarification.pendingActions?.length === 1
+      && future.response.clarification.pendingActions[0]?.kind === 'card-payment'
+      && future.response.clarification.pendingActions[0].amount === 120))
+    const over = await say('fatura de 400 paguei 500 hoje')
+    out.push(result('NPK-total-menor-que-parcela-nao-adivinha', over, 'Confere os valores em conflito sem propor R$ 500',
+      over.response.actions.length === 0 && /valor|total/i.test(over.response.reply)
+      && !(over.response.mode === 'clarify' && over.response.clarification.options?.some(o => o.actions?.length))))
+    for (const [i, message] of ['fatura de 400 paguei 120 ontem?', 'paguei 120 da fatura de 400 ontem?'].entries()) {
+      const turn = await say(message)
+      out.push(result('NPK-pergunta-de-pagamento-nao-vira-despesa-' + i, turn, 'Consulta histórico de pagamentos sem proposta',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && /pagamento.*fatura/i.test(turn.response.reply)))
+    }
+    const missingCard = await say('fatura 400 paguei 120 ontem', undefined, buildState({ profile: 'autonomo' }))
+    out.push(result('NPK-sem-cartao-nao-cria-despesa-avulsa', missingCard, 'Solicita cartão cadastrado antes de preparar o pagamento',
+      missingCard.response.actions.length === 0 && /cartão|Cartões/i.test(missingCard.response.reply)))
+    const ready = await say('fatura do Inter de 400 paguei 120 ontem')
+    const readyAction = ready.response.actions[0]?.action
+    out.push(result('NPK-cartao-informado-continua-direto', ready, 'Mantém o pagamento parcial direto quando o cartão foi dito',
+      ready.response.mode === 'propose_actions' && ready.response.actions.length === 1 && readyAction?.kind === 'card-payment'
+      && readyAction.cardName === 'Inter' && readyAction.amount === 120 && readyAction.date === yesterday))
+    const payment = await say('nubank', await say('fatura de 400 paguei 120 ontem'))
+    const applied = applyBatchPure(state, payment.response.actions, { now: { date: today, time: '12:00' } })
+    out.push(result('NPK-confirma-sem-despesa-duplicada', { results: applied.results, payments: applied.state.cardPayments },
+      'Após confirmar gera apenas um pagamento com R$ 120 e não duplica a despesa',
+      applied.applied && applied.state.transactions.length === state.transactions.length
+      && (applied.state.cardPayments?.length || 0) === originalPayments + 1
+      && applied.state.cardPayments?.some(p => p.amount === 120 && p.paymentDate === yesterday && p.referenceMonth === '2026-12')))
+    const history = await say('fatura de 400 paguei 120 ontem?', undefined, applied.state)
+    out.push(result('NPK-pergunta-confere-historico-depois-da-confirmacao', history, 'Reconhece R$ 120 no histórico após confirmar o cartão e a data',
+      history.response.mode === 'answer' && history.response.actions.length === 0
+      && /^Encontrei/i.test(history.response.reply) && history.response.reply.includes(fmtBRL(120)) && /01\/12\/2026/.test(history.response.reply)))
+  }
+
   return out
 }
 

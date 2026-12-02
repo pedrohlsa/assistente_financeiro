@@ -25,7 +25,7 @@ import { answerWorldFact } from './worldFacts'
 import { answerSimpleArithmetic } from './arithmetic'
 import { answerFuelForDistance } from './fuelTrip'
 import { editBlockReason, findGoalByExactName } from './execute'
-import { matchInvoiceChoice, normalizeQuotedInvoicePayment, prepareInvoicePayments } from './invoicePayment'
+import { matchInvoiceChoice, prepareInvoicePayments, readQuotedInvoicePayment } from './invoicePayment'
 import type {
   AssistantCandidateAction, AssistantCapabilities, AssistantClarification,
   AssistantDiagnostics, AssistantErrorCode, AssistantResponse, AssistantUnresolvedClause, PendingRideOffer,
@@ -1374,9 +1374,13 @@ function pendingWorkAnswer(message: string, pending: OrchestratorInput['pending'
 }
 
 function pendingInvoiceDetails(input: OrchestratorInput, caps: AssistantCapabilities, today: string): string | undefined {
-  if (input.pendingClarification || input.draft || !input.pending?.length) return undefined
-  const payments = input.pending.filter(item => item.action.kind === 'card-payment')
-  if (!payments.length) return undefined
+  const choice = input.pendingClarification?.field === 'invoice-reference' ? input.pendingClarification : undefined
+  if (input.draft || (input.pendingClarification && !choice)) return undefined
+  const pending = input.pending || []
+  const payments = pending.filter(item => item.action.kind === 'card-payment')
+  const offered = (choice?.options || []).flatMap(option => option.actions || [])
+    .filter((action): action is Extract<ParsedAction, { kind: 'card-payment' }> => action.kind === 'card-payment')
+  if (!payments.length && !offered.length) return undefined
 
   const text = normalizeQuery(input.message).replace(/^(?:e\s+)?/, '').replace(/[?!.]+$/, '').trim()
   const named = text.match(/^qual\s+(?:o\s+)?valor\s+d[ao]\s+(.+?)\s+(?:que\s+(?:voce\s+)?propos|na\s+proposta)$/)
@@ -1385,8 +1389,21 @@ function pendingInvoiceDetails(input: OrchestratorInput, caps: AssistantCapabili
   const mentionsPayment = /^(?:quanto\s+da\s+fatura\s+(?:eu\s+)?coloquei|quanto\s+de\s+pagamento\s+ficou\s+pendente\s+de\s+confirmacao|confere\s+o\s+valor\s+do\s+pagamento\s+da\s+fatura)$/.test(text)
   const field = card || mentionsPayment ? 'valor' : simple?.[1]
   if (!field) return undefined
+  if (choice && offered.length) {
+    if (field === 'cartao') return 'Ainda falta escolher o cartão e o mês de vencimento.'
+    const options = card ? offered.filter(action => normalizeName(action.cardName) === normalizeName(card)) : offered
+    if (!options.length) return 'Não há opção de pagamento do ' + card + ' nessa lista.'
+    if (field === 'data' || field === 'dia') {
+      const dates = [...new Set(options.map(action => action.date))]
+      return dates.length === 1 && dates[0] ? 'A data informada para o pagamento é ' + brDate(dates[0]) + '.'
+        : 'A data do pagamento ainda precisa ser confirmada.'
+    }
+    const amounts = [...new Set(options.map(action => action.amount ?? action.expectedPending))]
+    return amounts.length === 1 && amounts[0] !== undefined ? 'O valor do pagamento nas opções é ' + fmtBRL(amounts[0]) + '.'
+      : 'O valor do pagamento depende da fatura escolhida.'
+  }
   const items = card ? payments.filter(({ action }) => action.kind === 'card-payment' && normalizeName(action.cardName) === normalizeName(card))
-    : mentionsPayment || field === 'cartao' ? payments : input.pending
+    : mentionsPayment || field === 'cartao' ? payments : pending
   if (!items.length) return 'Não há nenhum pagamento do ' + card + ' na proposta.'
   if (items.length > 1) {
     return 'Qual item da proposta quer conferir? ' + items.map(({ action }) => describeAction(action)).join(' ou ') + '?'
@@ -3930,8 +3947,20 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     const utility = readQuotedUtilityPayment(input.message, input.today || todayISO())
     if (utility?.text && !utility.note && !utility.question) input = { ...input, message: utility.text }
     else if (utility) return utilityPaymentReply(input, utility)
-    const payment = normalizeQuotedInvoicePayment(input.state, input.message, input.today || todayISO())
-    if (payment !== input.message) input = { ...input, message: payment }
+    const payment = readQuotedInvoicePayment(input.state, input.message, input.today || todayISO())
+    if (payment?.note && payment.text) {
+      const turn = await orchestrate({ ...input, message: payment.text })
+      return { ...turn, response: { ...turn.response, reply: payment.note + '\n\n' + turn.response.reply } }
+    }
+    if (payment?.note) {
+      const draft = isDraftFresh(input.draft) ? input.draft : null
+      const clarification = input.pendingClarification
+      if (clarification) return { ...keepPendingClarification(input, clarification, payment.note + '\n\n' + clarification.question), draft }
+      return { draft, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: payment.note },
+      }
+    }
+    if (payment?.text) input = { ...input, message: payment.text }
     // "Casa dois e mil e duzentos" são um identificador e um valor.
     const homes = input.message.replace(/(\bd[ao]\s+casa\s+)(dois|tr[eê]s|quatro|cinco|seis|sete|oito|nove)(?=\s*(?:[.,;!?]|$)|\s+(?:e|hoje|hj|ontem|anteontem|no|via)\b)/gi,
       (match, origin: string, spoken: string) => {
@@ -4273,8 +4302,14 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   if (declined) return declined
   if (caps.profile === 'autonomo') {
     const invoiceDetails = pendingInvoiceDetails(input, caps, today)
-    if (invoiceDetails) return { draft: null, keepPending: true, focus: input.focus,
-      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: invoiceDetails },
+    if (invoiceDetails) {
+      const clarification = input.pendingClarification
+      if (clarification?.field === 'invoice-reference') {
+        return keepPendingClarification(input, clarification, invoiceDetails + '\n\n' + clarification.question)
+      }
+      return { draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: invoiceDetails },
+      }
     }
     // Perguntar quais aluguéis ficaram em aberto não responde à escolha de
     // baixar ou registrar uma parte de um recebimento que está na tela.

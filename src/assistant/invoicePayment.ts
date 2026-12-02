@@ -5,7 +5,7 @@ import { fmtBRL, fmtDateShort, fromISO, MESES_PT_BR, monthKey, parseMoney, toISO
 import { normalizeName } from '../utils/text'
 import { isPlausibleDate } from './contracts'
 import type { AssistantCandidateAction, AssistantClarification, AssistantClarificationOption, AssistantErrorCode } from './contracts'
-import { findDate } from './dates'
+import { brDate, findDate } from './dates'
 import { normalizeNumberWords } from './numbers'
 
 type InvoicePayment = Extract<ParsedAction, { kind: 'card-payment' }>
@@ -16,20 +16,21 @@ const RELATO_DE_FATURA = /\b(?:paguei|pagamos|quitei|quitamos|antecipei|adiantei
 export const isInvoicePaymentStatement = (text: string): boolean => /\bfaturas?\b/i.test(text) && RELATO_DE_FATURA.test(text)
 
 const INVOICE_VALUE = String.raw`(?:r\$\s*)?(?<amount>\d+(?:[.,]\d+)*)(?:\s+reais?)?`
-const PAID_INVOICE_WORDS = String.raw`(?<negated>(?:(?:ainda\s+)?(?:n[ãa]o|n|nem)\s+)?)` + String.raw`(?:paguei|pagamos|quitei|quitamos)\s+(?:(?:s[óo]|apenas|somente)\s+)?${INVOICE_VALUE}(?=$|[\s,.])`
+const QUOTED_ONLY = new RegExp(String.raw`^(?:(?:de|deu|era(?:\s+de)?|foi(?:\s+de)?|fechou\s+em|veio\s+em)\s+)?${INVOICE_VALUE}$`, 'iu')
+const PAID_INVOICE_WORDS = String.raw`(?<negated>(?:(?:ainda\s+)?(?:n[ãa]o|n|nem)\s+)?)` + String.raw`(?:(?<planned>vou\s+(?:pagar|quitar))|paguei|pagamos|quitei|quitamos)\s+(?:(?:s[óo]|apenas|somente)\s+)?${INVOICE_VALUE}(?=$|[\s,.])`
 const INVOICE_FIRST = new RegExp(String.raw`^(?:(?:tipo|[ée]h?|ent[ãa]o)\s+)*(?:(?:a|da)\s+)?fatura\s+(?<scope>.+?)\s+(?:eu\s+)?(?:j[áa]\s+)?${PAID_INVOICE_WORDS}(?<when>.*)$`, 'iu')
 const PAYMENT_FIRST = new RegExp(String.raw`^(?:eu\s+)?${PAID_INVOICE_WORDS}\s+da\s+fatura\s+(?<scope>.+)$`, 'iu')
 const INVOICE_AMOUNT_BEFORE = new RegExp(String.raw`^(?:de\s+)?${INVOICE_VALUE}\s+(?<card>d[ao]\s+.+)$`, 'iu')
 const INVOICE_AMOUNT_AFTER = new RegExp(String.raw`^(?<card>d[ao]\s+.+?)\s+(?:de|deu|era|fechou\s+em)\s+${INVOICE_VALUE}$`, 'iu')
 const BARE_INVOICE_AMOUNT = new RegExp(String.raw`^(?<card>d[ao]\s+.+?)\s+${INVOICE_VALUE}$`, 'iu')
-const INVOICE_COMPANION = /(?:[,;.!]\s*(?:e\s+)?|\s+e\s+)(?=(?:paguei|gastei|comprei|recebi|quanto|qnto|qto|qual|quais|ainda\s+faltam?)\b)/iu
-const INVOICE_BALANCE_REPORTED = new RegExp(String.raw`^ainda\s+faltam?\s+${INVOICE_VALUE}[.!]*$`, 'iu')
+const INVOICE_COMPANION = /(?:[,;.!]\s*(?:e\s+)?|\s+e\s+)(?=(?:paguei|gastei|comprei|recebi|quanto|qnto|qto|qual|quais|(?:ainda\s+)?faltam?)\b)|\s+(?=(?:ainda\s+)?faltam?\b)/iu
+const INVOICE_BALANCE_REPORTED = new RegExp(String.raw`^(?:ainda\s+)?faltam?\s+${INVOICE_VALUE}[.!]*$`, 'iu')
 
 /** Quando a fatura e o pagamento têm valores próprios, leva só o pagamento ao leitor do cartão. */
-export function normalizeQuotedInvoicePayment(state: AppState, input: string, today: string): string {
-  if (!/\bfaturas?\b/i.test(input) || !/^\s*(?:tipo\s+|a\s+|da\s+|eu\s+|n[ãa]o\s+|n\s+|paguei\b|quitei\b|fatura\b)/i.test(input)) return input
-  const verb = RELATO_DE_FATURA.exec(input)
-  if (!verb) return input
+export function readQuotedInvoicePayment(state: AppState, input: string, today: string): { text?: string; note?: string } | undefined {
+  if (!/\bfaturas?\b/i.test(input) || !/^\s*(?:tipo\s+|a\s+|da\s+|eu\s+|n[ãa]o\s+|n\s+|paguei\b|quitei\b|fatura\b)/i.test(input)) return undefined
+  const verb = /\b(?:paguei|pagamos|quitei|quitamos|vou\s+(?:pagar|quitar))\b/i.exec(input)
+  if (!verb) return undefined
   const afterVerb = verb.index + verb[0].length
   const boundary = input.slice(afterVerb).match(INVOICE_COMPANION)
   const split = boundary ? afterVerb + (boundary.index || 0) : input.length
@@ -37,11 +38,11 @@ export function normalizeQuotedInvoicePayment(state: AppState, input: string, to
   const question = /\?[.!?]*$/.test(statement)
   const clean = normalizeNumberWords(statement.replace(/[.!?]+$/, '').replace(/\s+n[ée]$/i, '')).text
   const payment = (clean.match(INVOICE_FIRST) || clean.match(PAYMENT_FIRST))?.groups
-  if (!payment) return input
+  if (!payment) return undefined
 
   const reference = readInvoiceReference(payment.scope, today, true)
-  if (reference.referenceQuestion) return input
-  let scope = reference.paymentText.trim().replace(/,+$/, '').replace(/\s+/g, ' ')
+  if (reference.referenceQuestion) return undefined
+  let scope = reference.paymentText.replace(/^[,\s]+|[,\s]+$/g, '').replace(/\s+/g, ' ')
   let when = (payment.when || '').trim().replace(/^,\s*/, '').replace(/\b(?:(?:no|via|pelo)\s+pix|em\s+dinheiro)\b/gi, '').trim()
   if (!payment.when) {
     const date = findDate(scope, today)
@@ -50,27 +51,48 @@ export function normalizeQuotedInvoicePayment(state: AppState, input: string, to
       scope = scope.slice(0, date.start).trim()
     }
   }
-  if (when) {
-    const date = findDate(when, today)
-    if (!date || date.start !== 0 || date.end !== when.length) return input
-  }
+  const paymentDate = when ? findDate(when, today) : undefined
+  if (when && (!paymentDate || paymentDate.start !== 0 || paymentDate.end !== when.length)) return undefined
 
   let quoted = (scope.match(INVOICE_AMOUNT_BEFORE) || scope.match(INVOICE_AMOUNT_AFTER))?.groups
   if (!quoted) {
     const bare = scope.match(BARE_INVOICE_AMOUNT)?.groups
     if (bare && state.cards.some(card => !card.archived && normalizeName(card.name) === normalizeName(bare.card).replace(/^d[ao]\s+/, ''))) quoted = bare
   }
-  const card = quoted?.card || scope
-  if ((!quoted && !payment.negated) || !/^d[ao]\s+[\p{L}][\p{L}\p{M}\d'’ -]{0,45}$/iu.test(card)) return input
+  const unnamed = !quoted && scope.match(QUOTED_ONLY)?.groups
+  const card = quoted?.card || (unnamed ? '' : scope)
+  if ((!quoted && !unnamed && !payment.negated) || (!unnamed && !/^d[ao]\s+[\p{L}][\p{L}\p{M}\d'’ -]{0,45}$/iu.test(card))) {
+    return undefined
+  }
 
   let rest = boundary ? input.slice(split + boundary[0].length).trim() : ''
+  if (payment.planned) return { text: rest || undefined, note: 'Esse pagamento está planejado. Quando sair da conta, diga o valor, o cartão e a data.' }
+  if (unnamed && payment.negated && !question) {
+    return { text: rest || undefined, note: 'A fatura continua sem esse pagamento pelo seu relato.' }
+  }
+  const amount = parseMoney(payment.amount)
+  if (question && unnamed) {
+    if (paymentDate?.kind === 'future') return { text: rest || undefined, note: 'Esse dia ainda não chegou. Qual dia passado quer consultar?' }
+    if (paymentDate?.kind !== 'date') return { text: rest || undefined, note: 'Qual dia do pagamento de fatura você quer conferir?' }
+    const saved = state.cardPayments?.some(p => p.paymentDate === paymentDate.date && Math.abs(p.amount - amount) < 0.005
+      && (!reference.referenceMonth || p.referenceMonth === reference.referenceMonth))
+    return { text: rest || undefined, note: `${saved ? 'Encontrei' : 'Não encontrei'} um pagamento de fatura de ${fmtBRL(amount)} registrado em ${brDate(paymentDate.date)}.` }
+  }
+  const total = parseMoney(quoted?.amount || (unnamed ? unnamed.amount : '') || '')
+  if (unnamed && (!(total > 0) || !(amount > 0) || amount > total)) {
+    return { text: rest || undefined, note: `Você citou uma fatura de ${fmtBRL(total)} e um pagamento de ${fmtBRL(amount)}. Qual valor saiu da conta para essa fatura?` }
+  }
   const reported = rest.match(INVOICE_BALANCE_REPORTED)?.groups
-  if (reported && quoted && Math.abs(parseMoney(quoted.amount) - parseMoney(payment.amount) - parseMoney(reported.amount)) < 0.005) rest = ''
+  if (reported && (quoted || unnamed) && Math.abs(total - amount - parseMoney(reported.amount)) < 0.005) rest = ''
+  const askBalance = unnamed && /^(?:quanto|qnto|qto)\s+(?:ainda\s+)?falta\s*\?*$/i.test(rest)
+  const note = askBalance ? `Pelos valores informados, ficam ${fmtBRL((Math.round(total * 100) - Math.round(amount * 100)) / 100)} a pagar se você confirmar esse pagamento.` : undefined
+  if (askBalance) rest = ''
   const ref = reference.referenceMonth ? ` de ${reference.referenceMonth}` : ''
   const date = when ? ` ${when}` : ''
-  const text = question ? `quanto paguei da fatura ${card}${ref}${date}?`
-    : `${payment.negated ? 'não ' : ''}paguei ${payment.amount} da fatura ${card}${ref}${date}`
-  return rest ? `${text}; ${rest}` : text
+  const cardText = card ? ' ' + card : ''
+  const text = question ? `quanto paguei da fatura${cardText}${ref}${date}?`
+    : `${payment.negated ? 'não ' : ''}paguei ${payment.amount} da fatura${cardText}${ref}${date}`
+  return { text: rest ? text + '; ' + rest : text, note }
 }
 
 /** Retira só o mês de vencimento. O leitor de datas recebe a data do dinheiro à parte. */
