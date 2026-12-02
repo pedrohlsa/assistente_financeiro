@@ -21833,6 +21833,36 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOP: “quitei” deve vincular o pagamento ao IPTU ou ao condomínio certo.
+  {
+    const today = '2026-11-16'
+    const due = '2026-11-10'
+    for (const [i, [message, id, total, date, repair]] of ([
+      ['quitei 420,50 de condominio do apartamento que venceu dia 10', 'condo', 420.5, today, 0],
+      ['ontem quitei 118,50 de luz que venceu no dia 10', 'light', 118.5, '2026-11-15', 0],
+      ['paguei 64,35 na obra da Casa 2 e quitei 390,25 de IPTU da Casa 2', 'tax2', 390.25, today, 64.35],
+      ['quitei 410,55 de iptu da casa 1', 'tax1', 410.55, today, 0],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 2000 })
+      state.settings.balanceAsOf = '2026-11-09T00:00:00'
+      state.recurring = [
+        { id: 'tax1', name: 'IPTU', origin: 'Casa 1', amount: 410.55, frequency: 'yearly' },
+        { id: 'tax2', name: 'IPTU', origin: 'Casa 2', amount: 390.25, frequency: 'yearly' },
+        { id: 'condo', name: 'Condomínio', origin: 'Apartamento', amount: 420.5, frequency: 'monthly' },
+        { id: 'light', name: 'Luz', amount: 120, frequency: 'monthly' },
+      ].map(r => ({ ...r, kind: 'expense', category: 'casa', dueDay: 10, startDate: due } as AppState['recurring'][number]))
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const payment = saved.state.transactions.find(t => t.recurringId === id)
+      out.push(result('NOP-quitei-conta-do-imovel-' + i, { message, response, payment }, 'Baixa a conta correta e conserva só a despesa separada de obra',
+        response.actions.length === 1 + Number(!!repair) && saved.applied && payment?.amount === total
+        && payment.date === date && payment.occurrenceDate === due
+        && (!repair || saved.state.transactions.some(t => t.type === 'expense' && t.category === 'obra' && t.amount === repair))
+        && Math.round(currentBalance(saved.state, today) * 100) === 200000 - Math.round(total * 100) - Math.round(repair * 100)
+        && pendingRecurrings(saved.state, today).length === 3))
+    }
+  }
+
   return out
 }
 

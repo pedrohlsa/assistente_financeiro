@@ -1984,8 +1984,9 @@ function businessScheduleCommand(text: string): boolean {
 }
 
 const BILL_DAY = String.raw`(?:hoje|hj|ontem|anteontem|amanh[ãa])`
-const BILL_NAME = String.raw`(?:internet|telefone|celular|energia|luz|[áa]gua|aluguel|condom[íi]nio)(?![\wÀ-ÿ])`
+const BILL_NAME = String.raw`(?:internet|telefone|celular|energia|luz|[áa]gua|aluguel|iptu|condom[íi]nio)(?![\wÀ-ÿ])`
 const BILL_AMOUNT_AND_NAME = String.raw`${CASH_PAIR_VALUE}\s+(?:d[aeo]|n[ao])\s+(?:(?:conta|boleto)\s+d[aeo]\s+)?${BILL_NAME}`
+const SETTLED_BILL = new RegExp(String.raw`\bquitei(?=\s+${BILL_AMOUNT_AND_NAME})`, 'gi')
 const NAMED_BILL_PAID = new RegExp(String.raw`^(?:(?:eu|j[áa]|tipo|[ée]h?)\s+)*(?:paguei|quitei)\s+(?:(?:o|a|meu|minha)\s+)?(?:(?:conta|boleto)\s+d[aeo]\s+)?(${BILL_NAME})(?:\s+no\s+valor\s+de)?\s+(${CASH_PAIR_VALUE})(?:\s+(?:no|via|por|pelo|com|em)\s+(?:pix|d[ée]bito|dinheiro|esp[ée]cie))?(?:\s+n[ée])?\s*[.!]*$`, 'i')
 const DATED_BILL_ITEM = String.raw`(?:${BILL_DAY}\s+${BILL_AMOUNT_AND_NAME}|${BILL_AMOUNT_AND_NAME}\s+${BILL_DAY}(?![\wÀ-ÿ]))`
 const FIRST_DATED_BILL = new RegExp(String.raw`^((?:(?:eu|j[áa]|tipo|[ée]h?)\s+)*)(?:(${BILL_DAY})\s+(?:paguei|quitei)\s+(${BILL_AMOUNT_AND_NAME})|(?:paguei|quitei)\s+(${DATED_BILL_ITEM}))`, 'i')
@@ -2061,7 +2062,7 @@ export function analyzeMessage(
 ): MessageAnalysis {
   const today = opts?.today || todayISO()
   if (opts?.business) input = countedBusinessItem(spokenBusinessPrice(input))
-  if (!opts?.driver) input = repeatDatedBillPayment(input.trim())
+  if (!opts?.driver) input = repeatDatedBillPayment(input.trim().replace(SETTLED_BILL, 'paguei'))
   // "Meu 13º caiu 1600": o 13 é o NOME do salário extra, não R$ 13,00.
   // "Recebi 1000 da Casa 1, O RESTO ELE PAGA SEMANA QUE VEM": o resto é outra
   // frase, sobre dinheiro que não entrou. Junto, a data futura dele fazia o app
