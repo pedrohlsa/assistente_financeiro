@@ -21587,6 +21587,24 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOH: conferir um pagamento com valor não autoriza propor uma nova despesa.
+  {
+    const today = hoje
+    for (const [i, message] of [
+      'paguei 130 da fatura do Inter?',
+      'ontem paguei 130,50 da fatura do Inter?',
+      'quanto foi que paguei 130 da fatura do Inter e fiquei devendo 170?',
+      'eu paguei R$ 130 da fatura do Inter ou só vou pagar?',
+    ].entries()) {
+      const state = estadoDeFaturas(today)
+      const before = currentBalance(state, today)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('NOH-pergunta-de-fatura-sem-despesa-' + i, { message, response }, 'Consulta local sem transação nem proposta de pagamento',
+        response.actions.length === 0 && response.engine === 'local' && response.mode === 'answer'
+        && !response.unresolved.length && currentBalance(state, today) === before))
+    }
+  }
+
   return out
 }
 

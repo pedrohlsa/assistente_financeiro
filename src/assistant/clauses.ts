@@ -2366,7 +2366,11 @@ export function analyzeMessage(
     const heldSalonReceipt = askSalonRecipient && canShareContext && !businessAction
       ? parseBusinessEntry(comandoPrincipal, spokenPayerName, { receiptNeedsConfirmation: true }) : undefined
     const cubicGnv = opts?.driver ? readCubicGnv(comandoPrincipal) : undefined
-    const parsed: ReturnType<typeof parseNaturalFull> = cubicGnv ? { actions: canShareContext && cubicGnv.expense ? [cubicGnv.expense] : [] }
+    // "Paguei 130 da fatura?" é consulta. O leitor genérico aceitava o
+    // valor como despesa avulsa quando a leitura de pagar a fatura recusava.
+    const invoiceVerification = !opts?.driver && isQuestion && PAID_INVOICE_PART.test(comandoPrincipal)
+    const parsed: ReturnType<typeof parseNaturalFull> = invoiceVerification ? { actions: [] }
+      : cubicGnv ? { actions: canShareContext && cubicGnv.expense ? [cubicGnv.expense] : [] }
       : deposit && 'question' in deposit ? { actions: [], ambiguity: { question: deposit.question, options: [] } }
       : specializedAction ? { actions: [specializedAction] } : (unclearDirection || askSalonRecipient) ? { actions: [], ambiguity: undefined }
       : parseNaturalFull(comando, { driver: opts?.driver, dayHint, inheritedKind })
