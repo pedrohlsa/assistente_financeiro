@@ -1689,7 +1689,7 @@ function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolea
   const clock = spokenClock(clause.text)
   const shiftPause = driver && clock.span ? readShiftPause(clock.remaining) : undefined
   const text = normalizeNumberWords(shiftPause?.remaining ?? clock.remaining).text.replace(/\s+e\s*$/i, '')
-  const bill = driver ? readPaidBillReference(text, today) : undefined
+  const bill = readPaidBillReference(text, today, { dueOnly: !driver })
   const withoutClock = bill?.paymentText ?? text
   const distance = clause.actions.some(a => a.kind === 'work' && a.km) ? explicitDriverDistance(withoutClock) : withoutClock
   const spoken = workDuration(distance).remaining
@@ -2205,8 +2205,8 @@ export function analyzeMessage(
     const originalMoney = spokenMoney(expandWeekdayAlternatives(clock.remaining))
     const normalizedForParser = clock.remaining !== part.text ? normalizeNumberWords(clock.remaining).text : aligned ? normalizedParts[i].text : normalized
     const forParserRaw = spokenMoney(expandWeekdayAlternatives(normalizedForParser))
-    const textoDoPagamento = (text: string) => opts?.driver && canShareContext
-      ? readPaidBillReference(text, today)?.paymentText ?? text : text
+    const textoDoPagamento = (text: string) => canShareContext
+      ? readPaidBillReference(text, today, { dueOnly: !opts?.driver })?.paymentText ?? text : text
     const invoiceOriginal = readInvoiceReference(textoDoPagamento(originalMoney), today)
     const invoiceParser = forParserRaw === originalMoney ? invoiceOriginal : readInvoiceReference(textoDoPagamento(forParserRaw), today)
     const forParser = invoiceParser.paymentText

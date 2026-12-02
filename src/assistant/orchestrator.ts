@@ -3601,8 +3601,8 @@ function resolveRecurringStatement(
   // daria baixa no vencimento inteiro, inclusive no saldo ainda a pagar.
   if (/^parte\s+d[aeo]s?\b/i.test(payment.description || '')) return null
   const reference = text.match(/(?:[,;]\s*|\s+(?:com\s+)?)vencimento\s+(?:d[eo]\s+)?(.+)$/i)
-  const bill = !reference && caps.isDriver && payment.kind === 'expense'
-    ? readPaidBillReference(normalizeNumberWords(text).text, today) : undefined
+  const bill = !reference && payment.kind === 'expense'
+    ? readPaidBillReference(normalizeNumberWords(text).text, today, { dueOnly: !caps.isDriver }) : undefined
   const due = reference ? findDate(reference[1], today) : bill?.due
   const occurrenceDate = due && (due.kind === 'date' || due.kind === 'future') ? due.date : undefined
   const description = reference ? payment.description?.replace(/\s+(?:com\s+)?vencimento.*$/i, '') : payment.description
@@ -6004,7 +6004,7 @@ Confirmar?`,
   candidates = resolveInvoicePayments(resolveFixedBills(candidates))
 
   if (!candidates.length && !clarification) {
-    const bill = caps.isDriver ? readPaidBillReference(normalizeNumberWords(mensagem).text, today) : undefined
+    const bill = readPaidBillReference(normalizeNumberWords(mensagem).text, today, { dueOnly: !caps.isDriver })
     const payment = recurringStatementWithoutAmount(bill?.paymentText ?? mensagem, today)
     const fixed = payment && resolveRecurringStatement(input.state, payment, mensagem, caps, today)
     if (fixed) {

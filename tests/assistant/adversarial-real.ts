@@ -21455,6 +21455,38 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOD: vencimento da conta e dia em que o dinheiro saiu são datas distintas.
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, due, date, amount]] of ([
+      ['paguei 120 de luz que venceu dia 10 de outubro', '2026-10-10', today, 120],
+      ['hoje paguei a luz que venceu dia 10 de novembro', '2026-11-10', today, 120],
+      ['ontem paguei 118,50 de luz que venceu no dia 10', '2026-11-10', '2026-11-24', 118.5],
+      ['paguei 121,35 de luz que venceu dia 10/10, anteontem', '2026-10-10', '2026-11-23', 121.35],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-21'
+      state.recurring = [{ id: 'light', name: 'Luz', amount: 120, frequency: 'monthly', category: 'casa',
+        kind: 'expense', dueDay: 10, startDate: '2026-10-10', active: true }]
+      const send = (message: string, data = state) => orchestrate({ state: data, today, message, remoteEnabled: false })
+      const { response } = await send(message)
+      const [first] = response.actions
+      const a = first?.action
+      const unchanged = state.transactions.length === 0 && !state.recurring[0].occurrences?.length
+        && currentBalance(state, today) === 500
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const tx = applied.state.transactions[0]
+      const repeated = await send(message, applied.state)
+      out.push(result('NOD-luz-paga-apos-vencer-' + i, { message, response, tx, repeated: repeated.response },
+        'O vencimento certo é encerrado uma vez, com a data e o valor do pagamento',
+        unchanged && response.actions.length === 1 && a?.kind === 'recurring-confirm'
+        && a.recurringId === 'light' && a.occurrenceDate === due && (a.date || today) === date && a.amount === amount
+        && applied.applied && tx?.recurringId === 'light' && tx.occurrenceDate === due && tx.date === date
+        && currentBalance(applied.state, today) === 500 - amount
+        && !repeated.response.actions.length && /já encontrei/i.test(repeated.response.reply)))
+    }
+  }
+
   return out
 }
 
