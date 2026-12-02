@@ -1573,12 +1573,24 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
     incompleto = alvo.literal
   } else if (alvo) {
     rest.consome(alvo.matched)
+    // No CLT, “foi para o mercado” identifica o mesmo destino que “no mercado”.
+    // Preserve o artigo quando ele faz parte de um nome no histórico.
+    const destinoComArtigo = state.settings.profile === 'clt' && source === 'transactions' && tipoAlvo === 'expense'
+      && /^(?:para|pra)\s+(?:o|a|os|as)\s+/.test(alvo.matched)
+    let literal = alvo.literal
+    if (destinoComArtigo) {
+      const nomeComArtigo = new RegExp(`(?:^|\\s)${escapaRegex(literal)}(?=\\s|$)`)
+      const temNomeCompleto = state.transactions.some(tx => tx.type === tipoAlvo
+        && (nomeComArtigo.test(normalizeName(tx.description)) || nomeComArtigo.test(normalizeName(tx.origin))))
+      if (!temNomeCompleto) literal = literal.replace(/^(?:o|a|os|as)\s+/, '')
+    }
     // Nome de CONTA FIXA cadastrada é entidade, não palavra de categoria:
     // "quanto gastei de luz esse ano" respondia o total de Casa (a reforma do
     // telhado) porque "luz" está na lista genérica de Casa. Os pagamentos
     // confirmados da conta levam o nome dela na descrição.
     const contaFixa = (state.recurring || []).some(r => r && r.kind !== 'income' && normalizeName(r.name) === normalizeName(alvo.valor))
-    const porLista = contaFixa ? undefined : resolverCategoria(state, alvo.valor, tipoAlvo, /^(?:no|na|nos|nas)\s/.test(alvo.matched.trim()))
+    const porLista = contaFixa ? undefined : resolverCategoria(state, alvo.valor, tipoAlvo,
+      destinoComArtigo || /^(?:no|na|nos|nas)\s/.test(alvo.matched.trim()))
     // "Quanto gastei de IFOOD": a palavra está na lista de Alimentação, mas o
     // usuário nomeou o que ele mesmo grava na descrição. Com o nome no
     // histórico dele, o filtro é de texto (regra 41) e a categoria fica de
@@ -1604,7 +1616,7 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
     } else {
       // A busca vai pelo LITERAL que o usuário escreveu, não pela versão
       // podada — ver o comentário em `extrairAlvo`.
-      filter.text = alvo.literal
+      filter.text = literal
       // Segunda tentativa, só se a busca literal não achar nada, e SÓ com
       // evidência no histórico dele: o motorista que fala "suco" tem
       // "Combustível" gravado na descrição.
@@ -1624,7 +1636,7 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
         // conta ou item ("IPTU", "luz") é texto: lido pela categoria, "quanto
         // paguei de IPTU" mostrava a reforma do telhado como "o último".
         || (contaFixa ? undefined : noHistorico ? porLista : classeDeCombustivel(state, alvo.valor, tipoAlvo))
-      recognized.push(`texto "${alvo.literal}"`)
+      recognized.push(`texto "${literal}"`)
     }
   } else if (source === 'transactions' && !filter.origin && !filter.origins) {
     const solta = categoriaSolta(state, rest.texto, tipoAlvo)

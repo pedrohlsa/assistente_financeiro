@@ -8389,3 +8389,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Sim, mas entrou só 150” e “só entrou cento e cinquenta” propõem o valor creditado, com a mesma cliente e a data já informada. Centavos digitados ou ditados mantêm a precisão.
 - Quando “entrou na minha conta 150 hoje” traz a data, ela substitui a anterior. Uma data futura pede esclarecimento antes de preparar a proposta.
 - “Foi 150”, “entrou 150 ou 160” e “caiu 150 pra Paula” deixam a receita de fora até esclarecer o que de fato entrou. Uma compra de material que já estava na proposta é preservada.
+
+### Estabelecimento depois de preposição e artigo no CLT (PAR)
+
+- “Qual percentual do salário foi para o mercado ontem” dizia que não havia lançamentos. Com R$ 300 de Mercado e R$ 2.500 de salário, passa a retornar 12%. As formas “pra o mercado” e “quanto gastei para o mercado” usam o mesmo filtro.
+- “Qual percentual do salário foi para o restaurante ontem” incluía o Mercado e mostrava 15,6%. Agora retorna 3,6%, só do Restaurante. A consulta explícita por Alimentação continua incluindo os dois.
+- “Para a feira”, “para o Zé da Esquina” e “para O Boticário” preservam o estabelecimento. Quando o artigo faz parte do nome no extrato, o filtro mantém o nome completo. “E anteontem” conserva o assunto e troca o dia.

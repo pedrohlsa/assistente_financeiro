@@ -17004,6 +17004,54 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && after.response.actions.some(({ action }) => action.kind === 'income' && action.origin === 'Ana' && action.amount === 150)))
   }
 
+  // PAR — o artigo antes de um estabelecimento não muda o estabelecimento consultado.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const state = buildState({ profile: 'clt', transactions: [
+      { type: 'income', amount: 2500, category: 'salario', date: yesterday },
+      { type: 'income', amount: 120, category: 'freelance', date: yesterday },
+      { type: 'expense', amount: 300, category: 'alimentacao', description: 'Mercado', date: yesterday },
+      { type: 'expense', amount: 90, category: 'alimentacao', description: 'Restaurante', date: yesterday },
+      { type: 'expense', amount: 120, category: 'outros-out', description: 'Feira', date: yesterday },
+      { type: 'expense', amount: 98, category: 'outros-out', description: 'O Boticário', date: yesterday },
+      { type: 'expense', amount: 29, category: 'outros-out', description: 'Boticário', date: yesterday },
+      { type: 'expense', amount: 90, category: 'outros-out', description: 'Zé da Esquina', date: yesterday },
+      { type: 'income', amount: 1000, category: 'salario', date: beforeYesterday },
+      { type: 'expense', amount: 100, category: 'alimentacao', description: 'Mercado', date: beforeYesterday },
+    ] })
+    const first = 'qual percentual do salário foi para o mercado ontem'
+    const cases = [
+      [first, /\b12\s*%/],
+      ['que porcentagem do meu salário foi para o mercado ontem', /\b12\s*%/],
+      ['quanto do meu salário foi para o mercado ontem', /\b12\s*%/],
+      ['que porcentagem do meu salário foi pra o mercado ontem', /\b12\s*%/],
+      ['qual percentual do salário foi para a feira ontem', /\b4[,.]8\s*%/],
+      ['qual percentual do salário foi para o restaurante ontem', /\b3[,.]6\s*%/],
+      ['qual percentual do salário foi para a alimentação ontem', /\b15[,.]6\s*%/],
+      ['qual percentual do salário foi para o Zé da Esquina ontem', /\b3[,.]6\s*%/],
+      ['qual percentual do salário foi para O Boticário ontem', /\b3[,.]9\s*%/],
+      ['qual percentual do salário foi para o Bar do Amarelo ontem', /não tenho nenhum lançamento/i],
+      ['quanto da minha renda foi para o mercado ontem', /\b11[,.]5\s*%/],
+      ['quanto gastei para o mercado ontem', /R\$\s*300,00/],
+    ] as const
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    for (const [i, [message, expected]] of cases.entries()) {
+      const turn = await say(message)
+      out.push(result(`PAR-artigo-consulta-${i}`, { message, turn }, expected.source,
+        turn.response.mode === 'answer' && !turn.response.actions.length && expected.test(turn.response.reply)))
+    }
+    const continued = await say('e anteontem', await say(first))
+    out.push(result('PAR-artigo-consulta-retoma-data', continued, 'Mantém Mercado e o salário, 10% anteontem',
+      continued.response.mode === 'answer' && continued.response.actions.length === 0
+      && /\b10\s*%/.test(continued.response.reply) && continued.focus?.lastQueryPlan?.period.to === beforeYesterday
+      && continued.focus.lastQueryPlan?.shareBase === 'salary'))
+  }
+
   return out
 }
 

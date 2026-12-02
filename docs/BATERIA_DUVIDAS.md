@@ -39,5 +39,6 @@
 |---|---|---|
 | “Paguei 80 na internet ontem e 80 em janeiro no telefone” | Propôs “Janeiro” como descrição de uma despesa de R$ 80 ontem. | A segunda conta tem período expresso em mês. O app precisa perguntar o dia e conservar a primeira conta. |
 | “Quanto de aluguel do mês passado caiu este mês” | Respondeu o gasto de Casa no mês passado. | O mês de referência do aluguel e a data do recebimento são informações distintas. Lançamentos avulsos antigos podem não ter a referência. |
-| “Qual percentual do salário foi para o mercado ontem” | Respondeu que não havia lançamento com “o mercado”, apesar da cobrança registrada como Mercado. | A preposição e o artigo devem preservar a busca do estabelecimento. |
 | “Qual aluguel está atrasado este mês”, com um aluguel vencendo hoje e outro adiante | Respondeu sobre o total de aluguéis recebidos. | Atraso exige vencimento anterior a hoje e falta de confirmação. Conta prevista para hoje ainda não está atrasada. |
+| “E para a feira”, após perguntar a fração do salário gasta no Mercado | Caiu na ajuda genérica. | A continuação deveria trocar o estabelecimento e manter o salário e o período. |
+| “Que parte do meu salário foi para o mercado ontem” | Caiu na ajuda genérica. | A construção sem “quanto”, “percentual” ou “porcentagem” pede a mesma proporção. |
