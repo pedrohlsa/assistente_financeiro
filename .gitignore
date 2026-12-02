@@ -8,3 +8,7 @@ dist/
 
 # Resultados da avaliação paga de modelos remotos (dados sintéticos, mas volumosos)
 eval-results/
+
+# Criados pela Vercel CLI (token e variáveis puxadas): nunca no Git.
+.env.local
+.env*.local
