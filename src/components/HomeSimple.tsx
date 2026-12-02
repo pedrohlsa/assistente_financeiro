@@ -2,6 +2,7 @@
 // o saldo da conta primeiro, botões grandes para o que entrou e saiu, o que
 // pede confirmação, o mês em três números e o resto em "Ver mais". O
 // motorista continua com a tela dele (regra 2).
+import { remainingAfterDeposit } from '../services/businessCalendar'
 import React, { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, CalendarDays, Mic, Plus } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -54,11 +55,14 @@ export function HomeSimple({ detalhes }: { detalhes: React.ReactNode }) {
     const a = agendaHoje.find(x => x.id === id)
     if (!a?.price) return
     const cliente = clientes.get(a.clientId)?.name
+    // Com sinal já recebido, entra só o restante (o sinal entrou no dia dele).
+    const valor = remainingAfterDeposit(a)
     dispatch({ type: 'saveBusinessAppointment', appointment: { ...a, status: 'completed' } })
+    if (!(valor > 0)) { toast({ text: 'Atendimento concluído. O valor todo já tinha entrado no sinal.' }); return }
     const txId = uid()
-    dispatch({ type: 'addTx', tx: { id: txId, type: 'income', amount: a.price, category: 'atendimentos', date: a.date, time: nowTime(),
+    dispatch({ type: 'addTx', tx: { id: txId, type: 'income', amount: valor, category: 'atendimentos', date: a.date, time: nowTime(),
       description: a.service, origin: cliente, businessAppointmentId: a.id, businessClientId: a.clientId, source: 'quick', profileAtCreation: state.settings.profile } })
-    toast({ text: `${fmtBRL(a.price)} de ${sentenceCase(a.service).toLowerCase()} somados ao saldo.`, undo: () => {
+    toast({ text: `${fmtBRL(valor)} de ${sentenceCase(a.service).toLowerCase()} somados ao saldo.`, undo: () => {
       dispatch({ type: 'removeTx', id: txId })
       dispatch({ type: 'saveBusinessAppointment', appointment: { ...a, status: a.status || 'scheduled' } })
     } })

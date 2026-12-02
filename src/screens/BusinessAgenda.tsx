@@ -5,7 +5,7 @@ import React, { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ConfirmDialog, EmptyState, MoneyInput, Sheet, useToast } from '../components/ui'
 import type { BusinessAppointment, BusinessAppointmentStatus, BusinessClient } from '../models/types'
-import { adjacentCalendarMonth, businessAppointmentError, businessClientError, calendarMonth, nextMaintenance } from '../services/businessCalendar'
+import { adjacentCalendarMonth, businessAppointmentError, businessClientError, calendarMonth, halfDeposit, nextMaintenance, remainingAfterDeposit } from '../services/businessCalendar'
 import { useStore } from '../store/store'
 import { addDays, fmtBRL, fromISO, isCalendarDate, nowTime, parseMoney, todayISO, uid } from '../utils/format'
 import { sameName, sentenceCase, WEEKDAY_SHORT } from '../utils/text'
@@ -20,12 +20,18 @@ function ClientForm({ client, onDone }: { client?: BusinessClient; onDone: () =>
   const id = useId()
   const [name, setName] = useState(client?.name || '')
   const [phone, setPhone] = useState(client?.phone || '')
+  const [price, setPrice] = useState(client?.price ? String(client.price).replace('.', ',') : '')
+  const [maintenance, setMaintenance] = useState<boolean | undefined>(client?.maintenance)
+  const [recurring, setRecurring] = useState<boolean | undefined>(client?.recurring)
   const [error, setError] = useState('')
 
   return (
     <form className="stack" onSubmit={event => {
       event.preventDefault()
-      const saved = { id: client?.id || uid(), name: name.trim(), phone: phone.trim() || undefined }
+      const valor = price.trim() ? parseMoney(price) : undefined
+      if (valor !== undefined && !(valor > 0)) { setError('Confira o valor que ela paga.'); return }
+      const saved: BusinessClient = { id: client?.id || uid(), name: name.trim(), phone: phone.trim() || undefined,
+        ...(valor ? { price: valor } : {}), ...(maintenance !== undefined ? { maintenance } : {}), ...(recurring !== undefined ? { recurring } : {}) }
       const issue = businessClientError(state, saved)
       if (issue) { setError(issue); return }
       dispatch({ type: 'saveBusinessClient', client: saved })
@@ -41,6 +47,27 @@ function ClientForm({ client, onDone }: { client?: BusinessClient; onDone: () =>
         <label htmlFor={id + '-phone'}>Telefone (opcional)</label>
         <input id={id + '-phone'} className="input" type="tel" maxLength={40} autoComplete="off" value={phone}
           onChange={event => setPhone(event.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor={id + '-price'}>Quanto ela paga (R$) (opcional)</label>
+        <MoneyInput id={id + '-price'} value={price} onChange={setPrice} />
+        <span className="tiny">Já vem preenchido quando você marcar um horário para ela.</span>
+      </div>
+      <div className="field">
+        <span>Faz manutenção?</span>
+        <ChipRow label="Faz manutenção" wrap>
+          <Chip selected={maintenance === true} onClick={() => setMaintenance(true)}>Sim</Chip>
+          <Chip selected={maintenance === false} onClick={() => setMaintenance(false)}>Não</Chip>
+        </ChipRow>
+        {maintenance && <span className="tiny">Quando terminar um atendimento, o app oferece marcar a volta em 2 ou 3 semanas.</span>}
+      </div>
+      <div className="field">
+        <span>É cliente fixa?</span>
+        <ChipRow label="Cliente fixa" wrap>
+          <Chip selected={recurring === true} onClick={() => setRecurring(true)}>Sim, sempre volta</Chip>
+          <Chip selected={recurring === false} onClick={() => setRecurring(false)}>Não, é nova</Chip>
+        </ChipRow>
+        <span className="tiny">{recurring ? 'Cliente fixa não precisa de sinal.' : 'Para cliente nova, o app pergunta se ela fez o sinal de 50% quando você marcar o horário.'}</span>
       </div>
       {error && <p role="alert" className="small">{error}</p>}
       <button className="btn btn-primary btn-block">Salvar cliente</button>
@@ -65,6 +92,16 @@ function AppointmentForm({ day, appointment, preset, onDone, onClient }: {
   const [price,setPrice]=useState(valorInicial?String(valorInicial):'')
   const [notes, setNotes] = useState(appointment?.notes || '')
   const [error, setError] = useState('')
+  const cliente = clients.find(c => c.id === clientId)
+  // Sinal de 50%: só para quem não é cliente fixa, e só uma vez por horário.
+  const pedeSinal = !!cliente && cliente.recurring !== true && !appointment?.deposit
+  const [fezSinal, setFezSinal] = useState<boolean | undefined>(undefined)
+  const escolherCliente = (id: string) => {
+    selectClient(id)
+    const preco = clients.find(c => c.id === id)?.price
+    if (preco && !price.trim()) setPrice(String(preco).replace('.', ','))
+    setFezSinal(undefined)
+  }
 
   if (!clients.length) return (
     <div className="stack">
@@ -80,23 +117,43 @@ function AppointmentForm({ day, appointment, preset, onDone, onClient }: {
       // ele, "Concluir" abria a entrada vazia e o histórico da cliente ficava em R$ 0.
       const valor = parseMoney(price)
       if (!(valor > 0)) { setError('Informe o valor do atendimento.'); return }
+      if (pedeSinal && fezSinal === undefined) { setError('Ela fez o sinal de 50%? Escolha sim ou ainda não.'); return }
+      const sinal = pedeSinal && fezSinal ? halfDeposit(valor) : appointment?.deposit
       const saved: BusinessAppointment = { id: appointment?.id || uid(), clientId, service: service.trim(), date,
-        price: valor, time: time || undefined, notes: notes.trim() || undefined, status: appointment?.status || 'scheduled' }
+        price: valor, time: time || undefined, notes: notes.trim() || undefined, status: appointment?.status || 'scheduled',
+        ...(sinal ? { deposit: sinal } : {}) }
       const issue = businessAppointmentError(state, saved)
       if (issue) { setError(issue); return }
       dispatch({ type: 'saveBusinessAppointment', appointment: saved })
-      toast({ text: appointment ? 'Atendimento atualizado.' : 'Atendimento agendado.' })
+      // O sinal é dinheiro que JÁ entrou: vira entrada hoje. Fica sem o vínculo
+      // do atendimento, que é da entrada do restante, ao concluir.
+      if (pedeSinal && fezSinal && sinal) {
+        dispatch({ type: 'addTx', tx: { id: uid(), type: 'income', amount: sinal, category: 'atendimentos', date: todayISO(), time: nowTime(),
+          description: `Sinal de ${service.trim()}`, origin: cliente?.name, businessClientId: clientId, source: 'quick', profileAtCreation: state.settings.profile } })
+      }
+      toast({ text: pedeSinal && fezSinal && sinal ? `Atendimento agendado. Sinal de ${fmtBRL(sinal)} somado ao saldo.` : appointment ? 'Atendimento atualizado.' : 'Atendimento agendado.' })
       onDone(saved.date)
     }}>
       <div className="field">
         <label htmlFor={id + '-client'}>Cliente</label>
-        <Picker id={id+'-client'} label="Cliente" value={clientId} onChange={selectClient} options={clients.map(client=>({value:client.id,label:client.name,description:client.phone,icon:<Avatar name={client.name}/>}))}/>
+        <Picker id={id+'-client'} label="Cliente" value={clientId} onChange={escolherCliente} options={clients.map(client=>({value:client.id,label:client.name,description:client.phone,icon:<Avatar name={client.name}/>}))}/>
       </div>
       <div className="field">
         <label htmlFor={id + '-service'}>Serviço</label>
         <input id={id + '-service'} className="input" required maxLength={100} value={service} onChange={event => setService(event.target.value)} />
       </div>
       <div className="field"><label htmlFor={id+'-price'}>Valor (R$)</label><MoneyInput id={id+'-price'} value={price} onChange={setPrice}/></div>
+      {appointment?.deposit ? <p className="tiny">Sinal já recebido: {fmtBRL(appointment.deposit)}. Ao terminar, entra só o restante.</p> : null}
+      {pedeSinal && (
+        <div className="field">
+          <span>Ela fez o sinal de 50%{parseMoney(price) > 0 ? ` (${fmtBRL(halfDeposit(parseMoney(price)))})` : ''}?</span>
+          <ChipRow label="Sinal de 50%" wrap>
+            <Chip selected={fezSinal === true} onClick={() => setFezSinal(true)}>Sim, fez</Chip>
+            <Chip selected={fezSinal === false} onClick={() => setFezSinal(false)}>Ainda não</Chip>
+          </ChipRow>
+          {fezSinal && <span className="tiny">O sinal entra no saldo hoje. Quando terminar o atendimento, entra só o restante.</span>}
+        </div>
+      )}
       {/* A manutenção volta em duas ou três semanas: a escolha é dela, a conta é do app. */}
       {preset?.lastVisit && (
         <div className="field">
@@ -158,7 +215,7 @@ export default function BusinessAgenda() {
   const [receipt,setReceipt]=useState<BusinessAppointment>()
   const [amount,setAmount]=useState('')
   const prepared=receipt && prepareBusinessQuickEntry(state,'income',amount,receipt.date,receipt.service,today)
-  const offer=(item:BusinessAppointment)=>{setReceipt(item);setAmount(item.price?String(item.price):'')}
+  const offer=(item:BusinessAppointment)=>{const resto=remainingAfterDeposit(item);setReceipt(item);setAmount(resto>0?String(resto):'')}
   const weekStart=addDays(day,-fromISO(day).getDay())
   const clientsById = new Map(clients.map(client => [client.id, client]))
   const marked = new Set(appointments.filter(a => a.status !== 'cancelled').map(a => a.date))
@@ -205,8 +262,11 @@ export default function BusinessAgenda() {
                   <Avatar name={clientsById.get(item.clientId)?.name || ''}/><strong>{sentenceCase(clientsById.get(item.clientId)?.name) || 'Cliente indisponível'}</strong>
                   <span className={'badge '+(item.status==='completed'?'pos':item.status==='cancelled'?'neg':'neutral')}>{statusLabel[item.status || 'scheduled']}</span>
                 </div>
-                <p className="small">{item.time || 'Sem horário'} · {sentenceCase(item.service)} · {item.price?fmtBRL(item.price):'Valor a combinar'}</p>
+                <p className="small">{item.time || 'Sem horário'} · {sentenceCase(item.service)} · {item.price?fmtBRL(item.price):'Valor a combinar'}{item.deposit?` · sinal de ${fmtBRL(item.deposit)} recebido`:''}</p>
                 {item.status==='completed' && item.date<=today && !state.transactions.some(t=>t.businessAppointmentId===item.id) && <button className="link" onClick={()=>offer(item)}>Registrar entrada</button>}
+                {item.status==='completed' && clientsById.get(item.clientId)?.maintenance
+                  && !appointments.some(x=>x.clientId===item.clientId && x.id!==item.id && x.status!=='cancelled' && x.date>item.date)
+                  && <button className="link" onClick={()=>setEditor({type:'appointment',preset:{clientId:item.clientId,...nextMaintenance(state,item.clientId,today)}})}>Marcar a manutenção (2 ou 3 semanas)</button>}
                 {item.notes && <p className="small muted">{sentenceCase(item.notes)}</p>}
                 <div className="chips">
                   <button className="chip" onClick={() => setEditor({ type: 'appointment', appointment: item })}>Editar atendimento</button>

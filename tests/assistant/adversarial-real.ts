@@ -21403,6 +21403,40 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && pago.state.installmentPlans.some(p => p.operationType === 'financed-cash-inflow' && p.feeAmount === 60)))
   }
 
+
+  // CXD — adiantamento na primeira fatura, que mistura saldo anterior e compra nova.
+  {
+    const today = '2026-12-02'
+    const st = buildState({ profile: 'autonomo', balance: 3000 })
+    st.cards = [{ id: 'nu', name: 'Nubank', closingDay: 17, dueDay: 24, limit: 5000, createdAt: '2026-12-01', initialInvoiceBalance: 1200 }] as AppState['cards']
+    const opts = (b: string, h: string) => ({ source: 'manual', batchId: b, stamp: `${today}T${h}:00`, now: { date: today, time: h } }) as never
+    const comCompra = applyBatchPure(st, [{ id: 'c', action: { kind: 'card-purchase', total: 840, installments: 1, cardName: 'Nubank', description: 'Fogão', date: today, firstDueDate: '2026-12-24' } }], opts('b0', '10:00')).state
+    const leituras = [0, 200, 1000, 2040].map((valor, i) => {
+      const pago = valor ? applyBatchPure(comCompra, [{ id: 'p', action: { kind: 'card-payment', cardId: 'nu', cardName: 'Nubank', amount: valor, referenceMonth: '2026-12' } }], opts('b' + i, '11:00')).state : comCompra
+      return cardOutstanding(pago, 'nu', today)
+    })
+    out.push(result('CXD-adiantamento-na-fatura-mista', leituras, 'deve 2.040; adiantou 200 → 1.840; pagou 1.000 → 1.040; pagou tudo → 0',
+      JSON.stringify(leituras) === JSON.stringify([2040, 1840, 1040, 0])))
+  }
+
+  // CLI — cliente com valor, manutenção e fixa; o sinal de 50% e o restante.
+  {
+    const cal = await import('../../src/services/businessCalendar')
+    const antiga = { id: 'c1', name: 'Bia' }
+    const nova = { id: 'c2', name: 'Juliana', price: 180, maintenance: true, recurring: false }
+    const ruim = { id: 'c3', name: 'Lia', price: -5 }
+    out.push(result('CLI-campos-opcionais', [cal.validBusinessClient(antiga), cal.validBusinessClient(nova), cal.validBusinessClient(ruim as never)],
+      'cliente antiga (sem os campos novos) continua válida; valor negativo é recusado',
+      cal.validBusinessClient(antiga) && cal.validBusinessClient(nova) && !cal.validBusinessClient(ruim as never)))
+    const base = { id: 'a1', clientId: 'c2', service: 'Extensão de cílios', date: '2026-12-02' }
+    const comSinal = { ...base, price: 180, deposit: cal.halfDeposit(180) }
+    out.push(result('CLI-sinal-e-restante', [cal.halfDeposit(180), cal.halfDeposit(99.9), cal.remainingAfterDeposit(comSinal), cal.remainingAfterDeposit({ ...base, price: 180 })],
+      'sinal de 50% em centavos; ao terminar entra só o restante',
+      cal.halfDeposit(180) === 90 && cal.halfDeposit(99.9) === 49.95 && cal.remainingAfterDeposit(comSinal) === 90
+      && cal.remainingAfterDeposit({ ...base, price: 180 }) === 180 && cal.validBusinessAppointment(comSinal)
+      && !cal.validBusinessAppointment({ ...base, price: 100, deposit: 150 })))
+  }
+
   return out
 }
 

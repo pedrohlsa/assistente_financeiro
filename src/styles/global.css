@@ -278,7 +278,7 @@ h3 { font-size: 0.95rem; font-weight: 650; }
 }
 .icon-btn:active { transform: scale(0.9); }
 .icon-btn.secondary { background: var(--bg-soft); color: var(--text-2); }
-.icon-btn.recording { background: var(--negative); color: #fff; animation: pulse 1s infinite; }
+.icon-btn.recording { background: var(--negative); color: var(--on-negative, #fff); animation: pulse 1s infinite; }
 @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(207,95,82,0.5); } 50% { box-shadow: 0 0 0 10px rgba(207,95,82,0); } }
 
 .thinking-dots span { display: inline-block; animation: blinkDot 1.2s infinite; font-size: 0.6rem; margin-right: 3px; color: var(--text-3); }
@@ -331,7 +331,7 @@ h3 { font-size: 0.95rem; font-weight: 650; }
    cada registro novo se perde ao fechar o app. */
 .storage-warning {
   position: sticky; top: 0; z-index: 60;
-  background: var(--danger, #b3261e); color: #fff;
+  background: var(--danger, #b3261e); color: var(--on-negative, #fff);
   padding: 10px 14px; font-size: 0.85rem; line-height: 1.35;
 }
 

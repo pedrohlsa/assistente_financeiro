@@ -10,7 +10,7 @@ import { cashObligationsUntil, kmCost, monthStats } from '../services/calc'
 import { cardsOverview } from '../services/cards'
 import { isBusiness, isDriver } from '../services/profile'
 import { backupStatus, backupStatusText } from '../services/backupReminder'
-import { debtSummary, receivableSummary } from '../services/debts'
+import { cardDebts, debtSummary, receivableSummary } from '../services/debts'
 import { RideOverlayStatus, rideOverlay, rideOverlayAvailable } from '../services/rideOverlay'
 import { addDays, fmtBRL, fmtNum, fromISO, todayISO } from '../utils/format'
 import { useToast } from '../components/ui'
@@ -94,8 +94,12 @@ export default function More() {
     : 'Nada vence nos próximos 7 dias'
   const deb = debtSummary(state)
   const rec = receivableSummary(state)
-  const dividas = deb.count === 0 && rec.count === 0 ? 'Nada anotado'
-    : [deb.count ? `Devo ${fmtBRL(deb.total)}` : '', rec.count ? `me devem ${fmtBRL(rec.total)}` : ''].filter(Boolean).join(' · ').replace(/^m/, 'M')
+  // O cartão com fatura é dívida também: a tela de dívidas já lista, e o
+  // atalho dizia "Nada anotado" com fatura em aberto.
+  const doCartao = cardDebts(state).reduce((a, c) => a + c.owed, 0)
+  const devo = deb.total + doCartao
+  const dividas = deb.count === 0 && rec.count === 0 && doCartao <= 0 ? 'Nada anotado'
+    : [devo > 0 ? `Devo ${fmtBRL(devo)}` : '', rec.count ? `me devem ${fmtBRL(rec.total)}` : ''].filter(Boolean).join(' · ').replace(/^m/, 'M')
   const cartao = !temCartao ? 'Nenhum cartão cadastrado'
     : cartoes.openInvoicesTotal > 0 ? `Fatura aberta: ${fmtBRL(cartoes.openInvoicesTotal)}` : 'Nenhuma fatura em aberto'
   const veiculo = !state.vehicle ? 'Cadastre seu carro'

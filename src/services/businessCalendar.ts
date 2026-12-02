@@ -9,16 +9,30 @@ const filled = (value: unknown, max: number): value is string =>
 const optionalText = (value: unknown, max: number) =>
   value === undefined || (typeof value === 'string' && value.length <= max)
 
+const optionalMoney = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isFinite(v) && v > 0)
+const optionalFlag = (v: unknown) => v === undefined || typeof v === 'boolean'
+
 export function validBusinessClient(client: BusinessClient): boolean {
   return filled(client.id, 100) && filled(client.name, 80) && optionalText(client.phone, 40)
+    && optionalMoney(client.price) && optionalFlag(client.maintenance) && optionalFlag(client.recurring)
 }
+
+/** O que falta receber no atendimento depois do sinal. Nunca negativo. */
+export function remainingAfterDeposit(appointment: BusinessAppointment): number {
+  const price = appointment.price || 0
+  return Math.max(Math.round((price - (appointment.deposit || 0)) * 100) / 100, 0)
+}
+
+/** Metade do valor, em centavos exatos: o sinal de 50%. */
+export const halfDeposit = (price: number): number => Math.round(price * 50) / 100
 
 export function validBusinessAppointment(appointment: BusinessAppointment): boolean {
   return filled(appointment.id, 100) && filled(appointment.clientId, 100) && filled(appointment.service, 100) &&
     isCalendarDate(appointment.date) && appointment.date >= '1900-01-01' &&
     (appointment.time === undefined || (typeof appointment.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(appointment.time))) &&
     (appointment.price === undefined || (Number.isFinite(appointment.price) && appointment.price > 0)) &&
-    optionalText(appointment.notes, 300) &&
+    optionalText(appointment.notes, 300) && optionalMoney(appointment.deposit) &&
+    (appointment.deposit === undefined || appointment.price === undefined || appointment.deposit <= appointment.price + 0.009) &&
     (appointment.status === undefined || ['scheduled', 'completed', 'cancelled'].includes(appointment.status))
 }
 

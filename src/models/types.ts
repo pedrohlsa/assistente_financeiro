@@ -610,6 +610,12 @@ export interface BusinessClient {
   id: string
   name: string
   phone?: string
+  /** Valor que ela costuma pagar; vem preenchido no atendimento. Opcional (backups antigos). */
+  price?: number
+  /** Faz manutenção: o app oferece marcar a volta em 2 ou 3 semanas. */
+  maintenance?: boolean
+  /** Cliente fixa não precisa de sinal; cliente nova o app pergunta se fez o sinal de 50%. */
+  recurring?: boolean
 }
 
 export type BusinessAppointmentStatus = 'scheduled' | 'completed' | 'cancelled'
@@ -623,6 +629,11 @@ export interface BusinessAppointment {
   time?: string
   notes?: string
   status?: BusinessAppointmentStatus
+  /**
+   * Sinal já recebido (vira entrada no dia em que entrou, sem o vínculo do
+   * atendimento). Ao concluir, a entrada é só o RESTANTE. Opcional.
+   */
+  deposit?: number
 }
 
 export interface AppState {

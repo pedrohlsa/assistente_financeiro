@@ -457,9 +457,8 @@ export function upcomingInvoices(s: AppState, card: CreditCard, months = 6): Car
  * Dívida em aberto do cartão = tudo que ainda será cobrado (parcelas pendentes)
  * menos o que já foi pago em faturas. É o limite comprometido.
  */
-function unallocatedInstallmentPayments(s: AppState, cardId: string): number {
+function unallocatedInstallmentPayments(s: AppState, cardId: string, today = todayISO()): number {
   const card = cardById(s, cardId)
-  const today = todayISO()
   // Pagamento parcial da fatura não quita uma parcela específica. Só é seguro
   // abater do total do cartão quando a fatura contém exclusivamente parcelas;
   // com assinatura/saldo anterior não sabemos a qual obrigação atribuí-lo.
@@ -467,28 +466,37 @@ function unallocatedInstallmentPayments(s: AppState, cardId: string): number {
     .filter(p => p.cardId === cardId && validPaymentDate(p.paymentDate, today) && p.settledInstallmentIds?.length === 0)
     .reduce((sum, p) => {
       if (!card || !isCalendarDate(`${p.referenceMonth}-01`)) return sum
-      const invoice = cardInvoice(s, card, p.referenceMonth)
+      const invoice = cardInvoice(s, card, p.referenceMonth, today)
       return invoice.items.length && invoice.items.every(item => item.kind === 'installment')
         ? sum + p.amount : sum
     }, 0)
 }
 
-export function cardOutstanding(s: AppState, cardId: string): number {
+export function cardOutstanding(s: AppState, cardId: string, asOf = todayISO()): number {
   const planIds = new Set((s.installmentPlans || [])
     .filter(p => p.cardId === cardId && p.status !== 'cancelled').map(p => p.id))
   const pending = (s.installments || [])
     .filter(i => planIds.has(i.planId) && i.status !== 'cancelled')
-    .reduce((a, i) => a + (i.amount - installmentPaidAsOf(s, i)), 0)
+    .reduce((a, i) => a + (i.amount - installmentPaidAsOf(s, i, asOf)), 0)
 
   // O saldo anterior entra na primeira fatura: só continua devido enquanto
   // essa fatura não foi quitada.
   const card = cardById(s, cardId)
   let initialLeft = 0
   if (card?.initialInvoiceBalance && isCalendarDate(card.createdAt)) {
-    const firstInvoice = cardInvoice(s, card, monthKey(nextInvoiceDueDate(card, card.createdAt)))
-    initialLeft = Math.min(card.initialInvoiceBalance, firstInvoice.pending)
+    const firstInvoice = cardInvoice(s, card, monthKey(nextInvoiceDueDate(card, card.createdAt)), asOf)
+    // A primeira fatura pode misturar o saldo anterior com compras novas. Um
+    // pagamento parcial nela (um adiantamento, por exemplo) não quita parcela
+    // nenhuma e também não entra em `unallocatedInstallmentPayments`: o saldo
+    // anterior é o que sobra do pendente depois das parcelas ainda devidas.
+    const parcelasDevidas = firstInvoice.items.reduce((sum, it) => {
+      if (it.kind !== 'installment') return sum
+      const inst = (s.installments || []).find(i => i.planId === it.planId && i.number === it.installmentNumber)
+      return inst && inst.status !== 'cancelled' ? sum + it.amount - installmentPaidAsOf(s, inst, asOf) : sum
+    }, 0)
+    initialLeft = Math.min(card.initialInvoiceBalance, Math.max(firstInvoice.pending - parcelasDevidas, 0))
   }
-  return round2(Math.max(pending + initialLeft - unallocatedInstallmentPayments(s, cardId), 0))
+  return round2(Math.max(pending + initialLeft - unallocatedInstallmentPayments(s, cardId, asOf), 0))
 }
 
 /** Backups antigos podem contar o mesmo pagamento na parcela e na fatura. */
