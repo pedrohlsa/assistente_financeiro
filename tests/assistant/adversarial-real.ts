@@ -22066,6 +22066,66 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && empty.response.actions[0].action.amount === 60 && empty.response.actions[0].action.date === yesterday))
   }
 
+
+  // NMH — quando a promessa vira pagamento, mantém a cliente e a data do dinheiro.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'negocio', transactions: [
+      { type: 'expense', amount: 42.5, category: 'material-produtos', description: 'Cola', date: today },
+    ] })
+    const say = (message: string) => orchestrate({ state, today, message, remoteEnabled: false })
+    for (const [i, [message, amount, name, date, extra, query]] of ([
+      ['fiz unha da Ana, ela ficou de me pagar 60, mas me pagou 60 hoje no pix', 60, 'ana', today, 0, false],
+      ['fiz ontem extensão de cílios da Ana por 180 ficou de pagar sexta mas me pagou cinquenta hoje', 50, 'ana', today, 0, false],
+      ['ontem fiz unha na Bia ela ia pagar 90 semana que vem mas me pagou noventa hoje no pix', 90, 'bia', today, 0, false],
+      ['eu fiz a unha da bia por oitenta ficou de me pagar depois mas entrou só quarenta hoje', 40, 'bia', today, 0, false],
+      ['atendi a Clara na manutenção de cílios ontem ficou de pagar 120 mas recebi 83,20 hoje', 83.2, 'clara', today, 0, false],
+      ['fiz a unha da Ana por 180 disse que ia pagar depois mas me pagou cento e vinte reais e dez centavos hoje no pix', 120.1, 'ana', today, 0, false],
+      ['fiz extensão da Ana por 180 ficou de me pagar sexta mas me pagou só cinquenta hoje e comprei 20 de cola ontem', 50, 'ana', today, 20, false],
+      ['fiz unha da Ana, ela ficou de me pagar 60, mas me pagou 60 hoje no pix e quanto gastei de produto esse mes?', 60, 'ana', today, 0, true],
+      ['fiz manutenção de cílios da Ana por 130 ficou devendo 130 mas me pagou 120 ontem', 120, 'ana', yesterday, 0, false],
+      ['fiz a unha da clara anteontem, ela ficou de pagar 60, e me depositou 30 ontem', 30, 'clara', yesterday, 0, false],
+      ['ontem fiz unha da Bia ficou de pagar oitenta mas me pagou ontem oitenta', 80, 'bia', yesterday, 0, false],
+      ['fiz cílios da ana ficou de pagar 130 mas me pagou 80 na sexta passada', 80, 'ana', '2026-11-20', 0, false],
+      ['a cliente ficou de me pagar após a extensão mas depositou 50 hj', 50, '', today, 0, false],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const [income, expense] = turn.response.actions.map(c => c.action)
+      out.push(result('NMH-recebeu-depois-do-acordo-' + i, { message, turn }, { amount, name, date, extra, query },
+        turn.response.mode === (query ? 'answer_and_actions' : 'propose_actions')
+        && turn.response.actions.length === (extra ? 2 : 1) && !turn.response.unresolved.length
+        && income?.kind === 'income' && income.amount === amount && income.date === date && income.category === 'atendimentos'
+        && (!name || normalizeName(income.origin) === name)
+        && (!extra || (expense?.kind === 'expense' && expense.amount === extra && expense.category === 'material-produtos' && expense.date === yesterday))
+        && (!query || turn.response.reply.includes(fmtBRL(42.5))) && !/ainda está pendente|isso ainda não aconteceu/i.test(turn.response.reply)))
+    }
+    const another = await say('fiz unha da ana ficou de me pagar 60 mas a Bia me pagou 50 hoje')
+    const cash = another.response.actions[0]?.action
+    out.push(result('NMH-cliente-diferente-nao-quita-a-primeira', another, 'Continua pendente para Ana. Só propõe R$ 50 da Bia',
+      another.response.actions.length === 1 && cash?.kind === 'income' && cash.amount === 50
+      && normalizeName(cash.origin) === 'bia' && /pendente/i.test(another.response.reply)))
+    const before = await say('comprei 20 de cola ontem e fiz unha da Ana ficou de pagar 60 mas me pagou 60 hoje')
+    const [material, service] = before.response.actions.map(c => c.action)
+    out.push(result('NMH-mantem-compra-anterior-ao-atendimento', before, 'Mantém R$ 20 de cola de ontem e R$ 60 da Ana de hoje',
+      before.response.mode === 'propose_actions' && before.response.actions.length === 2
+      && material?.kind === 'expense' && material.amount === 20 && material.category === 'material-produtos' && material.date === yesterday
+      && service?.kind === 'income' && service.amount === 60 && service.category === 'atendimentos' && service.origin === 'Ana' && service.date === today))
+    const elsewhere = await say('fiz unha da Ana e ficou de pagar 70 mas a cliente me pagou 70 na conta da Carla')
+    out.push(result('NMH-dinheiro-na-conta-alheia', elsewhere, 'Não propõe o crédito na conta de outra pessoa',
+      elsewhere.response.actions.length === 0 && /outra pessoa|conta da Carla/i.test(elsewhere.response.reply)))
+    for (const [i, message] of [
+      'fiz unha da Ana ficou de me pagar 60 mas ela não pagou',
+      'fiz unha da Bia ficou de me pagar 60 mas vai pagar 50 amanhã',
+      'fiz a unha da Bia 70 ela ficou de pagar mas passou 70 no cartão e ainda não caiu',
+      'fiz a unha da Bia e ficou de me pagar 80, mas pagou 80 hoje?',
+    ].entries()) {
+      const turn = await say(message)
+      out.push(result('NMH-pendencia-ou-pergunta-sem-acao-' + i, { message, turn }, 'Nenhuma proposta de crédito',
+        turn.response.actions.length === 0))
+    }
+  }
+
   return out
 }
 

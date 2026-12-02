@@ -30,7 +30,7 @@ import type {
   AssistantDiagnostics, AssistantErrorCode, AssistantResponse, AssistantUnresolvedClause, PendingRideOffer,
 } from './contracts'
 import { ASSISTANT_CONTRACT_VERSION, MAX_ACTIONS_PER_BATCH, actionSpec, errorMessage, isValidationFailure, validateAction } from './contracts'
-import { PEDE_APAGAR, analyzeMessage, appAntesDoValor, contestsProposal, datesMentioned, declaresIntention, financialEventActions, isRefundInflow, looksLikeQuestion, looksLikeRetraction, looksNegated, looksPast, looksRecurring, normalizeAmountContrast, segment, speechForCommands, spokenPayerName, weekdayChoiceWord } from './clauses'
+import { PEDE_APAGAR, analyzeMessage, appAntesDoValor, contestsProposal, datesMentioned, declaresIntention, financialEventActions, isRefundInflow, looksLikeQuestion, looksLikeRetraction, looksNegated, looksPast, looksRecurring, normalizeAmountContrast, readSettledSalonService, segment, speechForCommands, spokenPayerName, weekdayChoiceWord } from './clauses'
 import { categoryDilemma, outOfPatternWarning, withLearnedCategory, withLearnedSpelling } from './learning'
 import { explainRequest } from './explain'
 import { answerConversation, gastoEntreDois, isFocusFresh, looksLikeFollowUp } from './conversation'
@@ -3848,12 +3848,14 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]+/gu, ' ').replace(/\s{2,}/g, ' ').trim()
   if (autoCorrigida && autoCorrigida !== input.message) input = { ...input, message: autoCorrigida }
   if (isBusiness(input.state.settings)) {
-    const message = !input.pendingClarification && !input.draft
+    const canReadNewReceipt = !input.pendingClarification && !input.draft
+    const settled = canReadNewReceipt ? readSettledSalonService(input.message, input.today || todayISO()) : undefined
+    const message = settled ? (settled.note ? input.message : settled.text || input.message) : canReadNewReceipt
       ? normalizeBusinessDeposit(input.message, spokenPayerName) : input.message
     if (typeof message !== 'string') return prepareBusinessDepositAmount(input, message)
     if (message !== input.message) input = { ...input, message }
     else {
-      const quote = readBusinessQuote(input.message)
+      const quote = settled?.note ? { reply: settled.note, independent: settled.text } : readBusinessQuote(input.message)
       if (quote?.independent) {
         const turn = await orchestrate({ ...input, message: quote.independent })
         return { ...turn, response: { ...turn.response, reply: `${quote.reply}\n\n${turn.response.reply}` } }

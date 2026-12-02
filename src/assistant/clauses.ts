@@ -1115,6 +1115,63 @@ export function spokenPayerName(text?: string): string | undefined {
     space + (space && /^d[aeo]s?$/i.test(token) ? token.toLowerCase() : sentenceCase(token)))
 }
 
+const DEFERRED_SALON_SERVICE = /\b(?:ficou\s+de\s+(?:me\s+)?pagar|ficou\s+(?:me\s+)?devendo|(?:disse|falou)\s+que\s+(?:ia|iria|vai)\s+(?:me\s+)?pagar|(?:ia|iria|prometeu)\s+(?:me\s+)?pagar)\b/iu
+const SETTLED_SALON_SERVICE = /\b(?:atendi|cilios|unhas?|sobrancelhas?|extensao|alongamento|manicures?|pedicures?|atendimentos?)\b/u
+const SALON_RECEIPT_NAME = String.raw`[\p{L}][\p{L}\p{M}'’-]*(?:\s+[\p{L}][\p{L}\p{M}'’-]*){0,2}?`
+const SALON_RECEIPT_VERB = String.raw`(?:recebi|entrou|caiu|(?:(?:a|o)\s+)?(?:(?<payer>${SALON_RECEIPT_NAME})\s+)?(?:me\s+)?(?:pagou|depositou|transferiu))`
+const SALON_RECEIPT_JOIN = new RegExp(String.raw`\s*(?:[,;]\s*)?\b(?:mas|por[ée]m|e)\s+(?=${SALON_RECEIPT_VERB}\b)`, 'iu')
+const SALON_RECEIPT_AFTER = /(?:[,;.!]\s*(?:e\s+)?|\s+e\s+)(?=(?:paguei|gastei|comprei|vendi|atendi|recebi|quanto|qnto|qto|qual|quais)\b)/iu
+const SALON_NEW_SERVICE = /(?:[,;.!]\s*(?:e\s+)?|\s+e\s+)(?=(?:(?:hoje|hj|ontem|anteontem|eu)\s+){0,3}(?:fiz|atendi)\b)/giu
+const SALON_SETTLEMENT = new RegExp(String.raw`^${SALON_RECEIPT_VERB}\s+(?:(?<firstDate>hoje|hj|ontem|anteontem)\s+)?(?:(?:s[oó]|apenas|somente)\s+)?(?:r\$\s*)?(?<amount>\d+(?:[.,]\d+)*)(?![\d.,]\d)(?:\s+reais?)?\s*(?<detail>.*)$`, 'iu')
+const SALON_SERVICE_OWNER = new RegExp(String.raw`\b(?:d[ao]|n[ao])\s+(${SALON_RECEIPT_NAME})$`, 'iu')
+const SALON_ATTENDED_OWNER = new RegExp(String.raw`^(?:eu\s+)?atendi\s+(?:(?:a|o)\s+)?(${SALON_RECEIPT_NAME})(?:\s+(?:n[ao]|pel[ao])\s+|$)`, 'iu')
+
+/** Resolve a promessa e o pagamento do mesmo atendimento antes de separar as cláusulas. */
+export function readSettledSalonService(input: string, today: string): { text?: string; note?: string } | undefined {
+  const promise = input.match(DEFERRED_SALON_SERVICE)
+  if (!promise || /^\s*(?:se|caso|supondo)\b/i.test(input)) return undefined
+  const head = input.slice(0, promise.index)
+  const beforeService = [...head.matchAll(SALON_NEW_SERVICE)].pop()
+  if (beforeService) {
+    const at = beforeService.index || 0
+    const rewritten = readSettledSalonService(input.slice(at + beforeService[0].length), today)
+    return rewritten ? { ...rewritten, text: [input.slice(0, at).trim(), rewritten.text].filter(Boolean).join('; ') } : undefined
+  }
+  if (/\b(?:paguei|gastei|comprei|vendi|recebi|entrou|caiu)\b/i.test(head)) return undefined
+  const afterPromise = input.slice((promise.index || 0) + promise[0].length)
+  const join = afterPromise.match(SALON_RECEIPT_JOIN)
+  if (!join) return undefined
+  const prior = input.slice(0, (promise.index || 0) + promise[0].length + (join.index || 0))
+  if (!SETTLED_SALON_SERVICE.test(normalizeName(prior)) || prior.includes('?')) return undefined
+  const body = afterPromise.slice((join.index || 0) + join[0].length)
+  const next = body.match(SALON_RECEIPT_AFTER)
+  const rest = next ? body.slice((next.index || 0) + next[0].length).trim() : ''
+  const receiptText = body.slice(0, next?.index).trim().replace(/[.!]+$/, '')
+  if (receiptText.includes('?')) return undefined
+  const actual = normalizeNumberWords(receiptText).text.match(SALON_SETTLEMENT)?.groups
+  if (!actual || !(parseMoney(actual.amount) > 0)) return undefined
+  const detail = normalizeName(actual.detail)
+  if (/\b(?:n[ao]\s+(?:conta|pix)\s+d[ao]|(?:pra|para)\s+outr[ao])\b/.test(detail)) {
+    return { text: rest || undefined, note: 'O pagamento foi descrito na conta de outra pessoa. Diga se algum valor entrou no seu caixa.' }
+  }
+  const suffix = actual.detail.replace(/\b(?:(?:no|via|pelo)\s+pix|em\s+dinheiro|na\s+minha\s+conta)\b/gi, '').trim()
+  const date = suffix ? findDate(suffix, today) : null
+  if (suffix && (!date || date.start !== 0 || date.end !== suffix.length)) return undefined
+  if (actual.firstDate && suffix && normalizeName(actual.firstDate) !== normalizeName(suffix)) return undefined
+  const service = normalizeNumberWords(head.trim()).text
+    .replace(/\s*(?:[,;]\s*)?(?:(?:e\s+)?(?:ela|ele|a\s+cliente|o\s+cliente))?[,;\s]*$/i, '')
+    .replace(/\b(?:hoje|hj|ontem|anteontem)\b/gi, ' ')
+    .replace(/\s+(?:(?:por|de|a)\s+)?(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais?)?\s*$/i, '').trim()
+  const named = service.match(SALON_ATTENDED_OWNER)?.[1] || service.match(SALON_SERVICE_OWNER)?.[1]
+  const customer = named && !isSalonCount(named) ? spokenPayerName(named) : undefined
+  const payer = spokenPayerName(actual.payer)
+  if (customer && payer && normalizeName(customer) !== normalizeName(payer)) return undefined
+  const origin = payer || customer
+  const when = actual.firstDate || suffix
+  const payment = origin ? `${origin} me pagou ${actual.amount} pelo atendimento` : `atendi por ${actual.amount}`
+  return { text: [[when, payment].filter(Boolean).join(' '), rest].filter(Boolean).join('; ') }
+}
+
 export function explicitSpokenPayer(text: string): string | undefined {
   return spokenPayerName(text.trim().match(/^d[ao]\s+(.+)$/i)?.[1])
 }
