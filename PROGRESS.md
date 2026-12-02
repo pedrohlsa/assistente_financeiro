@@ -8377,3 +8377,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “A Ana pagou os 180 da manutenção de cílios no Pix ontem na minha conta” propunha despesa. Agora propõe R$ 180 de Atendimentos, com Ana como origem e a data de ontem.
 - A leitura cobre “me pagou”, “no meu caixa”, “via Pix” e “em dinheiro”, inclusive em design de sobrancelha. Centavos ditados são preservados. Corrigir o valor no turno seguinte conserva a receita, a data e o nome.
 - “Para a Paula”, “na conta da Paula” e “no Pix da outra profissional” ficam fora do caixa. Se o pagamento foi no cartão, o chat pede o valor e a data do repasse antes de propor a entrada.
+
+### Esclarecer quem recebeu o pagamento do atendimento (PAP)
+
+- “A Ana pagou 180 via Pix pela manutenção de cílios ontem” agora pergunta se o pagamento entrou no caixa. “Entrou no meu caixa”, “sim” e “foi no meu Pix” recuperam valor, cliente e data na proposta, que ainda precisa ser confirmada na tela.
+- “Foi para outra pessoa” e “não foi para mim” deixam o pagamento fora. Uma compra de cola já proposta continua disponível após a resposta.
+- As variantes com “os cento e oitenta”, dinheiro, vírgula e centavos mantêm o valor exato. Data ainda no futuro fica sem opção afirmativa para lançamento.

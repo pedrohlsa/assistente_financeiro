@@ -64,7 +64,7 @@ export function parseBusinessServiceUnit(input: string): ParsedAction | undefine
   }
 }
 
-export function parseBusinessEntry(input: string, readPayer: (name: string) => string | undefined): ParsedAction | undefined {
+export function parseBusinessEntry(input: string, readPayer: (name: string) => string | undefined, opts?: { receiptNeedsConfirmation?: boolean }): ParsedAction | undefined {
   const text = input.trim()
     .replace(/^(?:(?:e|eu|é|eh|tipo)\s+)+(?=(?:vendi|comprei|paguei|gastei|fiz|atendi)\b)/i, '')
     .replace(/\s+n[ée][,.!]*$/i, '')
@@ -89,7 +89,7 @@ export function parseBusinessEntry(input: string, readPayer: (name: string) => s
   if (origin) {
     const recipient = businessPaymentRecipient(text)
     if (recipient === 'other') return undefined
-    const ownedService = recipient === 'self' && /^(?:(?:os|as|o\s+valor\s+de|um\s+pix\s+de))?$/i.test(before)
+    const ownedService = (recipient === 'self' || opts?.receiptNeedsConfirmation) && /^(?:(?:os|as|o\s+valor\s+de|um\s+pix\s+de))?$/i.test(before)
       && SERVICE_RECEIPT_PREFIX.test(normalizeName(after))
     const direct = !before && (!after || /^(?:pela|pelo|por)\s+(?:(?:uma?|a|o)\s+)?(?:manuten|extens|alonga|atendimento)/.test(normalizeName(after))
       || /^(?:hoje|ontem|anteontem)\b/i.test(after))

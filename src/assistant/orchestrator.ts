@@ -4244,6 +4244,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
     // contém "sim", e "sim, mandei só 10" altera o valor da proposta.
     const simpleAnswer = said.replace(/[.!?]+$/g, '').trim()
     const negativeAnswer = financialEvent && /^(?:nao|nem)(?:\b|$)/.test(simpleAnswer)
+    const salonReceiptAnswer = financialEvent && isBusiness(caps) && pc.options.some(o => o.value === 'salon-receipt')
+      && /^(?:sim|(?:foi|entrou|caiu)\s+(?:no\s+meu\s+(?:caixa|pix)|na\s+minha\s+conta))$/.test(simpleAnswer)
     const amount = amountChoice ? exactMoneyAnswer(input.message, pc.options.some(o => o.actions?.some(a => a.kind === 'balance'))) : undefined
     const correctionChoice = pendingCorrection ? pendingCorrectionAnswer(pc, input.message, today) : undefined
     const direction = directionChoice && /^(?:foi\s+)?(?:gasto|despesa|saiu|gastei)$/.test(simpleAnswer) ? 'saida'
@@ -4303,7 +4305,8 @@ export async function orchestrate(entradaBruta: OrchestratorInput): Promise<Orch
       ? (normalizeName(o.label) === simpleAnswer || normalizeName(o.value) === simpleAnswer
         || (correctionChoice !== undefined && normalizeName(o.value) === correctionChoice)
         || (direction !== undefined && normalizeName(o.label) === direction)
-        || (negativeAnswer && normalizeName(o.label) === 'nao'))
+        || (salonReceiptAnswer && o.value === 'salon-receipt')
+        || (negativeAnswer && (normalizeName(o.label) === 'nao' || normalizeName(o.value) === 'nao')))
       : (normalizeName(o.label) === said || normalizeName(o.value) === said ||
         (said.length > 2 && (normalizeName(o.label).includes(said) || said.includes(normalizeName(o.label))))))
     if (hit) {

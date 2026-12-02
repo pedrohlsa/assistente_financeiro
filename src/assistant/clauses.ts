@@ -1928,6 +1928,8 @@ export function analyzeMessage(
     const businessPayment = opts?.business && !isQuestion && !negated
       ? parseBusinessEntry(part.text, spokenPayerName) : undefined
     const businessPayer = businessPayment?.kind === 'income' && !!businessPayment.origin
+    const askSalonRecipient = !!salonPayment && !salonRecipient && !negated && !paymentPending && !businessPayer
+      && /\b(?:(?:via|por|no|pelo)\s+pix|em\s+dinheiro)\b/i.test(part.text)
     const businessCount = opts?.business && !isQuestion && !negated
       && BUSINESS_COUNT_ONLY.test(normalizeName(normalizeNumberWords(part.text).text))
     const localExplanation = specializedInflow || (internalTransfer ? INTERNAL_TRANSFER_REPLY
@@ -1957,7 +1959,7 @@ export function analyzeMessage(
         ? 'A quilometragem do veículo conta os trechos dirigidos.'
       : needsCardSettlement ? 'O pagamento foi no cartão. Se já houve repasse ao seu caixa, diga quanto entrou e em que dia.'
       : salonRecipient === 'other' ? 'O pagamento foi descrito para outra pessoa. Se afetou seu caixa, diga como o dinheiro entrou ou saiu.'
-      : !businessPayer && salonRecipient !== 'self' && !payrollClaim && thirdPartyReference(part.text) ? 'Esse trecho fala da movimentação de outra pessoa. Se afetou sua conta, diga se o dinheiro entrou ou saiu e qual foi o valor.'
+      : !businessPayer && salonRecipient !== 'self' && !askSalonRecipient && !payrollClaim && thirdPartyReference(part.text) ? 'Esse trecho fala da movimentação de outra pessoa. Se afetou sua conta, diga se o dinheiro entrou ou saiu e qual foi o valor.'
       : !isQuestion && !negated && (PRICE_PER_LITER.test(part.text) || PRICE_CHANGE.test(part.text))
         ? 'Isso é o preço do litro, não um abastecimento: não registrei nada. Quando abastecer, diga quanto pagou, por exemplo "abasteci 150", que eu lanço.'
       : !isQuestion && !negated && INCOMING_CASH.test(part.text) && /\d/.test(part.text) && DEBT_INFLOW.test(original)
@@ -2088,7 +2090,9 @@ export function analyzeMessage(
       ? parseBusinessEntry(comandoPrincipal, spokenPayerName) : undefined
     const payrollReceipt = payrollClaim && canShareContext ? readOwnPayrollReceipt(fala) : undefined
     const specializedAction = businessAction || payrollReceipt
-    const parsed: ReturnType<typeof parseNaturalFull> = specializedAction ? { actions: [specializedAction] } : unclearDirection ? { actions: [], ambiguity: undefined }
+    const heldSalonReceipt = askSalonRecipient && canShareContext && !businessAction
+      ? parseBusinessEntry(comandoPrincipal, spokenPayerName, { receiptNeedsConfirmation: true }) : undefined
+    const parsed: ReturnType<typeof parseNaturalFull> = specializedAction ? { actions: [specializedAction] } : (unclearDirection || askSalonRecipient) ? { actions: [], ambiguity: undefined }
       : parseNaturalFull(comando, { driver: opts?.driver, dayHint, inheritedKind })
     if (sentAmount > 0) {
       parsed.actions = financialEventActions('pix', sentAmount, !!opts?.driver)
@@ -2451,6 +2455,22 @@ export function analyzeMessage(
           { label: 'Sim', actions: yesActions },
           { label: 'Não', actions: [], reply: 'Certo, não vou registrar esse valor como realizado.' },
         ] : [] }
+    }
+    if (askSalonRecipient && !businessAction && canShareContext) {
+      actions = []
+      const ready = heldSalonReceipt?.kind === 'income' && !temporal && !dateAmbiguity ? heldSalonReceipt : undefined
+      ambiguity = {
+        field: 'financial-event',
+        question: ready
+          ? `O pagamento de ${fmtBRL(ready.amount)}${ready.origin ? ` de ${ready.origin}` : ''} entrou no seu caixa?`
+          : 'O pagamento do atendimento entrou no seu caixa? Se entrou, diga o valor e o dia exato.',
+        options: ready ? [
+          { label: 'Entrou no meu caixa', value: 'salon-receipt', actions: [{ ...ready, date }] },
+          { label: 'Foi para outra pessoa', value: 'nao', actions: [], reply: 'O pagamento ficou fora da proposta. Nada desse atendimento foi registrado.' },
+        ] : [],
+      }
+      temporal = undefined
+      dateAmbiguity = undefined
     }
     if (localExplanation) {
       actions = []

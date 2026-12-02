@@ -37,8 +37,8 @@
 
 | Frase | Resposta observada | Questão em aberto |
 |---|---|---|
-| “A Ana pagou 180 via pix pela manutenção de cílios ontem” | Respondeu que era movimentação de outra pessoa. | O texto identifica o serviço e a pagadora, mas pode faltar evidência de que o Pix entrou na conta de quem fala. |
 | “Paguei 80 na internet ontem e 80 em janeiro no telefone” | Propôs “Janeiro” como descrição de uma despesa de R$ 80 ontem. | A segunda conta tem período expresso em mês. O app precisa perguntar o dia e conservar a primeira conta. |
 | “Quanto de aluguel do mês passado caiu este mês” | Respondeu o gasto de Casa no mês passado. | O mês de referência do aluguel e a data do recebimento são informações distintas. Lançamentos avulsos antigos podem não ter a referência. |
 | “Qual percentual do salário foi para o mercado ontem” | Respondeu que não havia lançamento com “o mercado”, apesar da cobrança registrada como Mercado. | A preposição e o artigo devem preservar a busca do estabelecimento. |
 | “Qual aluguel está atrasado este mês”, com um aluguel vencendo hoje e outro adiante | Respondeu sobre o total de aluguéis recebidos. | Atraso exige vencimento anterior a hoje e falta de confirmação. Conta prevista para hoje ainda não está atrasada. |
+| “Sim mas entrou só 150”, após pergunta se o Pix de R$ 180 entrou no caixa | Pediu uma frase completa com valor e data. | O usuário confirmou o destino e informou o valor creditado. A proposta deve preservar a cliente e a data em foco. |

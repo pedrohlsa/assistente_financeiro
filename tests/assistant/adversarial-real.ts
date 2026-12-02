@@ -16902,6 +16902,55 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && tx.category === 'atendimentos' && tx.amount === 150 && tx.origin === 'Ana' && tx.date === yesterday))
   }
 
+  // PAP — a resposta sobre quem recebeu preserva o valor do atendimento.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const cases = [
+      ['a Ana pagou 180 via pix pela manutenção de cílios ontem', 'Ana', 180, yesterday],
+      ['a Cecília pagou noventa e cinquenta em dinheiro pela extensão de cílios', 'Cecília', 90.5, today],
+      ['a Ana pagou cento e oitenta via pix pela manutenção de cílios ontem né', 'Ana', 180, yesterday],
+      ['a Ana pagou os cento e oitenta via pix da manutenção de cílios ontem', 'Ana', 180, yesterday],
+      ['a Ana pagou 180 no pix pela manutenção de cílios anteontem', 'Ana', 180, addDays(today, -2)],
+      ['a Maria pagou 70 por pix pelo design de sobrancelha hoje', 'Maria', 70, today],
+    ] as const
+    for (const [i, [message, origin, amount, date]] of cases.entries()) {
+      const first = await say(message)
+      const second = await say(i === 0 ? 'entrou no meu caixa' : i === 2 ? 'foi no meu pix' : 'sim', first)
+      const action = second.response.actions[0]?.action
+      const saved = applyBatchPure(state, second.response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result(`PAP-destino-desconhecido-${i}`, { message, first, second, saved: saved.state.transactions }, { origin, amount, date },
+        first.response.mode === 'clarify' && first.response.actions.length === 0 && /entrou.*seu (?:caixa|conta)/i.test(first.response.reply)
+        && second.response.mode === 'propose_actions' && second.response.actions.length === 1 && action?.kind === 'income'
+        && action.category === 'atendimentos' && action.amount === amount && action.origin === origin && (action.date || today) === date
+        && state.transactions.length === 0 && saved.state.transactions.length === 1 && saved.results.every(r => r.ok)))
+    }
+
+    const first = await say(cases[0][0])
+    const denied = await say('não foi para mim', first)
+    const thirdParty = await say('foi para outra pessoa', first)
+    out.push(result('PAP-destino-desconhecido-nega', { denied, thirdParty }, 'Nenhuma receita quando outra pessoa recebeu',
+      [denied, thirdParty].every(turn => turn.response.mode === 'answer' && turn.response.actions.length === 0
+        && /fora da proposta|sem lan[çc]amento/i.test(turn.response.reply))))
+
+    const mixed = await say(cases[0][0] + ' e comprei 20 de cola')
+    const accepted = await say('sim', mixed)
+    const rejected = await say('não', mixed)
+    const [held] = mixed.response.actions
+    out.push(result('PAP-destino-desconhecido-misto', { mixed, accepted, rejected }, 'Preserva a compra de R$ 20 e só acrescenta a receita com resposta afirmativa',
+      mixed.response.mode === 'clarify' && mixed.response.actions.length === 1 && held?.action.kind === 'expense' && held.action.amount === 20
+      && accepted.response.mode === 'propose_actions' && accepted.response.actions.length === 2
+      && accepted.response.actions.some(({ action }) => action.kind === 'expense' && action.amount === 20)
+      && accepted.response.actions.some(({ action }) => action.kind === 'income' && action.amount === 180 && action.date === yesterday)
+      && rejected.response.mode === 'answer' && rejected.response.actions.length === 0 && rejected.keepPending
+      && state.transactions.length === 0))
+  }
+
   return out
 }
 
