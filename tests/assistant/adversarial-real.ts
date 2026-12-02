@@ -21916,6 +21916,69 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       proposal.response.actions.length === 1 && quote.response.mode === 'answer' && quote.response.actions.length === 0 && quote.keepPending === true))
   }
 
+  // NMG — percentuais são parte de um preço, não a quantia em reais.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'negocio' })
+    const say = (message: string, carried: Partial<Parameters<typeof orchestrate>[0]> = {}) =>
+      orchestrate({ state, today, message, remoteEnabled: false, ...carried })
+    const cases = [
+      ['a Ana deu 50 por cento de sinal dos 180 da extensão de cilios ontem', 90, 'ana', yesterday, 0],
+      ['a Bia pagou metade de 180 de sinal da unha hoje', 90, 'bia', today, 0],
+      ['a Bia pagou 50 por cento de sinal de uma extensão de cento e oitenta reais ontem e paguei 15 de cola hj', 90, 'bia', yesterday, 15],
+      ['a Ana me pagou cinquenta por cento de sinal da unha, valor combinado noventa reais', 45, 'ana', undefined, 0],
+      ['recebi 50% de sinal dos 180 da extensão de cílios da Bia hj', 90, 'bia', today, 0],
+      ['entrou vinte e cinco por cento de sinal de 120 reais pelo atendimento hj', 30, '', today, 0],
+      ['tipo a bia me deu 10% de sinal dos 168,90 da unha ontem né', 16.89, 'bia', yesterday, 0],
+      ['a Bia deixou cinquenta por cento de sinal dos 180 da unha no pix ontem', 90, 'bia', yesterday, 0],
+      ['a Ana pagou 50% de sinal do valor de 350 pela extensão de cilios anteontem', 175, 'ana', '2026-11-23', 0],
+    ] as const
+    for (const [i, [message, amount, name, date, extra]] of cases.entries()) {
+      const turn = await say(message)
+      const [a, b] = turn.response.actions.map(c => c.action)
+      out.push(result('NMG-proporcao-calcula-sinal-' + i, { message, turn }, { amount, name, date, extra },
+        turn.response.mode === 'propose_actions' && turn.response.actions.length === (extra ? 2 : 1) && !turn.response.unresolved.length
+        && a?.kind === 'income' && a.amount === amount && a.category === 'atendimentos' && (!name || normalizeName(a.origin) === name)
+        && (!date || a.date === date)
+        && (!extra || (b?.kind === 'expense' && b.amount === extra && b.category === 'material-produtos' && b.date === today))))
+    }
+    const missing = await say('a Ana pagou 50% de sinal pela extensão de cílios mas n falei o preço')
+    const followed = await say('foram 65 ontem', { pending: missing.response.actions, draft: missing.draft || undefined, focus: missing.focus,
+      pendingClarification: missing.response.mode === 'clarify' ? missing.response.clarification : undefined })
+    const receipt = followed.response.actions[0]?.action
+    out.push(result('NMG-base-ausente-pede-valor-e-guarda-origem', { missing, followed }, 'Pergunta pelo valor certo e mantém Ana no sinal de R$ 65 de ontem',
+      missing.response.mode === 'clarify' && missing.response.actions.length === 0 && !!missing.draft
+      && followed.response.mode === 'propose_actions' && followed.response.actions.length === 1
+      && receipt?.kind === 'income' && receipt.amount === 65 && receipt.origin === 'Ana' && receipt.category === 'atendimentos' && receipt.date === yesterday))
+    const fraction = await say('ela me deu 25 porcento de sinal de 199,99 do atendimento ontem')
+    out.push(result('NMG-fracao-inexata-nao-arredonda-caixa', fraction, 'Pede os reais e centavos do valor recebido',
+      fraction.response.mode === 'clarify' && fraction.response.actions.length === 0 && /valor|centavos/i.test(fraction.response.reply)))
+    const invalid = await say('a Ana pagou 150 por cento de sinal de 180 ontem')
+    out.push(result('NMG-percentual-fora-da-faixa-nao-e-dinheiro', invalid, 'Pede o valor recebido sem propor R$ 150 nem R$ 270',
+      invalid.response.mode === 'clarify' && invalid.response.actions.length === 0 && /valor/i.test(invalid.response.reply)))
+    const separate = await say('a Ana me deu 25 por cento de sinal da unha e comprei 15 de cola hj')
+    const complete = await say('o sinal ficou quarenta', { pending: separate.response.actions, draft: separate.draft || undefined,
+      focus: separate.focus, pendingClarification: separate.response.mode === 'clarify' ? separate.response.clarification : undefined })
+    const [signal, supplies] = complete.response.actions.map(candidate => candidate.action)
+    out.push(result('NMG-sinal-sem-base-preserva-compra', { separate, complete }, 'Guarda a despesa de R$ 15 e propõe R$ 40 após esclarecer o sinal',
+      separate.response.mode === 'clarify' && separate.response.actions.length === 1
+      && complete.response.mode === 'propose_actions' && complete.response.actions.length === 2
+      && signal?.kind === 'income' && signal.amount === 40 && signal.origin === 'Ana' && signal.category === 'atendimentos'
+      && supplies?.kind === 'expense' && supplies.amount === 15 && supplies.category === 'material-produtos' && supplies.date === today))
+    for (const [i, message] of [
+      'a Ana vai pagar 50 por cento de sinal dos 180 no fim de semana',
+      'a Ana deu 20 por cento de sinal dos 250 ontem?',
+      'a Ana pagou 50% de sinal no cartão agora mas a maquininha não repassou',
+      'se a Ana pagar 50 por cento de sinal dos 180 quanto falta',
+      'a Ana me pagou 20% de sinal de 200 pela extensão de cílios na sexta que vem',
+    ].entries()) {
+      const turn = await say(message)
+      out.push(result('NMG-nao-inventa-recebimento-' + i, { message, turn }, 'Futuro, pergunta, hipótese ou repasse não confirmado sem ação',
+        turn.response.actions.length === 0))
+    }
+  }
+
   return out
 }
 

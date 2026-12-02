@@ -2858,6 +2858,26 @@ function keepPendingClarification(input: OrchestratorInput, clarification: Assis
     response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: [], unresolved: [], reply, clarification } }
 }
 
+async function prepareBusinessDepositAmount(input: OrchestratorInput, deposit: Exclude<ReturnType<typeof normalizeBusinessDeposit>, string>): Promise<OrchestratorOutput> {
+  const date = deposit.dateText ? findDate(deposit.dateText, input.today || todayISO()) : null
+  const draft = newDraft({ partial: { ...deposit.partial, date: date?.kind === 'date' ? date.date : undefined },
+    missing: date && date.kind !== 'date' ? ['date', 'amount'] : ['amount'],
+  }, input.message, buildCapabilities(input.state))
+  const [field] = draft.missingFields
+  const question = field.field === 'amount' ? 'Qual foi o valor do sinal que entrou, em reais e centavos?' : field.question
+  const current = deposit.rest ? await orchestrate({ ...input, message: deposit.rest }) : undefined
+  const before = input.pending || []
+  const after = (current?.response.actions || []).filter(c => !before.some(previous => previous.id === c.id))
+  draft.companion = { before: before.map(c => c.id), after: after.map(c => c.id) }
+  if (current?.response.mode === 'clarify') {
+    return { ...current, response: { ...current.response, reply: `${question}\n\n${current.response.reply}` } }
+  }
+  return { draft, focus: current?.focus || input.focus, keepPending: true,
+    response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: after.length ? [...before, ...after] : [],
+      unresolved: current?.response.unresolved || [], reply: [current?.response.reply, question].filter(Boolean).join('\n\n'),
+      clarification: { field: field.field, question, options: field.options } } }
+}
+
 function listedHomes(text: string): string[] {
   const names = text.trim().replace(/^casas\s+/i, '').split(/,\s*(?:e\s+)?|\s+(?:e|mais)\s+/)
     .map(item => item.match(/^(?:(?:da|a)\s+)?(?:casa\s+)?(\d{1,4})$/)?.[1])
@@ -3806,6 +3826,7 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   if (isBusiness(input.state.settings)) {
     const message = !input.pendingClarification && !input.draft
       ? normalizeBusinessDeposit(input.message, spokenPayerName) : input.message
+    if (typeof message !== 'string') return prepareBusinessDepositAmount(input, message)
     if (message !== input.message) input = { ...input, message }
     else {
       const quote = readBusinessQuote(input.message)
