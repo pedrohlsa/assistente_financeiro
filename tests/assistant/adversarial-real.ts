@@ -21437,6 +21437,80 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && !cal.validBusinessAppointment({ ...base, price: 100, deposit: 150 })))
   }
 
+
+  // CTL — fala de leigo sobre fatura: adiantar, pagar parte, pagar com outro cartão.
+  {
+    const hoje = todayISO()
+    const d = Number(hoje.slice(8, 10))
+    const st = buildState({ profile: 'autonomo', balance: 4000 })
+    // Datas relativas a HOJE (a bateria roda em oito datas): o Nubank sempre
+    // com a fatura aberta e a compra de hoje nela; o Inter sempre com a
+    // fatura FECHADA e ainda a vencer.
+    const nuFecha = d <= 25 ? d + 3 : 3
+    const inFecha = d >= 4 ? d - 2 : 28
+    st.cards = [
+      { id: 'nu', name: 'Nubank', closingDay: nuFecha, dueDay: nuFecha + 7 <= 28 ? nuFecha + 7 : 5, limit: 6000, createdAt: '2026-01-01' },
+      { id: 'in', name: 'Inter', closingDay: inFecha, dueDay: d >= 4 && d + 4 <= 28 ? d + 4 : 5, limit: 4000, createdAt: '2026-01-01' },
+    ] as AppState['cards']
+    const opts = { source: 'manual', batchId: 'ctl', stamp: `${hoje}T09:00:00`, now: { date: hoje, time: '09:00' } } as never
+    const base = applyBatchPure(st, [
+      { id: '1', action: { kind: 'card-purchase', total: 1200, installments: 1, cardName: 'Nubank', description: 'Mercado do mês', date: hoje } },
+      { id: '2', action: { kind: 'card-purchase', total: 300, installments: 1, cardName: 'Inter', description: 'Farmácia', date: addDays(hoje, -5) } },
+    ], opts).state
+    const nu = base.cards.find(c => c.id === 'nu')!
+    const aberta = (await import('../../src/assistant/cardTalk')).invoiceToAdvance(base, nu, hoje)
+    const fala = async (message: string) => (await orchestrate({ state: base, message, today: hoje, remoteEnabled: false })).response
+    const so = (r: Awaited<ReturnType<typeof fala>>) => r.actions.map(a => a.action)
+
+    const adiantei = await fala('adiantei 200 da fatura do nubank')
+    const a1 = so(adiantei)[0]
+    out.push(result('CTL-adiantei-paga-a-fatura-aberta', { mode: adiantei.mode, a1, reply: adiantei.reply.slice(0, 200) }, 'pagamento de 200 na fatura aberta do Nubank, nunca compra',
+      so(adiantei).length === 1 && a1?.kind === 'card-payment' && a1.amount === 200 && a1.cardName === 'Nubank' && a1.referenceMonth === aberta.monthKey))
+    const adiantado = await fala('paguei 200 adiantado no nubank')
+    out.push(result('CTL-paguei-adiantado-nao-e-compra', so(adiantado), 'adiantamento, não compra parcelada',
+      so(adiantado).length === 1 && so(adiantado)[0].kind === 'card-payment' && (so(adiantado)[0] as { amount?: number }).amount === 200))
+
+    const doInter = await fala('paguei 100 do inter')
+    out.push(result('CTL-paguei-do-cartao-nao-e-despesa', so(doInter), 'pagamento da fatura do Inter (regra 10), nunca despesa de R$ 100',
+      so(doInter).length === 1 && so(doInter)[0].kind === 'card-payment' && (so(doInter)[0] as { amount?: number }).amount === 100
+      && !so(doInter).some(a => a.kind === 'expense')))
+
+    const metadeDela = await fala('paguei metade da fatura do nubank')
+    out.push(result('CTL-metade-da-fatura', so(metadeDela), 'R$ 600, metade dos R$ 1.200 pendentes — nunca a fatura inteira',
+      so(metadeDela).length === 1 && so(metadeDela)[0].kind === 'card-payment' && (so(metadeDela)[0] as { amount?: number }).amount === 600))
+
+    const maquininha = await fala('passei 315 no nubank pra pagar o inter, caiu 300')
+    const [fin, pag] = so(maquininha)
+    out.push(result('CTL-maquininha-nao-e-renda', so(maquininha), 'entrada financiada de 315/300 no Nubank e pagamento de 300 na fatura do Inter; nada de receita (regra 11)',
+      so(maquininha).length === 2 && fin?.kind === 'financed-cash-inflow' && fin.total === 315 && fin.netReceived === 300 && fin.cardName === 'Nubank'
+      && pag?.kind === 'card-payment' && pag.cardName === 'Inter' && pag.amount === 300 && !so(maquininha).some(a => a.kind === 'income')))
+    const demais = await fala('passei 840 no nubank pra pagar o inter, caiu 800')
+    out.push(result('CTL-maquininha-tudo-ou-nada', { mode: demais.mode, acoes: so(demais), reply: demais.reply.slice(0, 200) }, 'R$ 800 passa da fatura do Inter: não registra só a metade do lote',
+      demais.actions.length === 0 && !so(demais).some(a => a.kind === 'income' || a.kind === 'financed-cash-inflow')))
+
+    for (const [i, frase] of ['pra pagar o inter passei 315 no nubank, caiu 300', 'paguei o inter com o nubank na maquininha, passei 315 e caiu 300'].entries()) {
+      const r = await fala(frase)
+      const [f, p] = so(r)
+      out.push(result('CTL-maquininha-qualquer-ordem-' + i, so(r), 'o cartão passado é o Nubank e a fatura paga é a do Inter, em qualquer ordem da frase',
+        so(r).length === 2 && f?.kind === 'financed-cash-inflow' && f.cardName === 'Nubank' && f.total === 315 && f.netReceived === 300
+        && p?.kind === 'card-payment' && p.cardName === 'Inter' && !so(r).some(a => a.kind === 'income')))
+    }
+    const semValor = await fala('paguei a fatura do inter passando o nubank na maquininha')
+    out.push(result('CTL-maquininha-sem-valor-pergunta-certo', semValor.reply, 'pede os valores sem trocar os cartões',
+      semValor.mode === 'answer' && !semValor.actions.length && /fatura do Inter paga com o Nubank/.test(semValor.reply)))
+    const fecha = await fala('qnd fecha o nubank')
+    out.push(result('CTL-quando-fecha', fecha.reply, 'diz o dia em que fecha, sem a ajuda genérica',
+      fecha.mode === 'answer' && fecha.reply.includes(`dia ${Number(aberta.closingDate.slice(8, 10))}`) && !/Posso te ajudar com coisas como/.test(fecha.reply)))
+
+    const podeInter = await fala('da pra adiantar a fatura do inter?')
+    out.push(result('CTL-adiantar-depois-de-fechar', podeInter.reply, 'a fatura do Inter já fechou: não dá para adiantar, é pagar; nenhuma ação',
+      podeInter.mode === 'answer' && !podeInter.actions.length && /fechou/.test(podeInter.reply) && /n[aã]o|Essa não/i.test(podeInter.reply)))
+
+    const compra = await fala('comprei uma tv de 2000 em 10x no inter')
+    out.push(result('CTL-compra-continua-compra', so(compra), 'compra parcelada segue igual',
+      so(compra).length === 1 && so(compra)[0].kind === 'card-purchase'))
+  }
+
   return out
 }
 

@@ -8935,3 +8935,51 @@ Dúvidas para o dono: "adiar fatura" quer dizer pagar depois (a fatura fica em a
 - “Vendi 200 de produtos no cartão ontem a máquina tirou 12 caiu 188 hoje” usa o dia do crédito e classifica em Venda de produtos. A versão ditada com R$ 11,50 de taxa preserva R$ 188,50 líquidos.
 - Se a taxa e o crédito divergem dos R$ 200 brutos, o app mostra a diferença e pede confirmação do valor efetivamente creditado. A compra de cola permanece na proposta separada.
 - Se só a venda tem data informada, o chat pergunta quando o repasse entrou. “Hoje” completa a proposta com a data e a categoria corretas. A correção “na verdade foi cento e oitenta e nove e cinquenta” conserva o dia e a natureza da receita.
+
+## Pedidos de 02/12 — segunda parte (madrugada, sozinho)
+
+Integração: `gpt/autonomo-qa` (30 commits, QA–QJ) entrou na feat. O conflito de
+comportamento foi o aluguel de inquilino com previsão cadastrada: a branch dele
+esperava receita avulsa, a feat já confirmava a ocorrência (regra 19). Ficou a
+confirmação; "pagou a metade" vira "Parte de …" sem perguntar de novo; dois
+recebimentos do mesmo aluguel na mesma frase viram duas partes; "a Casa 2 já
+pagou?" responde por `arrival.ts`, que conhece pagamento parcial.
+
+Incidente: o merge do bundle (dee6588) commitou o symlink `node_modules` da
+worktree temporária (o `.gitignore` tinha `node_modules/`, que só ignora
+diretório). O avanço da feat apagou o `node_modules` real do checkout. Corrigido
+em cb84e48 (`node_modules` sem barra) e reinstalado com `npm ci`.
+
+Entregue (cada item com teste no fim de `runAdversarialReal()` e conferido na tela):
+- **Cópia antes de apagar**: "Apagar tudo" e "Limpar lançamentos" só liberam o
+  botão depois de salvar a cópia no próprio diálogo (sem dados, sem passo).
+- **13º em duas partes** (`OWN_13TH_PARTS`): metade até 30/06, resto até 20/12.
+  A meta antiga "Meu 13º" continua valendo como meta do 13º. Bloco `T13-`.
+- **Sugestões do chat giram** a cada abertura (pool maior por perfil) e as mais
+  enviadas vêm primeiro, DERIVADAS de `state.chat` (regra 37). Pergunta própria
+  só volta como botão se começa por palavra de pergunta e não tem valor (regra
+  45). Toda pergunta do giro tem resposta local nos cinco perfis. Bloco `SUG-`.
+- **Adiantar fatura** ≠ **pagar com outro cartão** (dois botões no cartão):
+  adiantar só existe com a fatura ABERTA e abate do que vai fechar (selo
+  "Adiantada"); depois do fechamento é "Paguei a fatura", com aviso de juros se
+  for parcial. "Paguei com outro cartão" grava num lote só a entrada financiada
+  no outro cartão (regra 11) e o pagamento desta fatura: saldo em conta igual,
+  dívida muda de cartão, taxa da maquininha visível. Blocos `ADF-`, `PCX-`.
+- **Cliente da agenda**: valor que ela paga, faz manutenção, cliente fixa
+  (campos opcionais). Cliente nova: "Ela fez o sinal de 50%?" ao marcar; o
+  sinal entra no dia e ao terminar entra só o restante. Manutenção oferece
+  "Marcar a manutenção (2 ou 3 semanas)". Bloco `CLI-`.
+- **Tema escuro**: texto branco fixo sobre verde/salmão claros virou token
+  `--on-positive`/`--on-negative`; saldo em verde-escuro; chip ativo no verde.
+- **"Quem eu devo" em Mais** soma as faturas dos cartões.
+- **`cardOutstanding`**: adiantamento numa primeira fatura que mistura saldo
+  anterior e compra nova agora reduz o total; aceita `asOf`. Bloco `CXD-`.
+
+- **Chat de fatura em fala de leigo** (`src/assistant/cardTalk.ts`, bloco `CTL-`):
+  "adiantei 200 da fatura do Nubank" e "paguei 200 adiantado" pagam a fatura
+  aberta (antes viravam recusa e compra); "paguei 100 do Inter" paga a fatura
+  (antes era DESPESA, regra 10); "paguei metade da fatura" paga a metade (antes
+  a fatura inteira); "passei 840 no Nubank pra pagar o Inter, caiu 800", em
+  qualquer ordem, vira entrada financiada + pagamento (antes RECEITA, regra 11),
+  tudo ou nada; "qnd fecha o Nubank" responde o dia; "dá pra adiantar?" diz se
+  a fatura já fechou. Só com o nome de um cartão cadastrado e fora do motorista.

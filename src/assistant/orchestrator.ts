@@ -50,6 +50,7 @@ import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout,
 import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
 import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
 import { respostaDeChegada } from './arrival'
+import { readCardTalk } from './cardTalk'
 import { readCardPurchaseDue, resolveCardPurchaseDue } from './cardPurchaseDue'
 import { conflictQuestion, evidenceFor, mergeByField, sameFact } from './semantic/evidence'
 import { classifyLocalDecision } from './semantic/confidence'
@@ -4119,6 +4120,27 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     if (reply) return {
       draft: null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply },
+    }
+  }
+  // Fatura em fala de leigo, com o nome de um cartão cadastrado: antes do
+  // parser genérico, que não conhece os cartões e transformava pagamento de
+  // fatura em despesa e dinheiro do cartão em receita. Motorista fica igual.
+  if (!caps.isDriver && !input.draft && !input.pendingClarification) {
+    const talk = readCardTalk(input.state, input.message, today)
+    if (talk?.kind === 'answer') return { draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: talk.reply } }
+    if (talk?.kind === 'actions') {
+      const output = proposeDatedActions(input, talk.actions, caps, today)
+      // Pagar com outro cartão são duas peças: sem uma delas, a outra sozinha
+      // registraria dinheiro do cartão sem pagar fatura nenhuma.
+      if (output.response.actions.length < talk.actions.length && talk.actions.length > 1) {
+        const motivo = output.response.reply.split('\n\n').filter(l => !/^(Entendi isso|Vou registrar|•|Confirmar)/.test(l)).join('\n\n')
+        return { draft: null, keepPending: true, focus: input.focus, response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [],
+          reply: `Não registrei nada. ${motivo || 'Uma das partes não fecha com a fatura.'}`.trim() } }
+      }
+      if (!talk.note || !output.response.actions.length) return output
+      const reply = output.response.reply.replace(/(\n\n)?(Confirmar\??|Confirmar os registros\?)$/, `\n\n${talk.note}$1$2`)
+      return { ...output, response: { ...output.response, reply } }
     }
   }
   const countedRent = caps.profile === 'autonomo' && !input.draft ? clarifyCountedRent(input, caps, today) : undefined
