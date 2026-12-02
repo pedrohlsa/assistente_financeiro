@@ -17356,7 +17356,7 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     for (const [id, primeira] of [['futuro', 'paguei 200 semana que vem'], ['amanha', 'recebi 500 amanhã']] as const) {
       const preso = await conversa(pai(), [primeira, 'quanto recebi de aluguel esse mês?'])
       out.push(result(`PAI-pergunta-nova-sai-da-pergunta-de-data-${id}`, preso.reply.slice(0, 200), 'responde a pergunta nova e diz que o lançamento ficou sem registrar',
-        !/data válida|ainda não chegou/.test(preso.reply) && /aluguel/i.test(preso.reply) && /não foi registrado/.test(preso.reply)))
+        !/data válida|ainda não chegou/.test(preso.reply) && /alugu(?:el|éis|eis)/i.test(preso.reply) && /não foi registrado/.test(preso.reply)))
     }
     const parte = await conversa(pai(), ['recebi 1000 da casa 1, o resto ele paga semana que vem'])
     out.push(result('PAI-parte-agora-resto-depois', { reply: parte.reply.slice(0, 160), actions: parte.actions }, 'receita de R$ 1.000 da Casa 1 hoje, sem perguntar se "semana que vem" já aconteceu',
@@ -18788,6 +18788,1451 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
         && /Não tenho/.test(reply) && (value === undefined ? !/\bTotal dos\b|\bTotal registrado\b/.test(reply) : !!subtotal?.includes(value))))
     }
   }
+
+  // KA — uma declaração recorrente ditada não movimenta o caixa.
+  {
+    const cases = [
+      ['autonomo', 'o aluguel da casa 1 é 1800 por mês'],
+      ['autonomo', 'é tipo o aluguel da casa dois é mil e duzentos reais por mês né'],
+      ['autonomo', 'o aluguel da casa 1 cai todo dia dez no valor de 1850'],
+      ['clt', 'meu salario é tres mil e duzentos reais todo mês'],
+      ['clt', 'é tipo a internet custa noventa vírgula noventa reais por mês né'],
+      ['negocio', 'meu aluguel do salão é oitocentos por mês'],
+    ] as const
+    for (const [i, [profile, message]] of cases.entries()) {
+      const { response } = await orchestrate({ state: buildState({ profile }), message, today: todayISO(), remoteEnabled: false })
+      out.push(result(`KA-recorrencia-ditada-${i}`, { message, response }, 'Orientação de Planejamento, sem propor lançamento', response.mode === 'answer' &&
+        response.actions.length === 0 && /previs[aã]o/.test(response.reply) && /Planejamento/.test(response.reply)))
+    }
+  }
+
+  // KB — quantidade de serviços ou produtos não é valor de caixa.
+  {
+    const today = todayISO()
+    const cases: [string, number[]][] = [
+      ['fiz 3 atendimentos e vendi 2 kits hoje', []],
+      ['vendi tres kits ontem né', []],
+      ['tipo atendi duas clientes hoje', []],
+      ['ontem fiz três atendimentos', []],
+      ['fiz 3 atendimentos e comprei cola por doze e oitenta ontem', [12.8]],
+      ['atendi 3 clientes, 450', [450]],
+      ['vendi 2 kits a 25 reais cada', [50]],
+    ]
+    for (const [i, [message, expected]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(a => a.action.kind === 'income' || a.action.kind === 'expense' ? a.action.amount : a.action.kind)
+      out.push(result(`KB-quantidade-salao-${i}`, { message, actual, reply: response.reply }, expected,
+        JSON.stringify(actual) === JSON.stringify(expected) && (i >= 5 || /valor/.test(response.reply)) &&
+        state.transactions.length === 0))
+    }
+  }
+
+  // KC — "por cento e vinte" depois de um serviço ou item é preço.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'negocio' })
+    const cases: [string, number[]][] = [
+      ['fiz manutenção de cílios por cento e vinte e vendi escovinha por doze vírgula oitenta', [120, 12.8]],
+      ['comprei cola pro salão por cento e trinta reais ontem', [130]],
+      ['vendi um sérum por cento e cinquenta reais', [150]],
+      ['fiz uma extensão de cílios por trezentos e vinte e cinco reais ontem', [325]],
+    ]
+    for (const [i, [message, expected]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(a => a.action.kind === 'income' || a.action.kind === 'expense' ? a.action.amount : a.action.kind)
+      out.push(result(`KC-cento-como-preco-${i}`, { message, actual, reply: response.reply }, expected,
+        JSON.stringify(actual) === JSON.stringify(expected) && state.transactions.length === 0))
+    }
+  }
+
+  // KD — as muletas do ditado não trocam a categoria do salão.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'negocio' })
+    const cases = [
+      ['é tipo vendi um kit por doze e oitenta né', 'income', 'venda-produtos', 12.8],
+      ['tipo vendi uma escovinha por nove vírgula noventa reais né', 'income', 'venda-produtos', 9.9],
+      ['é comprei cola pro salão por trinta e dois reais ontem né', 'expense', 'material-produtos', 32],
+      ['tipo fiz uma extensão de cílios por trezentos e vinte e cinco reais', 'income', 'atendimentos', 325],
+    ] as const
+    for (const [i, [message, kind, category, amount]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const action = response.actions[0]?.action
+      out.push(result(`KD-muleta-salao-${i}`, { message, response }, { kind, category, amount },
+        response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === kind &&
+        action.category === category && action.amount === amount && state.transactions.length === 0))
+    }
+  }
+
+  // KE — pagamento recebido pela pessoa, com o nome do pagador antes do valor.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'autonomo' })
+    const cases = [
+      ['recebi da ana trezentos e vinte e cinco reais pelo site ontem', 325, 'Ana', addDays(today, -1)],
+      ['recebi do joão doze vírgula oitenta reais pela revisão anteontem', 12.8, 'João', addDays(today, -2)],
+      ['recebi da beatriz noventa e sete pelo projeto hoje', 97, 'Beatriz', today],
+      ['não recebi da ana trezentos e vinte e cinco reais pelo site ontem', 0, '', ''],
+      ['vou receber da ana trezentos e vinte e cinco reais pelo site amanhã', 0, '', ''],
+    ] as const
+    for (const [i, [message, amount, origin, date]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const action = response.actions[0]?.action
+      out.push(result(`KE-pagador-antes-${i}`, { message, response }, { amount, origin, date },
+        state.transactions.length === 0 && (amount === 0 ? response.actions.length === 0
+          : response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === 'income'
+            && action.origin === origin && action.amount === amount && action.date === date)))
+    }
+  }
+
+  // KF — horário e preço de atendimento a marcar não são recebimento.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'negocio' })
+    const cases = [
+      ['agenda a Ana amanhã às 15 horas para cílios', []],
+      ['é tipo agenda a Ana amanhã às quinze horas para fazer cílios por cento e oitenta reais né', []],
+      ['marca a Bia amanhã às nove para manutenção de cílios por 90', []],
+      ['remarca o atendimento da Ana para sexta às 14h', []],
+      ['cancela o horário da Bia amanhã', []],
+      ['agenda a Ana amanhã às 15 horas para cílios e comprei cola por 45', [45]],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(a => a.action.kind === 'expense' ? a.action.amount : a.action.kind)
+      out.push(result(`KF-agenda-comando-${i}`, { message, response }, expected,
+        JSON.stringify(actual) === JSON.stringify(expected) && /\bAgenda\b/.test(response.reply) &&
+        state.transactions.length === 0 && !state.businessAppointments?.length))
+    }
+  }
+
+  // KG — perguntas sobre a agenda leem os horários, sem contar cancelados.
+  {
+    const today = todayISO()
+    const tomorrow = addDays(today, 1)
+    const state = buildState({ profile: 'negocio' })
+    state.businessClients = [{ id: 'a', name: 'Ana' }, { id: 'b', name: 'Bia' }]
+    state.businessAppointments = [
+      { id: 'late', clientId: 'a', service: 'Cílios', date: tomorrow, time: '15:00', status: 'scheduled' },
+      { id: 'early', clientId: 'b', service: 'Sobrancelhas', date: tomorrow, time: '10:00', status: 'scheduled' },
+      { id: 'past', clientId: 'a', service: 'Manutenção', date: today, time: '10:00', status: 'completed' },
+      { id: 'cancel', clientId: 'a', service: 'Limpeza', date: tomorrow, time: '11:00', status: 'cancelled' },
+    ]
+    const p = await orchestrate({ state, message: 'comprei cola por 45', today, remoteEnabled: false })
+    const cases = [
+      ['tenho alguém marcado pra amanhã', /^(Sim\.).*2 atendimento/s],
+      ['quantos atendimentos tão agendados pra hoje', /nenhum atendimento agendado/i],
+      ['que atendimento tenho na agenda amanhã', /10:00[^\n]*Bia[\s\S]*15:00[^\n]*Ana/],
+      ['tenho algum horário marcado pra ontem', /^Não\./],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const turn = await orchestrate({ state, message, today, remoteEnabled: false, pending: p.response.actions, focus: p.focus })
+      out.push(result(`KG-consulta-agenda-${i}`, { message, response: turn.response }, expected.source,
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && turn.keepPending === true &&
+        expected.test(turn.response.reply) && !/Limpeza|R\$/.test(turn.response.reply) && state.transactions.length === 0))
+    }
+  }
+
+  // KI — "de cada aluguel" pede as entradas de aluguel por origem.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'autonomo' })
+    const last = addDays(today.slice(0, 8) + '01', -1)
+    state.transactions = [
+      { id: 'rent-1', type: 'income', category: 'aluguel', amount: 1325.55, origin: 'Casa 1', date: last },
+      { id: 'rent-2', type: 'income', category: 'aluguel', amount: 875, origin: 'Casa 2', date: last },
+      { id: 'client', type: 'income', category: 'freelance', amount: 2200, origin: 'Cliente Joana', date: last },
+      { id: 'own-rent', type: 'expense', category: 'casa', amount: 777, description: 'Meu aluguel', date: last },
+    ]
+    for (const [i, message] of [
+      'quanto entrou de cada aluguel no mês passado',
+      'quanto recebi de cada aluguel mês passado né',
+    ].entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result(`KI-aluguel-por-origem-${i}`, { message, response }, 'Casa 1: 1.325,55 e Casa 2: 875,00, sem outras receitas ou despesas',
+        response.mode === 'answer' && response.actions.length === 0 && /Casa 1[^\n]*1\.325,55/.test(response.reply) &&
+        /Casa 2[^\n]*875,00/.test(response.reply) && !/Joana|777,00|2\.200,00/.test(response.reply)))
+    }
+  }
+
+  // KJ — o imóvel é filtro da consulta de aluguel no turno seguinte.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'autonomo' })
+    state.transactions = [
+      { id: 'house1', type: 'income', category: 'aluguel', amount: 1800, origin: 'Casa 1', date: today },
+      { id: 'house2', type: 'income', category: 'aluguel', amount: 1265.45, origin: 'Casa 2', date: today },
+      { id: 'house2-work', type: 'income', category: 'freelance', amount: 440, origin: 'Casa 2', date: today },
+    ]
+    const first = await orchestrate({ state, today, message: 'quanto eu recebi de aluguel este mês', remoteEnabled: false })
+    for (const [i, [message, amount]] of ([['e da casa 2', '1.265,45'], ['e do apartamento 3', undefined]] as const).entries()) {
+      const turn = await orchestrate({ state, today, message, focus: first.focus, remoteEnabled: false })
+      out.push(result(`KJ-refino-imovel-${i}`, { message, reply: turn.response.reply, focus: turn.focus }, amount || 'sem dado',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 &&
+        (amount ? turn.response.reply.includes(amount) && !/3\.065,45|1\.705,45/.test(turn.response.reply)
+          : /[Nn][ãa]o tenho nenhum lan[çc]amento/.test(turn.response.reply))))
+    }
+  }
+
+  // KL — obrigação ainda por pagar no CLT é previsão.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'clt' })
+    const cases: [string, number[]][] = [
+      ['preciso pagar oitenta da internet amanhã', []],
+      ['tipo tenho que pagar noventa vírgula noventa da conta de luz amanhã né', []],
+      ['ainda preciso pagar trezentos e vinte e cinco do aluguel', []],
+      ['preciso pagar oitenta da internet amanhã e gastei doze e oitenta no mercado hoje', [12.8]],
+      ['paguei oitenta e vinte na internet ontem né', [80.2]],
+    ]
+    for (const [i, [message, expected]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(a => a.action.kind === 'expense' ? a.action.amount : a.action.kind)
+      out.push(result(`KL-conta-a-pagar-${i}`, { message, response }, expected,
+        JSON.stringify(actual) === JSON.stringify(expected) && (i === 4 || /Planejamento/.test(response.reply))))
+    }
+  }
+
+  // KM — data em "que chegou/vence" pertence à conta, não ao pagamento.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'clt' })
+    const cases = [
+      ['paguei a conta de luz que chegou ontem 180', 180, today],
+      ['paguei ontem a internet que chegou anteontem por noventa vírgula vinte reais', 90.2, addDays(today, -1)],
+      ['quitei o aluguel que vence dia quinze no valor de mil e duzentos reais', 1200, today],
+      ['a conta de luz que chegou ontem foi 180', 0, ''],
+    ] as const
+    for (const [i, [message, amount, date]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const candidate = response.actions[0]
+      const action = candidate?.action
+      const saved = action?.kind === 'expense' &&
+        applyBatchPure(state, [{ id: candidate.id, action }], { stamp: today + 'T12:00:00' }).state.transactions[0]
+      out.push(result(`KM-data-da-conta-${i}`, { message, response, saved }, { amount, date },
+        state.transactions.length === 0 && (amount === 0 ? response.actions.length === 0
+          : response.mode === 'propose_actions' && response.actions.length === 1 &&
+            !!saved && saved.amount === amount && saved.date === date)))
+    }
+  }
+
+  // KN — pagamento efetivo dito como "me fez um Pix".
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'autonomo' })
+    const cases = [
+      ['a cliente ana me fez um pix de trinta vírgula cinquenta reais', 30.5, 'Cliente Ana'],
+      ['o joão me fez um pix de doze e oitenta ontem', 12.8, 'João'],
+      ['a bia me fez o pix de trezentos e vinte e cinco reais', 325, 'Bia'],
+      ['a ana não me fez um pix de noventa reais', 0, ''],
+      ['a ana vai me fazer um pix de noventa reais amanhã', 0, ''],
+    ] as const
+    for (const [i, [message, amount, origin]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const action = response.actions[0]?.action
+      out.push(result(`KN-pix-feito-${i}`, { message, response }, { amount, origin },
+        state.transactions.length === 0 && (amount === 0 ? response.actions.length === 0 && (i !== 3 || /pendente/.test(response.reply))
+          : response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === 'income' &&
+            action.amount === amount && action.origin === origin)))
+    }
+  }
+
+  // KO — dizer "conta de luz" identifica a conta fixa Luz.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'clt' })
+    state.recurring = [
+      { id: 'utility', name: 'Luz', amount: 95.1, frequency: 'monthly', dueDay: 10, category: 'casa', kind: 'expense', active: true, startDate: today },
+      { id: 'water', name: 'Água', amount: 79.2, frequency: 'monthly', dueDay: 9, category: 'casa', kind: 'expense', active: true, startDate: today },
+    ]
+    state.transactions = [
+      { id: 'electric-paid', type: 'expense', amount: 83.25, category: 'casa', description: 'Luz', date: today },
+      { id: 'rent-paid', type: 'expense', amount: 1100, category: 'casa', description: 'Aluguel', date: today },
+    ]
+    for (const [i, [message, expect, reject]] of [
+      ['quanto paguei de conta de luz este mês', /83,25/, /95,10|1\.100,00/],
+      ['quanto eu gastei com a conta da luz esse mês né', /83,25/, /95,10|1\.100,00/],
+      ['quanto paguei de conta de água este mês', /nenhum pagamento.*confirmado/i, /1\.100,00|83,25/],
+    ].entries()) {
+      const { response } = await orchestrate({ state, message: message as string, today, remoteEnabled: false })
+      out.push(result(`KO-conta-fixa-nome-${i}`, { message, response }, String(expect), response.mode === 'answer' && response.actions.length === 0 &&
+        (expect as RegExp).test(response.reply) && !(reject as RegExp).test(response.reply)))
+    }
+  }
+
+  // KP — cardinal curto do ditado é quantidade quando o preço tem "cada".
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'negocio' })
+    const cases = [
+      ['vendi duas escovinhas a doze e oitenta cada', 'income', 'venda-produtos', 25.6],
+      ['é tipo vendi dois kits a trinta vírgula cinquenta reais cada né', 'income', 'venda-produtos', 61],
+      ['comprei duas colas a dez reais cada', 'expense', 'material-produtos', 20],
+      ['vendi duas escovinhas a doze e oitenta cada mas a cliente ainda não pagou', undefined, undefined, undefined],
+      ['fiz três atendimentos por cem reais cada', 'income', 'atendimentos', 300],
+      ['fiz dois atendimentos por cento e cinquenta cada', 'income', 'atendimentos', 300],
+      ['vendi 2 kits a 25 reais cada', 'income', 'venda-produtos', 50],
+    ] as const
+    for (const [i, [message, kind, category, amount]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const action = response.actions[0]?.action
+      out.push(result(`KP-unidade-ditada-${i}`, { message, response }, { kind, category, amount },
+        state.transactions.length === 0 && (kind === undefined ? response.actions.length === 0
+          : response.mode === 'propose_actions' && response.actions.length === 1 && (action?.kind === 'income' || action?.kind === 'expense') && action.kind === kind &&
+            action.category === category && action.amount === amount)))
+    }
+  }
+
+  // KQ — número de imóvel por extenso não se soma ao valor seguinte.
+  {
+    const today = todayISO()
+    const state = buildState({ profile: 'autonomo' })
+    const cases: [string, [number, string][]][] = [
+      ['recebi mil e duzentos da casa dois e mil e duzentos da casa três', [[1200, 'casa 2'], [1200, 'casa 3']]],
+      ['recebi trezentos e vinte e cinco reais da casa dois ontem', [[325, 'casa 2']]],
+      ['recebi doze vírgula oitenta da casa quatro e trinta e um da casa cinco', [[12.8, 'casa 4'], [31, 'casa 5']]],
+    ]
+    for (const [i, [message, expected]] of cases.entries()) {
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(a => a.action.kind === 'income' ? [a.action.amount, normalizeName(a.action.origin)] : a.action.kind)
+      out.push(result(`KQ-imovel-ditado-${i}`, { message, response, actual }, expected,
+        response.mode === 'propose_actions' && JSON.stringify(actual) === JSON.stringify(expected) && state.transactions.length === 0))
+    }
+  }
+
+  // PAA — preço unitário de compra pendente não é uma saída de caixa.
+  {
+    const today = todayISO()
+    const cases = [
+      ['comprei tres colas de vinte reais cada não paguei ainda', []],
+      ['comprei duas colas a dez reais cada mas não paguei', []],
+      ['comprei 2 kits a 35 cada até agora não saiu do caixa', []],
+      ['comprei 2 pincéis a 8,50 cada vou pagar na sexta', []],
+      ['comprei 2 kits a 20 cada só pago semana que vem', []],
+      ['comprei dois séruns a 30 cada e não paguei ainda e recebi 180 de cílios hoje', [['income', 180]]],
+      ['comprei duas colas a doze e oitenta cada', [['expense', 25.6]]],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const first = await orchestrate({ state, message, today, remoteEnabled: false })
+      const { response } = first
+      const actual = response.actions.map(({ action }) =>
+        action.kind === 'income' || action.kind === 'expense' ? [action.kind, action.amount] : action.kind)
+      const next = !expected.length ? await orchestrate({ state, message: 'confirmo', today, remoteEnabled: false,
+        pending: response.actions, pendingClarification: response.mode === 'clarify' ? response.clarification : undefined,
+        draft: first.draft ?? undefined, focus: first.focus }) : undefined
+      out.push(result(`PAA-compra-pendente-${i}`, { message, response, actual, next }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (expected.length ? response.mode === 'propose_actions' : response.mode === 'answer'
+          && /pagamento.*pendente/i.test(response.reply) && next?.response.actions.length === 0)))
+    }
+  }
+
+  // PAB — duas contas com datas próprias continuam sendo duas saídas.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const cases = [
+      ['paguei 80 na internet ontem e 80 no telefone hoje', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['paguei oitenta na internet ontem e oitenta no telefone hoje né', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['paguei 80 na internet ontem e hoje 80 no telefone', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['ontem paguei oitenta da internet e hoje oitenta do telefone', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['paguei oitenta e cinquenta da internet ontem e setenta e trinta da luz hoje', [[80.5, 'internet', yesterday], [70.3, 'luz', today]]],
+      ['paguei 80 na internet ontem, 80 no telefone hoje', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['paguei 80 na internet ontem mais 80 no telefone hoje', [[80, 'internet', yesterday], [80, 'telefone', today]]],
+      ['quitei 85,50 do condomínio anteontem e 60,03 na energia ontem e 50 no telefone hoje',
+        [[85.5, 'condominio', beforeYesterday], [60.03, 'energia', yesterday], [50, 'telefone', today]]],
+      ['paguei 80 na internet ontem e vou pagar 80 no telefone hoje', [[80, 'internet', yesterday]]],
+      ['paguei 80 na internet ontem e 80 no telefone hoje mas não paguei o telefone', [[80, 'internet', yesterday]]],
+      ['paguei 80 na internet ontem e 80 no telefone amanhã', [[80, 'internet', yesterday]], true],
+    ] as const
+    for (const [i, [message, expected, needsDate]] of cases.entries()) {
+      const state = buildState({ profile: 'clt' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(({ action }) => action.kind === 'expense'
+        ? [action.amount, normalizeName(action.description), action.date || today] : action.kind)
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result(`PAB-contas-datadas-${i}`, { message, actual, response }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (needsDate ? response.mode === 'clarify' && response.clarification.field === 'date'
+          && response.clarification.pendingActions?.every(action => action.kind === 'expense' && action.description === 'Telefone')
+          : response.mode === 'propose_actions')
+        && saved.state.transactions.length === expected.length && saved.results.every(r => r.ok)))
+    }
+  }
+
+  // PAC — o depósito do próprio salário mantém o fato, o valor e o dia.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const cases = [
+      ['a empresa depositou meu salário ontem dois mil e setecentos reais', [[2700, 'salario', yesterday]]],
+      ['é tipo a firma pagou meu salário de três mil e cinquenta reais anteontem né', [[3050, 'salario', addDays(today, -2)]]],
+      ['o rh depositou meu salário hoje 2.814,90', [[2814.9, 'salario', today]]],
+      ['meu empregador depositou meu salário dois mil e trezentos ontem', [[2300, 'salario', yesterday]]],
+      ['a firma me pagou o salário ontem dois mil e vinte', [[2020, 'salario', yesterday]]],
+      ['a empresa me depositou 1625 de salário hoje', [[1625, 'salario', today]]],
+      ['depositaram meu salário ontem mil e seiscentos', [[1600, 'salario', yesterday]]],
+      ['meu salário foi pago pela empresa ontem 2700', [[2700, 'salario', yesterday]]],
+      ['ontem a empresa pagou meu salário 2700 e hoje paguei 80 de internet',
+        [[2700, 'salario', yesterday], ['expense', 80, today]]],
+      ['a empresa ainda não depositou meu salário de 2700', [], /ainda.*pendente/i],
+      ['a empresa n depositou meu salario de 2700', [], /ainda.*pendente/i],
+      ['o rh depositou meu salário 2700 mas ainda não caiu na conta', [], /ainda.*pendente/i],
+      ['a empresa depositou meu salário de 2700 mas só cai amanhã', [], /ainda.*pendente/i],
+      ['a empresa depositou meu salário ontem 2700 mas só entrou 2000', [], /cr[eé]dito que realmente entrou/i],
+      ['a firma me depositou o salário da minha irmã de 2700 ontem', [], /de outra pessoa/i],
+      ['a empresa vai depositar meu salário amanhã 2700', []],
+      ['a empresa depositou meu salário hoje 2700?', []],
+      ['a empresa disse que depositou meu salário ontem 2700', []],
+    ] as const
+    for (const [i, [message, expected, reply]] of cases.entries()) {
+      const state = buildState({ profile: 'clt' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(({ action }) => action.kind === 'income'
+        ? [action.amount, action.category, action.date || today]
+        : action.kind === 'expense' ? [action.kind, action.amount, action.date || today] : action.kind)
+      out.push(result(`PAC-salario-da-empresa-${i}`, { message, actual, response }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (expected.length ? response.mode === 'propose_actions' : response.mode === 'answer')
+        && (!reply || reply.test(response.reply))))
+    }
+
+    const state = buildState({ profile: 'clt' })
+    const first = await orchestrate({ state, message: cases[0][0], today, remoteEnabled: false })
+    const second = await orchestrate({ state, message: 'na verdade foi dois mil e quinhentos', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    const [corrected] = second.response.actions
+    const applied = applyBatchPure(state, second.response.actions, { now: { date: today, time: '12:00' } })
+    const query = await orchestrate({ state: applied.state, message: 'quanto entrou ontem', today,
+      draft: second.draft ?? undefined, focus: second.focus, remoteEnabled: false })
+    out.push(result('PAC-salario-da-empresa-corrige', { first, second, query }, 'Uma receita de salário de R$ 2.500 de ontem, após confirmar',
+      first.response.mode === 'propose_actions' && second.response.mode === 'propose_actions' && second.response.actions.length === 1
+      && corrected?.action.kind === 'income' && corrected.action.amount === 2500 && corrected.action.category === 'salario'
+      && corrected.action.date === yesterday && state.transactions.length === 0 && applied.state.transactions.length === 1
+      && applied.results.every(r => r.ok) && query.response.mode === 'answer' && query.response.actions.length === 0
+      && query.response.reply.includes(fmtBRL(2500))
+    ))
+  }
+
+  // PAD — quanto entrou de salário pede a soma da categoria em reais.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const state = buildState({ profile: 'clt', transactions: [
+      { type: 'income', amount: 2500, category: 'salario', date: yesterday },
+      { type: 'income', amount: 120, category: 'freelance', date: yesterday },
+      { type: 'expense', amount: 300, category: 'alimentacao', description: 'Mercado', date: yesterday },
+      { type: 'income', amount: 1750, category: 'salario', date: beforeYesterday },
+    ] })
+    const cases = [
+      'quanto recebi de salário ontem', 'quanto de salário entrou ontem',
+      'quanto entrou de salário ontem', 'quanto ganhei do meu salário ontem',
+      'quanto caiu de salário ontem', 'qual foi o total de salário recebido ontem',
+      'me diz qnto caiu de salário ontem',
+    ]
+    for (const [i, message] of cases.entries()) {
+      const got = await orchestrate({ state, message, today, remoteEnabled: false })
+      const { response } = got
+      const plan = got.focus?.lastQueryPlan
+      out.push(result(`PAD-total-salario-${i}`, { message, response, plan }, 'R$ 2.500 de salário ontem',
+        response.mode === 'answer' && response.actions.length === 0 && response.reply.includes(fmtBRL(2500))
+        && !response.reply.includes('%') && !response.reply.includes(fmtBRL(2620))
+        && plan?.metric === 'sum' && plan.filter.categories?.join() === 'salario' && plan.period.from === yesterday))
+    }
+    const first = await orchestrate({ state, message: cases[0], today, remoteEnabled: false })
+    const next = await orchestrate({ state, message: 'e anteontem', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    out.push(result('PAD-total-salario-retoma', { first, next }, 'R$ 1.750 de salário anteontem', next.response.mode === 'answer'
+      && next.response.actions.length === 0 && next.response.reply.includes(fmtBRL(1750)) && !next.response.reply.includes('%')))
+
+    const share = await orchestrate({ state, message: 'quanto meu salário representa do que eu recebi ontem', today, remoteEnabled: false })
+    out.push(result('PAD-total-salario-participacao', share, '95,4% das receitas de ontem', share.response.mode === 'answer'
+      && share.response.actions.length === 0 && /95[,.]4\s*%/.test(share.response.reply) && share.focus?.lastQueryPlan?.metric === 'share'))
+    const empty = await orchestrate({ state: buildState({ profile: 'clt' }), message: cases[0], today, remoteEnabled: false })
+    out.push(result('PAD-total-salario-vazio', empty, 'Sem lançamento de salário ontem', empty.response.mode === 'answer'
+      && empty.response.actions.length === 0 && /nenhum lan[çc]amento|n[ãa]o tenho entrada de sal[áa]rio/i.test(empty.response.reply)))
+  }
+
+  // PAE — a compra por unidade só movimenta o que saiu, incluindo sinal e quitação.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const cases = [
+      ['comprei 2 tintas a 19 cada e paguei 20 de sinal', [[20, 'tintas', today]]],
+      ['comprei 3 colas a 30 cada paguei só 25 de entrada ontem', [[25, 'colas', yesterday]]],
+      ['é tipo comprei três kits a quarenta reais cada e paguei vinte e oitenta de sinal no pix anteontem né',
+        [[20.8, 'kits', addDays(today, -2)]]],
+      ['comprei dois kits a doze e oitenta cada e só paguei dez reais de entrada', [[10, 'kits', today]]],
+      ['comprei 2 colas a 30 cada paguei 25 de sinal e recebi 120 de cílios ontem',
+        [[25, 'colas', today], ['income', 120, yesterday]]],
+      ['comprei 2 caixas a 15 reais cada paguei no pix', [[30, 'caixas', today]]],
+      ['comprei 2 colas a 30 cada e paguei tudo ontem', [[60, 'colas', yesterday]]],
+      ['comprei 2 colas a 30 cada e já paguei ontem', [[60, 'colas', yesterday]]],
+      ['comprei 2 colas a 30 cada ainda vou pagar 25 de sinal amanhã', [], /pagamento.*pendente/i],
+      ['comprei 2 colas a 30 cada e paguei o sinal', [], /qual.*valor.*sinal|qual.*sinal.*valor/i],
+      ['comprei 2 kits a 20 cada e paguei 50 de sinal', [], /qual.*valor.*sinal|qual.*sinal.*valor/i],
+      ['comprei 2 colas a 30 cada e paguei 30 de entrada e ficou faltando 30', [[30, 'colas', today]]],
+      ['comprei 2 colas a 30 cada e paguei 25 de sinal da reforma', [[60, 'colas', today], [25, 'sinal da reforma', today]]],
+      ['comprei 2 colas a 30 cada e paguei, 20 de sinal ontem', [[20, 'colas', yesterday]]],
+      ['comprei 2 colas a 30 cada paguei no pix mas ainda não saiu', [], /pagamento.*pendente/i],
+      ['comprei 2 colas a 30 cada e paguei 20 de sinal na sexta',
+        [[20, 'colas', addDays(today, -((fromISO(today).getDay() + 2) % 7 || 7))]]],
+    ] as const
+    for (const [i, [message, expected, reply]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(({ action }) => action.kind === 'expense'
+        ? [action.amount, normalizeName(action.description), action.date || today]
+        : action.kind === 'income' ? ['income', action.amount, action.date || today] : action.kind)
+      out.push(result(`PAE-compra-sinal-${i}`, { message, actual, response }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (expected.length ? response.mode === 'propose_actions' && !/faltou o valor/i.test(response.reply)
+          : response.mode === 'answer' && !!reply?.test(response.reply))))
+    }
+    const state = buildState({ profile: 'negocio' })
+    const credit = await orchestrate({ state, message: 'comprei 2 colas a 30 cada e paguei 20 de sinal no cartão', today, remoteEnabled: false })
+    out.push(result('PAE-compra-sinal-cartao', credit, 'Pergunta as parcelas do sinal de R$ 20 e mantém o caixa intacto',
+      credit.response.mode === 'clarify' && credit.response.clarification.field === 'installments' && credit.response.actions.length === 0
+      && credit.draft?.partial.kind === 'card-purchase' && credit.draft.partial.total === 20 && state.transactions.length === 0))
+  }
+
+  // PAF — ranking explícito de aluguéis compara as origens dessa receita.
+  {
+    const today = todayISO()
+    const state = autonomoRico(today)
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    state.transactions.push(
+      { id: 'paf-freela', type: 'income', amount: 4200, category: 'freelance', date: lastMonth, origin: 'Cliente Ana' },
+      { id: 'paf-aluguel-pago', type: 'expense', amount: 5100, category: 'casa', date: lastMonth, description: 'Aluguel', origin: 'Casa 3' },
+    )
+    const cases = [
+      ['qual aluguel rendeu mais no mês passado', 'Casa 1', 1800],
+      ['qual aluguel me rendeu mais no mês passado', 'Casa 1', 1800],
+      ['qual dos aluguéis rendeu mais no mês passado', 'Casa 1', 1800],
+      ['qual foi o aluguel que mais rendeu no mês passado', 'Casa 1', 1800],
+      ['quais aluguéis renderam mais no mês passado', 'Casa 1', 1800],
+      ['qual aluguel deu mais no mês passado', 'Casa 1', 1800],
+      ['qual aluguel rendeu menos no mês passado', 'Casa 2', 1200],
+      ['de quem recebi mais de aluguel no mês passado', 'Casa 1', 1800],
+    ] as const
+    for (const [i, [message, winner, amount]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const plan = focus?.lastQueryPlan
+      out.push(result(`PAF-ranking-aluguel-${i}`, { message, response, plan }, { winner, amount },
+        response.mode === 'answer' && response.actions.length === 0
+        && response.reply.startsWith(winner) && response.reply.includes(fmtBRL(amount))
+        && !/Cliente Ana|Casa 3/.test(response.reply) && plan?.group === 'origin'
+        && plan.filter.categories?.join() === 'aluguel' && plan.period.to === lastMonth))
+    }
+    const first = await orchestrate({ state, message: 'qual aluguel mais rendeu este mês', today, remoteEnabled: false })
+    const next = await orchestrate({ state, message: 'e no mês passado', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    out.push(result('PAF-ranking-aluguel-retoma', { first, next }, 'Ranking de aluguéis do mês passado',
+      next.response.mode === 'answer' && next.response.actions.length === 0 && next.response.reply.startsWith('Casa 1')
+      && next.response.reply.includes(fmtBRL(1800)) && next.focus?.lastQueryPlan?.period.to === lastMonth
+      && next.focus.lastQueryPlan.group === 'origin' && next.focus.lastQueryPlan.filter.categories?.join() === 'aluguel'))
+
+    const tied = buildState({ profile: 'autonomo', transactions: [
+      { type: 'income', amount: 510, category: 'aluguel', date: today, origin: 'Casa 1' },
+      { type: 'income', amount: 510, category: 'aluguel', date: today, origin: 'Casa 2' },
+    ] })
+    const equal = await orchestrate({ state: tied, message: 'qual aluguel rendeu mais hoje', today, remoteEnabled: false })
+    out.push(result('PAF-ranking-aluguel-empate', equal, 'Empate entre Casa 1 e Casa 2',
+      equal.response.mode === 'answer' && equal.response.actions.length === 0
+      && /empat/i.test(equal.response.reply) && /Casa 1/.test(equal.response.reply) && /Casa 2/.test(equal.response.reply)))
+  }
+
+  // PAG — o pedido de detalhamento herda o assunto e o período da consulta.
+  {
+    const today = todayISO()
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    const state = autonomoRico(today)
+    state.transactions.push(
+      { id: 'pag-sem-descricao', type: 'income', amount: 125, category: 'aluguel', date: lastMonth, origin: 'Casa 2' },
+      { id: 'pag-freela', type: 'income', amount: 4200, category: 'freelance', date: lastMonth, origin: 'Casa 2' },
+    )
+    const turn = async (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const first = await turn('quanto recebi de aluguel no mês passado')
+    out.push(result('PAG-total-alugueis-sem-texto', first, 'R$ 3.125 em Aluguéis no mês passado',
+      first.response.mode === 'answer' && first.response.actions.length === 0
+      && first.response.reply.includes(fmtBRL(3125)) && first.focus?.lastQueryPlan?.filter.categories?.join() === 'aluguel'))
+    const current = await turn('quanto recebi de aluguel este mês')
+    const cases = [
+      ['e de cada casa', first], ['e por imovel', first], ['e separado por casa', first],
+      ['e cada casa', first], ['e cada um dos imóveis', first], ['agora por origem', first],
+      ['e por imóvel mês passado', current], ['e mês passado por imóvel', current],
+      ['e de cada casa no mês passado', current], ['e imóveis separados', first],
+    ] as const
+    for (const [i, [message, prior]] of cases.entries()) {
+      const got = await turn(message, prior)
+      out.push(result(`PAG-alugueis-por-origem-${i}`, { message, got }, 'Casa 1: R$ 1.800, Casa 2: R$ 1.325',
+        got.response.mode === 'answer' && got.response.actions.length === 0 && /Casa 1.*1\.800,00/.test(got.response.reply)
+        && /Casa 2.*1\.325,00/.test(got.response.reply) && !got.response.reply.includes(fmtBRL(4200))
+        && got.focus?.lastQueryPlan?.group === 'origin' && got.focus.lastQueryPlan.period.to === lastMonth))
+    }
+    const one = await turn('e da casa 2', first)
+    const each = await turn('e de cada casa', one)
+    const total = await turn('e no total', each)
+    out.push(result('PAG-alugueis-expande-e-volta', { one, each, total }, 'Uma casa, depois todas por origem, depois o total de aluguel',
+      one.response.mode === 'answer' && one.response.reply.includes(fmtBRL(1325))
+      // A origem exata evita incluir Casa 20 no resultado da Casa 2.
+      && one.focus?.lastQueryPlan?.filter.origins?.map(normalizeName).join() === 'casa 2'
+      && each.response.mode === 'answer' && each.response.reply.includes(fmtBRL(1800))
+      && each.focus?.lastQueryPlan?.group === 'origin' && !each.focus.lastQueryPlan.filter.origin
+      && total.response.mode === 'answer' && total.response.actions.length === 0 && total.response.reply.includes(fmtBRL(3125))
+      && total.focus?.lastQueryPlan?.group === 'none' && total.focus.lastQueryPlan.filter.categories?.join() === 'aluguel'))
+  }
+
+  // PAH — em conta paga, "minha internet doze e oitenta" tem nome antes do valor.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const cases = [
+      ['paguei minha internet doze vírgula oitenta no pix ontem', [[12.8, 'internet', yesterday]]],
+      ['paguei minha internet doze e oitenta no pix ontem', [[12.8, 'internet', yesterday]]],
+      ['paguei a internet 12,80 no pix ontem', [[12.8, 'internet', yesterday]]],
+      ['paguei a internet 12,80 ontem', [[12.8, 'internet', yesterday]]],
+      ['quitei minha conta de telefone trinta e dois reais hoje', [[32, 'telefone', today]]],
+      ['paguei a água ontem quarenta e vinte por pix', [[40.2, 'agua', yesterday]]],
+      ['paguei minha internet 12,80 com débito ontem', [[12.8, 'internet', yesterday]]],
+      ['ontem eu paguei a internet doze e oitenta e hoje quitei a energia cento e três',
+        [[12.8, 'internet', yesterday], [103, 'energia', today]]],
+      ['não paguei minha internet cinquenta ontem', []],
+      ['paguei minha internet 12,80 ontem?', []],
+      ['vou pagar minha internet trinta e cinco no pix amanhã', []],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const state = buildState({ profile: 'clt' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const actual = response.actions.map(({ action }) => action.kind === 'expense'
+        ? [action.amount, normalizeName(action.description), action.date || today] : action.kind)
+      out.push(result(`PAH-conta-antes-valor-${i}`, { message, actual, response }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (expected.length ? response.mode === 'propose_actions' : response.mode === 'answer')))
+    }
+    const state = buildState({ profile: 'clt' })
+    const first = await orchestrate({ state, message: cases[1][0], today, remoteEnabled: false })
+    const second = await orchestrate({ state, message: 'na verdade foi quinze e oitenta', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    const action = second.response.actions[0]?.action
+    const saved = applyBatchPure(state, second.response.actions, { now: { date: today, time: '12:00' } })
+    out.push(result('PAH-conta-antes-valor-corrige', { first, second, saved: saved.state.transactions }, 'Internet de ontem por R$ 15,80, após confirmar',
+      first.response.mode === 'propose_actions' && second.response.mode === 'propose_actions' && second.response.actions.length === 1
+      && action?.kind === 'expense' && action.amount === 15.8 && action.date === yesterday && normalizeName(action.description) === 'internet'
+      && state.transactions.length === 0 && saved.state.transactions.length === 1 && saved.results.every(r => r.ok)))
+
+    state.recurring = [
+      { id: 'pah-internet', name: 'Internet', amount: 45, frequency: 'monthly', dueDay: Number(yesterday.slice(8)),
+        category: 'assinaturas', kind: 'expense', active: true, startDate: yesterday },
+    ]
+    const linked = await orchestrate({ state, message: cases[1][0], today, remoteEnabled: false })
+    const fixed = linked.response.actions[0]?.action
+    out.push(result('PAH-conta-antes-valor-fixa', linked, 'Propõe baixar o vencimento da Internet por R$ 12,80',
+      linked.response.actions.length === 1 && fixed?.kind === 'recurring-confirm' && fixed.recurringId === 'pah-internet'
+      && fixed.occurrenceDate === yesterday && fixed.date === yesterday && fixed.amount === 12.8 && state.transactions.length === 0))
+  }
+
+  // PAI — gastos sobre o salário usam a base de cada período, sem outras receitas.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const state = buildState({ profile: 'clt', transactions: [
+      { type: 'income', amount: 2500, category: 'salario', date: yesterday },
+      { type: 'income', amount: 120, category: 'freelance', date: yesterday },
+      { type: 'expense', amount: 300, category: 'alimentacao', description: 'Mercado', date: yesterday },
+      { type: 'income', amount: 1000, category: 'salario', date: beforeYesterday },
+      { type: 'expense', amount: 100, category: 'alimentacao', description: 'Mercado', date: beforeYesterday },
+    ] })
+    const base = 'quanto do meu salário gastei no mercado ontem'
+    const cases = [
+      [base, /\b12\s*%/],
+      ['quanto do meu salário foi pro mercado ontem', /\b12\s*%/],
+      ['quanto usei do meu salário no mercado ontem', /\b12\s*%/],
+      ['que porcentagem do meu salário foi para mercado ontem', /\b12\s*%/],
+      ['quantos porcento do salário gastei no mercado ontem', /\b12\s*%/],
+      ['quanto o mercado representa do meu salário ontem', /\b12\s*%/],
+      ['quanto o mercado pesou no meu salário ontem', /\b12\s*%/],
+      ['quanto da minha renda gastei no mercado ontem', /11[,.]5\s*%/],
+      ['quanto meu salário representa do que eu recebi ontem', /95[,.]4\s*%/],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result(`PAI-percentual-salario-${i}`, { message, response, focus }, expected.source,
+        response.mode === 'answer' && response.actions.length === 0 && expected.test(response.reply)
+        && focus?.lastQueryPlan?.shareBase === (i < 7 ? 'salary' : i === 7 ? 'income' : 'same')))
+    }
+
+    const comparison = base + ' comparado com anteontem'
+    const compared = await orchestrate({ state, message: comparison, today, remoteEnabled: false })
+    out.push(result('PAI-percentual-salario-compara', compared, '12% ontem e 10% anteontem',
+      compared.response.mode === 'answer' && compared.response.actions.length === 0 && /\b12\s*%/.test(compared.response.reply)
+      && /anteontem:\s*10\s*%/i.test(compared.response.reply) && compared.focus?.lastQuery?.total === 12
+      && compared.focus.lastQueryPlan?.comparePeriod?.to === beforeYesterday))
+
+    const noYesterday = { ...state, transactions: state.transactions.filter(t => t.date !== yesterday || t.category !== 'salario') }
+    const missingBase = await orchestrate({ state: noYesterday, message: base, today, remoteEnabled: false })
+    out.push(result('PAI-percentual-salario-sem-base', missingBase, 'Explica que não há salário confirmado, sem porcentagem',
+      missingBase.response.mode === 'answer' && missingBase.response.actions.length === 0
+      && /sem sal[áa]rio confirmado/i.test(missingBase.response.reply) && !missingBase.response.reply.includes('%')))
+
+    const noComparison = { ...state, transactions: state.transactions.filter(t => t.date !== beforeYesterday || t.category !== 'salario') }
+    const missingComparison = await orchestrate({ state: noComparison, message: comparison, today, remoteEnabled: false })
+    out.push(result('PAI-percentual-salario-sem-base-anterior', missingComparison, '12% ontem, sem base de salário anteontem',
+      missingComparison.response.mode === 'answer' && missingComparison.response.actions.length === 0
+      && /\b12\s*%/.test(missingComparison.response.reply) && /sal[áa]rio.*anteontem/i.test(missingComparison.response.reply)
+      && !/anteontem:\s*\d+\s*%/i.test(missingComparison.response.reply)))
+  }
+
+  // PAJ — identificadores ditados identificam imóveis sem apagar nomes próprios.
+  {
+    const today = todayISO()
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    const state = autonomoRico(today)
+    state.transactions.push(
+      { id: 'paj-irmaos', type: 'income', amount: 875, category: 'aluguel', date: lastMonth, origin: 'Casa Dois Irmãos' },
+      { id: 'paj-43', type: 'income', amount: 325, category: 'aluguel', date: lastMonth, origin: 'Apto 43' },
+    )
+    const cases = [
+      ['quanto entrou da casa dois no mês passado', 1200],
+      ['quanto entrou da casa um no mês passado', 1800],
+      ['quanto a casa dois me rendeu no mês passado', 1200],
+      ['qnto a casa dois rendeu no mês passado', 1200],
+      ['quanto da casa 2 caiu no mês passado', 1200],
+      ['quanto da casa dois caiu no mês passado', 1200],
+      ['quanto entrou da casa número dois no mês passado', 1200],
+      ['quanto entrou do apto quarenta e três no mês passado', 325],
+      ['quanto recebi de aluguel da casa dois no mês passado', 1200],
+      ['quanto entrou da casa dois irmãos no mês passado', 875],
+      ['quanto entrou da casa dois e da casa um no mês passado', 3000],
+      ['quanto entrou da casa dois esse mês', 1200, today],
+      ['quanto da casa dois caiu esse mês', 1200, today],
+    ] as const
+    for (const [i, [message, amount, periodEnd = lastMonth]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result(`PAJ-imovel-consulta-${i}`, { message, response, focus }, amount,
+        response.mode === 'answer' && response.actions.length === 0 && response.reply.includes(fmtBRL(amount))
+        && focus?.lastQueryPlan?.filter.txType?.join() === 'income' && focus.lastQuery?.total === amount
+        && focus.lastQueryPlan.period.to === periodEnd))
+    }
+    const first = await orchestrate({ state, message: 'quanto recebi de aluguel no mês passado', today, remoteEnabled: false })
+    const follow = async (message: string, prior: typeof first) => orchestrate({ state, message, today, remoteEnabled: false,
+      pending: prior.response.actions, pendingClarification: prior.response.mode === 'clarify' ? prior.response.clarification : undefined,
+      draft: prior.draft ?? undefined, focus: prior.focus })
+    const two = await follow('e da casa dois', first)
+    const one = await follow('e da casa um', two)
+    const group = await follow('e de cada casa', one)
+    out.push(result('PAJ-imovel-consulta-turnos', { first, two, one, group }, 'Casa 2, Casa 1 e detalhamento sem rótulo repetido',
+      two.response.mode === 'answer' && two.response.reply.includes(fmtBRL(1200))
+      && one.response.mode === 'answer' && one.response.reply.includes(fmtBRL(1800))
+      && one.focus?.lastQueryPlan?.period.to === lastMonth && one.response.actions.length === 0
+      && group.response.mode === 'answer' && group.response.actions.length === 0
+      && !/por origem por origem/i.test(group.response.reply) && group.response.reply.includes(fmtBRL(875))))
+  }
+
+  // PAK — separar imóveis com nomes ou números que começam igual.
+  {
+    const today = todayISO()
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    const state = autonomoRico(today)
+    state.transactions.push(
+      { id: 'pak-irmaos', type: 'income', amount: 875, category: 'aluguel', date: lastMonth, origin: 'Casa Dois Irmãos' },
+      { id: 'pak-santos', type: 'income', amount: 1950, category: 'aluguel', date: lastMonth, origin: 'Casa Dois Santos' },
+      { id: 'pak-20', type: 'income', amount: 411, category: 'aluguel', date: lastMonth, origin: 'Casa 20' },
+      { id: 'pak-30', type: 'income', amount: 325, category: 'aluguel', date: lastMonth, origin: 'Casa 30' },
+    )
+    const cases = [
+      ['quanto entrou da Casa Dois Irmãos no mês passado', 'Casa Dois Irmãos', 875],
+      ['quanto entrou da Casa Dois Santos no mês passado', 'Casa Dois Santos', 1950],
+      ['quanto entrou da casa dois irmaos mês passado', 'Casa Dois Irmãos', 875],
+      ['quanto entrou da casa 2 no mês passado', 'Casa 2', 1200],
+      ['quanto entrou da casa dois no mês passado', 'Casa 2', 1200],
+      ['quanto a casa dois me rendeu no mês passado', 'Casa 2', 1200],
+      ['quanto entrou da casa trinta no mês passado', 'Casa 30', 325],
+    ] as const
+    for (const [i, [message, origin, amount]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result(`PAK-imovel-exato-${i}`, { message, response, focus }, { origin, amount },
+        response.mode === 'answer' && response.actions.length === 0 && response.reply.includes(origin)
+        && response.reply.includes(fmtBRL(amount)) && focus?.lastQuery?.total === amount
+        && focus?.lastQueryPlan?.filter.origins?.map(normalizeName).join() === normalizeName(origin)))
+    }
+    const total = await orchestrate({ state, message: 'quanto recebi de aluguel no mês passado', today, remoteEnabled: false })
+    const follow = async (message: string, prior: typeof total) => orchestrate({ state, message, today, remoteEnabled: false,
+      pending: prior.response.actions, pendingClarification: prior.response.mode === 'clarify' ? prior.response.clarification : undefined,
+      draft: prior.draft ?? undefined, focus: prior.focus })
+    const one = await follow('e da casa 2', total)
+    const missing = await follow('e da casa 3', one)
+    const found = await follow('e da casa 30', missing)
+    out.push(result('PAK-imovel-exato-turnos', { one, missing, found }, 'Casa 2 tem R$ 1.200, Casa 3 sem dado, Casa 30 tem R$ 325',
+      one.response.mode === 'answer' && one.response.reply.includes(fmtBRL(1200)) && !one.response.reply.includes(fmtBRL(1611))
+      && missing.response.mode === 'answer' && /nenhum lan[çc]amento/i.test(missing.response.reply)
+      && !missing.response.reply.includes(fmtBRL(325)) && found.response.mode === 'answer' && found.response.reply.includes(fmtBRL(325))
+      && [one, missing, found].every(turn => turn.response.actions.length === 0)))
+    const firstHouse = await orchestrate({ state, message: 'quanto a casa 2 me rendeu no mês passado', today, remoteEnabled: false })
+    const otherHouse = await follow('e a casa vinte', firstHouse)
+    const ranking = await follow('qual das duas rende mais', otherHouse)
+    out.push(result('PAK-imovel-exato-troca-e-compara', { firstHouse, otherHouse, ranking },
+      'Casa 20 tem R$ 411 e a Casa 2 vence a comparação com R$ 1.200',
+      otherHouse.response.mode === 'answer' && otherHouse.response.reply.includes(fmtBRL(411))
+      && ranking.response.mode === 'answer' && ranking.response.actions.length === 0
+      && ranking.response.reply.startsWith('Casa 2,') && /Casa 20.*411,00/.test(ranking.response.reply)
+      && ranking.response.reply.includes(fmtBRL(1200))))
+    const combined = await orchestrate({ state, message: 'quanto entrou da Casa Dois Irmãos e da Casa Dois Santos no mês passado',
+      today, remoteEnabled: false })
+    out.push(result('PAK-imovel-exato-duas-origens', combined, 'R$ 875 e R$ 1.950, por casa',
+      combined.response.mode === 'answer' && /Casa Dois Irmãos.*875,00/.test(combined.response.reply)
+      && /Casa Dois Santos.*1\.950,00/.test(combined.response.reply) && combined.focus?.lastQueryPlan?.group === 'origin'))
+  }
+
+  // PAL — "de aluguel da casa" precisa filtrar a categoria e a origem.
+  {
+    const today = todayISO()
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    const state = autonomoRico(today)
+    state.transactions.push(
+      { id: 'pal-irmaos', type: 'income', amount: 875, category: 'aluguel', date: lastMonth, origin: 'Casa Dois Irmãos' },
+      { id: 'pal-santos', type: 'income', amount: 1950, category: 'aluguel', date: lastMonth, origin: 'Casa Dois Santos' },
+      { id: 'pal-freela', type: 'income', amount: 700, category: 'freelance', date: lastMonth, origin: 'Casa Dois Irmãos' },
+      { id: 'pal-freela-num', type: 'income', amount: 600, category: 'freelance', date: lastMonth, origin: 'Casa 2' },
+      { id: 'pal-30', type: 'income', amount: 325, category: 'aluguel', date: lastMonth, origin: 'Casa 30' },
+    )
+    const cases = [
+      ['quanto recebi de aluguel da casa dois irmãos no mês passado', 'casa dois irmaos', 875],
+      ['quanto recebi de alugueis da casa dois santos no mês passado', 'casa dois santos', 1950],
+      ['quanto entrou de aluguel da casa dois irmãos no mês passado', 'casa dois irmaos', 875],
+      ['quanto caiu de aluguel da casa dois irmãos no mês passado', 'casa dois irmaos', 875],
+      ['quanto ganhei de aluguel da casa dois irmãos no mês passado', 'casa dois irmaos', 875],
+      ['qnto que eu recebi de aluguel da casa dois irmaos mes passado', 'casa dois irmaos', 875],
+      ['quanto recebi de aluguel da casa 2 no mês passado', 'casa 2', 1200],
+      ['quanto recebi de aluguel da casa número dois no mês passado', 'casa 2', 1200],
+    ] as const
+    for (const [i, [message, origin, amount]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const filter = focus?.lastQueryPlan?.filter
+      out.push(result(`PAL-aluguel-da-origem-${i}`, { message, response, focus }, { origin, amount },
+        response.mode === 'answer' && response.actions.length === 0 && response.reply.includes(fmtBRL(amount))
+        && focus?.lastQuery?.total === amount && filter?.origins?.map(normalizeName).join() === origin
+        && filter.categories?.join() === 'aluguel' && focus.lastQueryPlan?.period.to === lastMonth))
+    }
+    const first = await orchestrate({ state, message: cases[0][0], today, remoteEnabled: false })
+    const next = await orchestrate({ state, message: 'e da casa dois santos', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    const two = await orchestrate({ state, message: 'quanto recebi de aluguel da casa dois irmãos e da casa dois santos no mês passado',
+      today, remoteEnabled: false })
+    out.push(result('PAL-aluguel-da-origem-retoma', { first, next, two }, 'Mantém Aluguéis e os valores separados por origem',
+      next.response.mode === 'answer' && next.response.actions.length === 0 && next.response.reply.includes(fmtBRL(1950))
+      && next.focus?.lastQueryPlan?.filter.categories?.join() === 'aluguel' && next.focus.lastQueryPlan.period.to === lastMonth
+      && two.response.mode === 'answer' && /Casa Dois Irmãos.*875,00/.test(two.response.reply) && /Casa Dois Santos.*1\.950,00/.test(two.response.reply)))
+    const empty = await orchestrate({ state, message: 'quanto recebi de aluguel da casa 3 no mês passado', today, remoteEnabled: false })
+    const unfiltered = await orchestrate({ state, message: 'quanto entrou da casa dois irmãos no mês passado', today, remoteEnabled: false })
+    out.push(result('PAL-aluguel-da-origem-controles', { empty, unfiltered }, 'Sem registro na Casa 3 e R$ 1.575 com freela quando o aluguel não é pedido',
+      empty.response.mode === 'answer' && /nenhum lan[çc]amento/i.test(empty.response.reply) && !empty.response.reply.includes(fmtBRL(325))
+      && unfiltered.response.mode === 'answer' && unfiltered.response.reply.includes(fmtBRL(1575))
+      && [empty, unfiltered].every(turn => turn.response.actions.length === 0)))
+  }
+
+  // PAM — consultar aluguel pendente lê o Planejamento, sem contar recebido.
+  {
+    const today = todayISO()
+    const future = addDays(today, 1)
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring = [
+      { id: 'pam-a', name: 'Aluguel Casa das Flores', origin: 'Casa das Flores', amount: 875.5, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(today.slice(8)), startDate: today, active: true },
+      { id: 'pam-b', name: 'Aluguel Casa do Lago', origin: 'Casa do Lago', amount: 1200, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(today.slice(8)), startDate: today, active: true },
+      { id: 'pam-c', name: 'Aluguel Casa do Sol', origin: 'Casa do Sol', amount: 1300, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(future.slice(8)), startDate: future, active: true },
+      { id: 'pam-f', name: 'Serviço elétrico', origin: 'Cliente Ana', amount: 2000, category: 'freelance',
+        kind: 'income', frequency: 'monthly', dueDay: Number(today.slice(8)), startDate: today, active: true },
+    ]
+    state.transactions = [{ id: 'pam-recebido', type: 'income', amount: 1200, category: 'aluguel', date: today,
+      origin: 'Casa do Lago', recurringId: 'pam-b', occurrenceDate: today }]
+    const cases: [string, number][] = [
+      ['qual dos aluguéis está pendente', 875.5],
+      ['quais aluguéis estão pendentes este mês', 875.5],
+      ['quais aluguéis ficaram pendentes hoje', 875.5],
+      ['qual aluguel tá pendente neste mês', 875.5],
+      ['qual aluguel está em aberto este mês', 875.5],
+      ['quais aluguéis ainda não recebi este mês', 875.5],
+      ['qual dos aluguéis ainda não caiu', 875.5],
+      ['quais aluguéis estão a receber hoje', 875.5],
+      ['quais aluguéis faltam receber este mês', future.slice(0, 7) === today.slice(0, 7) ? 2175.5 : 875.5],
+      ['alugueis a receber este mês', future.slice(0, 7) === today.slice(0, 7) ? 2175.5 : 875.5],
+    ]
+    for (const [i, [message, amount]] of cases.entries()) {
+      const { response, focus } = await orchestrate({ state, message, today, remoteEnabled: false })
+      out.push(result(`PAM-aluguel-pendente-${i}`, { message, response, focus }, amount,
+        response.mode === 'answer' && response.actions.length === 0 && response.reply.includes(fmtBRL(amount))
+        && /Casa das Flores/.test(response.reply) && /previs[aã]o|previstos/i.test(response.reply)
+        && !/Casa do Lago|Cliente Ana/.test(response.reply) && (amount > 875.5 ? /Casa do Sol/.test(response.reply) : !/Casa do Sol/.test(response.reply))
+        && focus?.lastQueryPlan?.source === 'recurring' && focus.lastQueryPlan.filter.plannedOnly === true
+        && state.transactions.length === 1))
+    }
+    const empty = await orchestrate({ state: { ...state, recurring: [] }, message: cases[0][0], today, remoteEnabled: false })
+    out.push(result('PAM-aluguel-pendente-vazio', empty, 'Fala da falta de previsão de aluguel em aberto',
+      empty.response.mode === 'answer' && empty.response.actions.length === 0 && /n[aã]o.*alugu[eé]is.*em aberto/i.test(empty.response.reply)
+      && !empty.response.reply.includes(fmtBRL(1200))))
+  }
+
+  // PAN — cliente que ainda não pagou ou Pix por cair não movimenta o caixa.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const cases = [
+      ['a Ana ainda não pagou os 180 da manutenção de cílios', []],
+      ['a Ana ainda n pagou os 180 da manutenção de cílios ontem', []],
+      ['a cliente Ana ainda não me pagou os cento e oitenta reais da extensão de cílios', []],
+      ['a Maria não pagou os 70 pelo design de sobrancelha', []],
+      ['a Ana pagou 180 pela manutenção mas não recebi ainda', []],
+      ['a Ana pagou 180 pela manutenção de cílios mas o pix ainda não caiu', []],
+      ['a Ana pagou os 180 da manutenção de cílios mas o pix ainda não caiu', []],
+      ['a Ana pagou 180 via pix pela manutenção de cílios mas ainda não entrou na conta', []],
+      ['a Ana ainda não pagou os 180 da manutenção e comprei 40 de cola', [['expense', 40, today]]],
+      ['a Ana pagou 180 pela manutenção de cílios mas não entrou e gastei 20 de cola', [['expense', 20, today]]],
+      ['a Ana pagou 180 pela manutenção ontem e recebi 120 de cílios hoje', [['income', 180, yesterday], ['income', 120, today]]],
+    ] as const
+    for (const [i, [message, expected]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const first = await orchestrate({ state, message, today, remoteEnabled: false })
+      const { response } = first
+      const actual = response.actions.map(({ action }) =>
+        action.kind === 'income' || action.kind === 'expense' ? [action.kind, action.amount, action.date || today] : action.kind)
+      const next = !expected.length ? await orchestrate({ state, message: 'confirma', today, remoteEnabled: false,
+        pending: response.actions, pendingClarification: response.mode === 'clarify' ? response.clarification : undefined,
+        draft: first.draft ?? undefined, focus: first.focus }) : undefined
+      out.push(result(`PAN-atendimento-pendente-${i}`, { message, actual, response, next }, expected,
+        state.transactions.length === 0 && JSON.stringify(actual) === JSON.stringify(expected)
+        && (i === 10 || /recebimento.*pendente/i.test(response.reply))
+        && (expected.length ? response.mode === 'propose_actions' : response.mode === 'answer' && next?.response.actions.length === 0)))
+    }
+  }
+
+  // PAO — o destino do pagamento do atendimento define se ele entrou no caixa.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const cases = [
+      ['a Ana pagou os 180 da manutenção de cílios no pix ontem na minha conta', [180, 'Ana', yesterday]],
+      ['a cliente Ana me pagou os cento e oitenta da manutenção de cílios ontem', [180, 'Ana', yesterday]],
+      ['a Ana pagou 180 via pix pela manutenção de cílios na minha conta ontem', [180, 'Ana', yesterday]],
+      ['a Ana me pagou 180 via pix pela manutenção de cílios ontem', [180, 'Ana', yesterday]],
+      ['a Maria pagou 70 pelo design de sobrancelha no meu caixa hoje', [70, 'Maria', today]],
+      ['a Maria me pagou 70 pelo design de sobrancelha hoje', [70, 'Maria', today]],
+      ['a Cecília me pagou noventa vírgula cinquenta em dinheiro pela extensão de cílios ontem', [90.5, 'Cecília', yesterday]],
+      ['a Ana pagou 180 pela manutenção de cílios via pix pra mim', [180, 'Ana', today]],
+      ['a Ana pagou 180 pela manutenção de cílios para a Paula ontem', [], /outra pessoa/i],
+      ['a Ana pagou 180 pela manutenção de cílios no pix da outra profissional', [], /outra pessoa/i],
+      ['a Ana ainda não pagou os 180 da manutenção de cílios no pix na minha conta', [], /recebimento.*pendente/i],
+      ['a Ana pagou 180 via pix pela manutenção de cílios e ainda não entrou na minha conta', [], /recebimento.*pendente/i],
+      ['a Ana pagou 180 pela manutenção de cílios na minha conta de teste?', []],
+      ['a Ana pagou 180 pela manutenção de cílios para Paula ontem', [], /outra pessoa/i],
+      ['a Ana pagou 180 pela manutenção de cílios na conta da Paula ontem', [], /outra pessoa/i],
+      ['a Ana pagou 180 pela manutenção de cílios pra outra profissional', [], /outra pessoa/i],
+      ['a Ana pagou 180 pela manutenção de cílios no crédito na minha conta', [], /quanto entrou/i],
+      ['a Ana pagou os 180 da manutenção de cílios no cartão ontem na minha conta', [], /quanto entrou/i],
+    ] as const
+    for (const [i, [message, expected, reply]] of cases.entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const { response } = await orchestrate({ state, message, today, remoteEnabled: false })
+      const action = response.actions[0]?.action
+      out.push(result(`PAO-atendimento-destino-${i}`, { message, response }, expected,
+        state.transactions.length === 0 && (expected.length === 0
+          ? response.mode === 'answer' && response.actions.length === 0 && (!reply || reply.test(response.reply))
+          : response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === 'income'
+          && action.category === 'atendimentos' && action.amount === expected[0] && action.origin === expected[1]
+          && (action.date || today) === expected[2])))
+    }
+    const state = buildState({ profile: 'negocio' })
+    const first = await orchestrate({ state, message: cases[0][0], today, remoteEnabled: false })
+    const second = await orchestrate({ state, message: 'na verdade foi cento e cinquenta', today, remoteEnabled: false,
+      pending: first.response.actions, pendingClarification: first.response.mode === 'clarify' ? first.response.clarification : undefined,
+      draft: first.draft ?? undefined, focus: first.focus })
+    const saved = applyBatchPure(state, second.response.actions, { now: { date: today, time: '12:00' } })
+    const [tx] = saved.state.transactions
+    out.push(result('PAO-atendimento-destino-corrige', { first, second, tx }, 'Receita de atendimento de R$ 150, Ana, ontem, após confirmar',
+      second.response.mode === 'propose_actions' && second.response.actions.length === 1 && saved.results.every(r => r.ok)
+      && state.transactions.length === 0 && saved.state.transactions.length === 1 && tx.type === 'income'
+      && tx.category === 'atendimentos' && tx.amount === 150 && tx.origin === 'Ana' && tx.date === yesterday))
+  }
+
+  // PAP — a resposta sobre quem recebeu preserva o valor do atendimento.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const cases = [
+      ['a Ana pagou 180 via pix pela manutenção de cílios ontem', 'Ana', 180, yesterday],
+      ['a Cecília pagou noventa e cinquenta em dinheiro pela extensão de cílios', 'Cecília', 90.5, today],
+      ['a Ana pagou cento e oitenta via pix pela manutenção de cílios ontem né', 'Ana', 180, yesterday],
+      ['a Ana pagou os cento e oitenta via pix da manutenção de cílios ontem', 'Ana', 180, yesterday],
+      ['a Ana pagou 180 no pix pela manutenção de cílios anteontem', 'Ana', 180, addDays(today, -2)],
+      ['a Maria pagou 70 por pix pelo design de sobrancelha hoje', 'Maria', 70, today],
+    ] as const
+    for (const [i, [message, origin, amount, date]] of cases.entries()) {
+      const first = await say(message)
+      const second = await say(i === 0 ? 'entrou no meu caixa' : i === 2 ? 'foi no meu pix' : 'sim', first)
+      const action = second.response.actions[0]?.action
+      const saved = applyBatchPure(state, second.response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result(`PAP-destino-desconhecido-${i}`, { message, first, second, saved: saved.state.transactions }, { origin, amount, date },
+        first.response.mode === 'clarify' && first.response.actions.length === 0 && /entrou.*seu (?:caixa|conta)/i.test(first.response.reply)
+        && second.response.mode === 'propose_actions' && second.response.actions.length === 1 && action?.kind === 'income'
+        && action.category === 'atendimentos' && action.amount === amount && action.origin === origin && (action.date || today) === date
+        && state.transactions.length === 0 && saved.state.transactions.length === 1 && saved.results.every(r => r.ok)))
+    }
+
+    const first = await say(cases[0][0])
+    const denied = await say('não foi para mim', first)
+    const thirdParty = await say('foi para outra pessoa', first)
+    out.push(result('PAP-destino-desconhecido-nega', { denied, thirdParty }, 'Nenhuma receita quando outra pessoa recebeu',
+      [denied, thirdParty].every(turn => turn.response.mode === 'answer' && turn.response.actions.length === 0
+        && /fora da proposta|sem lan[çc]amento/i.test(turn.response.reply))))
+
+    const mixed = await say(cases[0][0] + ' e comprei 20 de cola')
+    const accepted = await say('sim', mixed)
+    const rejected = await say('não', mixed)
+    const [held] = mixed.response.actions
+    out.push(result('PAP-destino-desconhecido-misto', { mixed, accepted, rejected }, 'Preserva a compra de R$ 20 e só acrescenta a receita com resposta afirmativa',
+      mixed.response.mode === 'clarify' && mixed.response.actions.length === 1 && held?.action.kind === 'expense' && held.action.amount === 20
+      && accepted.response.mode === 'propose_actions' && accepted.response.actions.length === 2
+      && accepted.response.actions.some(({ action }) => action.kind === 'expense' && action.amount === 20)
+      && accepted.response.actions.some(({ action }) => action.kind === 'income' && action.amount === 180 && action.date === yesterday)
+      && rejected.response.mode === 'answer' && rejected.response.actions.length === 0 && rejected.keepPending
+      && state.transactions.length === 0))
+  }
+
+  // PAQ — a resposta pode confirmar o caixa e corrigir o crédito ao mesmo tempo.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const opening = 'a Ana pagou 180 via pix pela manutenção de cílios ontem'
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const first = await say(opening)
+    const cases = [
+      ['sim mas entrou só 150', 150, yesterday],
+      ['entrou só cento e cinquenta', 150, yesterday],
+      ['caiu só 149,50 na minha conta', 149.5, yesterday],
+      ['recebi cento e cinquenta e vinte', 150.2, yesterday],
+      ['entrou na minha conta 150 hoje', 150, today],
+      ['sim recebi 150 de fato', 150, yesterday],
+      ['na verdade entrou 150', 150, yesterday],
+      ['só entrou 150', 150, yesterday],
+    ] as const
+    for (const [i, [message, amount, date]] of cases.entries()) {
+      const { response } = await say(message, first)
+      const [proposed] = response.actions
+      const action = proposed?.action
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result(`PAQ-repasse-corrigido-${i}`, { message, response, saved: saved.state.transactions }, { amount, date },
+        first.response.mode === 'clarify' && first.response.actions.length === 0 && response.mode === 'propose_actions'
+        && response.actions.length === 1 && action?.kind === 'income' && action.amount === amount && action.origin === 'Ana'
+        && action.category === 'atendimentos' && action.date === date && state.transactions.length === 0
+        && saved.state.transactions.length === 1 && saved.results.every(r => r.ok)))
+    }
+    const future = await say('entrou 150 amanhã', first)
+    const correction = await say('ontem', future)
+    const received = correction.response.actions[0]?.action
+    out.push(result('PAQ-repasse-corrigido-data', { future, correction }, 'A data futura é esclarecida antes da receita de R$ 150',
+      future.response.mode === 'clarify' && future.response.clarification.field === 'date' && future.response.actions.length === 0
+      && correction.response.mode === 'propose_actions' && correction.response.actions.length === 1 && received?.kind === 'income'
+      && received.origin === 'Ana' && received.amount === 150 && received.date === yesterday))
+
+    for (const message of ['foi 150', '150', 'não entrou 150', 'entrou 150 ou 160', 'vai cair 150 amanhã', 'caiu 150 pra Paula']) {
+      const turn = await say(message, first)
+      out.push(result(`PAQ-repasse-corrigido-controle-${message}`, { message, turn }, 'Sem proposta de receita com destino, data ou valor incertos',
+        turn.response.actions.length === 0 && state.transactions.length === 0))
+    }
+    const mixed = await say(opening + ' e comprei 20 de cola')
+    const after = await say('sim mas entrou só 150', mixed)
+    out.push(result('PAQ-repasse-corrigido-misto', after, 'Mantém a compra de R$ 20 e propõe o repasse de R$ 150',
+      after.response.mode === 'propose_actions' && after.response.actions.length === 2 && state.transactions.length === 0
+      && after.response.actions.some(({ action }) => action.kind === 'expense' && action.amount === 20)
+      && after.response.actions.some(({ action }) => action.kind === 'income' && action.origin === 'Ana' && action.amount === 150)))
+  }
+
+  // PAR — o artigo antes de um estabelecimento não muda o estabelecimento consultado.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const state = buildState({ profile: 'clt', transactions: [
+      { type: 'income', amount: 2500, category: 'salario', date: yesterday },
+      { type: 'income', amount: 120, category: 'freelance', date: yesterday },
+      { type: 'expense', amount: 300, category: 'alimentacao', description: 'Mercado', date: yesterday },
+      { type: 'expense', amount: 90, category: 'alimentacao', description: 'Restaurante', date: yesterday },
+      { type: 'expense', amount: 120, category: 'outros-out', description: 'Feira', date: yesterday },
+      { type: 'expense', amount: 98, category: 'outros-out', description: 'O Boticário', date: yesterday },
+      { type: 'expense', amount: 29, category: 'outros-out', description: 'Boticário', date: yesterday },
+      { type: 'expense', amount: 90, category: 'outros-out', description: 'Zé da Esquina', date: yesterday },
+      { type: 'income', amount: 1000, category: 'salario', date: beforeYesterday },
+      { type: 'expense', amount: 100, category: 'alimentacao', description: 'Mercado', date: beforeYesterday },
+    ] })
+    const first = 'qual percentual do salário foi para o mercado ontem'
+    const cases = [
+      [first, /\b12\s*%/],
+      ['que porcentagem do meu salário foi para o mercado ontem', /\b12\s*%/],
+      ['quanto do meu salário foi para o mercado ontem', /\b12\s*%/],
+      ['que porcentagem do meu salário foi pra o mercado ontem', /\b12\s*%/],
+      ['qual percentual do salário foi para a feira ontem', /\b4[,.]8\s*%/],
+      ['qual percentual do salário foi para o restaurante ontem', /\b3[,.]6\s*%/],
+      ['qual percentual do salário foi para a alimentação ontem', /\b15[,.]6\s*%/],
+      ['qual percentual do salário foi para o Zé da Esquina ontem', /\b3[,.]6\s*%/],
+      ['qual percentual do salário foi para O Boticário ontem', /\b3[,.]9\s*%/],
+      ['qual percentual do salário foi para o Bar do Amarelo ontem', /não tenho nenhum lançamento/i],
+      ['quanto da minha renda foi para o mercado ontem', /\b11[,.]5\s*%/],
+      ['quanto gastei para o mercado ontem', /R\$\s*300,00/],
+    ] as const
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    for (const [i, [message, expected]] of cases.entries()) {
+      const turn = await say(message)
+      out.push(result(`PAR-artigo-consulta-${i}`, { message, turn }, expected.source,
+        turn.response.mode === 'answer' && !turn.response.actions.length && expected.test(turn.response.reply)))
+    }
+    const continued = await say('e anteontem', await say(first))
+    out.push(result('PAR-artigo-consulta-retoma-data', continued, 'Mantém Mercado e o salário, 10% anteontem',
+      continued.response.mode === 'answer' && continued.response.actions.length === 0
+      && /\b10\s*%/.test(continued.response.reply) && continued.focus?.lastQueryPlan?.period.to === beforeYesterday
+      && continued.focus.lastQueryPlan?.shareBase === 'salary'))
+  }
+
+  // PAS — atraso inclui somente aluguel vencido e ainda em aberto.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    const tomorrow = addDays(today, 1)
+    const state = autonomoRico(today)
+    state.recurring.push(
+      { id: 'pas-old', name: 'Aluguel Cedro', origin: 'Casa do Cedro', amount: 920.4, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(lastMonth.slice(8)), startDate: lastMonth, endDate: lastMonth },
+      { id: 'pas-recent', name: 'Aluguel Serra', origin: 'Casa da Serra', amount: 1260, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(yesterday.slice(8)), startDate: yesterday, endDate: yesterday },
+      { id: 'pas-now', name: 'Aluguel Flores', origin: 'Casa das Flores', amount: 875.5, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(today.slice(8)), startDate: today, endDate: today },
+      { id: 'pas-future', name: 'Aluguel Sol', origin: 'Casa do Sol', amount: 700, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(tomorrow.slice(8)), startDate: tomorrow },
+      { id: 'pas-paid', name: 'Aluguel Lago', origin: 'Casa do Lago', amount: 1200, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(lastMonth.slice(8)), startDate: lastMonth, endDate: lastMonth },
+      { id: 'pas-skipped', name: 'Aluguel Lua', origin: 'Casa da Lua', amount: 630, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(lastMonth.slice(8)), startDate: lastMonth, endDate: lastMonth,
+        occurrences: [{ date: lastMonth, status: 'skipped' }] },
+      { id: 'pas-service', name: 'Serviço mensal', origin: 'Agência Orla', amount: 130, category: 'freelance',
+        kind: 'income', frequency: 'monthly', dueDay: Number(lastMonth.slice(8)), startDate: lastMonth, endDate: lastMonth },
+    )
+    state.transactions.push({ id: 'pas-transacao', type: 'income', amount: 1200, category: 'aluguel',
+      date: today, origin: 'Casa do Lago', recurringId: 'pas-paid', occurrenceDate: lastMonth })
+    const priorMonth = yesterday.slice(0, 7) === lastMonth.slice(0, 7)
+    const oldAmount = priorMonth ? 2180.4 : 920.4
+    const currentAmount = priorMonth ? 0 : 1260
+    const last = 'quais aluguéis estão atrasados no mês passado'
+    const cases: [string, number][] = [
+      [last, oldAmount],
+      ['qual aluguel está atrasado este mês', currentAmount],
+      ['quais alugueis tao atrasados', 2180.4],
+      ['qual aluguel ficou atrasado no mês passado', oldAmount],
+      ['quais aluguéis ficaram em atraso no mês passado', oldAmount],
+      ['alugueis vencidos no mes passado', oldAmount],
+      ['quais aluguéis estão vencidos sem receber no mês passado', oldAmount],
+      ['quanto tem de aluguel atrasado no mês passado', oldAmount],
+      ['qual o valor dos aluguéis atrasados no mês passado', oldAmount],
+      ['quais aluguéis passaram do vencimento no mês passado', oldAmount],
+      ['quais aluguéis venceram e ainda não recebi mês passado', oldAmount],
+      ['quais aluguéis estão em atraso hoje', 2180.4],
+    ]
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>, snapshot = state) =>
+      orchestrate({ state: snapshot, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const overdue = (turn: Awaited<ReturnType<typeof orchestrate>>, amount: number) =>
+      turn.response.mode === 'answer' && turn.response.actions.length === 0
+      && turn.focus?.lastQueryPlan?.source === 'recurring' && turn.focus.lastQuery?.total === amount
+      && /alugu[eé]is em atraso/i.test(turn.response.reply)
+      && !/Casa das Flores|Casa do Sol|Casa do Lago|Casa da Lua|Agência Orla/.test(turn.response.reply)
+      && (amount === 0 ? /não encontrei/i.test(turn.response.reply)
+        : /previsão/.test(turn.response.reply) && turn.response.reply.includes(fmtBRL(amount)))
+    for (const [i, [message, expected]] of cases.entries()) {
+      const turn = await say(message)
+      out.push(result(`PAS-aluguel-atrasado-${i}`, { message, turn }, expected, overdue(turn, expected)))
+    }
+    const follow = await say('e este mês', await say(last))
+    out.push(result('PAS-aluguel-atrasado-periodo', follow, currentAmount, overdue(follow, currentAmount)))
+    const none = await say(last, undefined, { ...state, recurring: [] })
+    out.push(result('PAS-aluguel-atrasado-sem-previsao', none, 0, overdue(none, 0)))
+    const pending = await say('quais aluguéis estão pendentes este mês')
+    out.push(result('PAS-aluguel-atrasado-nao-muda-pendente', pending, currentAmount + 875.5,
+      pending.response.mode === 'answer' && pending.response.actions.length === 0
+      && pending.focus?.lastQuery?.total === currentAmount + 875.5 && /Casa das Flores/.test(pending.response.reply)))
+  }
+
+  // PAT — retomada de gasto troca o destino, sem perder a medida ou o período.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const state = buildState({ profile: 'clt', transactions: [
+      { type: 'income', amount: 2500, category: 'salario', date: yesterday },
+      { type: 'income', amount: 120, category: 'freelance', date: yesterday },
+      { type: 'expense', amount: 300, category: 'alimentacao', description: 'Mercado', date: yesterday },
+      { type: 'expense', amount: 90, category: 'alimentacao', description: 'Restaurante', date: yesterday },
+      { type: 'expense', amount: 120, category: 'outros-out', description: 'Feira', date: yesterday },
+      { type: 'income', amount: 1000, category: 'salario', date: beforeYesterday },
+      { type: 'expense', amount: 60, category: 'outros-out', description: 'Feira', date: beforeYesterday },
+      { type: 'expense', amount: 100, category: 'alimentacao', description: 'Mercado', date: beforeYesterday },
+    ] })
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>, pending = prior?.response.actions) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const salary = await say('qual percentual do salário foi para o mercado ontem')
+    const income = await say('quanto da minha renda foi para o mercado ontem')
+    const amount = await say('quanto gastei no mercado ontem')
+    const cases = [
+      [salary, 'e para a feira', /\b4[,.]8\s*%/, yesterday, 'salary'],
+      [salary, 'e pra feira', /\b4[,.]8\s*%/, yesterday, 'salary'],
+      [salary, 'e para a feira anteontem', /\b6\s*%/, beforeYesterday, 'salary'],
+      [salary, 'e na feira anteontem', /\b6\s*%/, beforeYesterday, 'salary'],
+      [salary, 'e para o restaurante', /\b3[,.]6\s*%/, yesterday, 'salary'],
+      [income, 'e para a feira', /\b4[,.]6\s*%/, yesterday, 'income'],
+      [income, 'e pro restaurante', /\b3[,.]4\s*%/, yesterday, 'income'],
+      [amount, 'e para a feira', /R\$\s*120,00/, yesterday, 'same'],
+      [salary, 'e para o bar do amarelo', /não tenho nenhum lançamento.*bar do amarelo/i, yesterday, 'salary'],
+      [salary, 'e para a alimentação', /\b15[,.]6\s*%/, yesterday, 'salary'],
+    ] as const
+    for (const [i, [prior, message, expected, day, base]] of cases.entries()) {
+      const turn = await say(message, prior)
+      out.push(result(`PAT-troca-destino-${i}`, { message, turn }, expected.source,
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && expected.test(turn.response.reply)
+        && turn.focus?.lastQueryPlan?.period.to === day && turn.focus.lastQueryPlan.shareBase === base))
+    }
+    const category = await say('e para a alimentação', salary)
+    const market = await say('e pro mercado', category)
+    const back = await say('e anteontem', market)
+    out.push(result('PAT-troca-destino-sequencia', { category, market, back }, 'Categoria Alimentação, depois Mercado e depois Mercado anteontem',
+      /\b15[,.]6\s*%/.test(category.response.reply) && /\b12\s*%/.test(market.response.reply)
+      && /\b10\s*%/.test(back.response.reply) && back.focus?.lastQueryPlan?.period.to === beforeYesterday
+      && back.focus.lastQueryPlan.filter.text === 'mercado' && !back.focus.lastQueryPlan.filter.categories?.length))
+    const compared = await say('e para a feira ontem comparado com anteontem', salary)
+    out.push(result('PAT-troca-destino-comparacao', compared, 'Feira 4,8% ontem e 6% anteontem',
+      /\b4[,.]8\s*%/.test(compared.response.reply) && /\b6\s*%/.test(compared.response.reply)
+      && compared.focus?.lastQueryPlan?.comparePeriod?.to === beforeYesterday
+      && compared.focus.lastQueryPlan.period.to === yesterday && compared.focus.lastQueryPlan.shareBase === 'salary'))
+    const proposal = await say('paguei 30 de feira ontem', salary)
+    const withPending = await say('e para a feira', { ...proposal, focus: proposal.focus ?? salary.focus })
+    out.push(result('PAT-troca-destino-com-proposta', { proposal, withPending }, '4,8% do confirmado, com a despesa de R$ 30 ainda aguardando',
+      proposal.response.mode === 'propose_actions' && proposal.response.actions.length === 1
+      && withPending.response.mode === 'answer' && withPending.response.actions.length === 0
+      && withPending.keepPending === true && /\b4[,.]8\s*%/.test(withPending.response.reply)))
+  }
+
+  // PAU — localizar outros gastos não atribui os pagamentos à fonte das receitas.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const state = buildState({ profile: 'clt', transactions: [
+      { type: 'income', amount: 2500, category: 'salario', date: yesterday },
+      { type: 'income', amount: 120, category: 'freelance', date: yesterday },
+      { type: 'expense', amount: 300, category: 'alimentacao', description: 'Mercado', date: yesterday },
+      { type: 'expense', amount: 90, category: 'alimentacao', description: 'Restaurante', date: yesterday },
+      { type: 'expense', amount: 120, category: 'outros-out', description: 'Feira', date: yesterday },
+      { type: 'income', amount: 1000, category: 'salario', date: beforeYesterday },
+      { type: 'expense', amount: 60, category: 'outros-out', description: 'Feira', date: beforeYesterday },
+    ] })
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>, snapshot = state) =>
+      orchestrate({ state: snapshot, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const salaryQuestion = 'qual percentual do salário foi para o mercado ontem'
+    const salary = await say(salaryQuestion)
+    const income = await say('quanto da minha renda foi para o mercado ontem')
+    const category = await say('quanto do salário gastei em alimentação ontem')
+    const next = 'e para onde foi o resto do salário'
+    const cases = [
+      [salary, next, 210],
+      [salary, 'e pra onde foi o restante do meu salário', 210],
+      [salary, 'e o resto do meu salário foi pra onde', 210],
+      [salary, 'e onde gastei o resto do salário', 210],
+      [salary, 'e para onde foi o restante do salário anteontem', 60],
+      [category, 'e para onde foi o resto', 120],
+      [category, 'e onde foi parar o restante', 120],
+      [income, 'e o resto da minha renda foi pra onde', 210],
+      [income, 'e para onde foi o resto', 210],
+      [undefined, 'para onde foi o resto do salário ontem', 510],
+      [undefined, 'o resto do salário foi pra onde ontem', 510],
+      [undefined, 'para onde foi meu salário ontem', 510],
+      [salary, 'e para onde foi o meu salário ontem', 510],
+    ] as const
+    const explains = (reply: string) => /extrato.*(?:fonte|saiu|sal[aá]rio|receita)/i.test(reply) && !/%|Freelance:/.test(reply)
+    for (const [i, [prior, message, expected]] of cases.entries()) {
+      const turn = await say(message, prior)
+      out.push(result(`PAU-destino-salario-${i}`, { message, turn }, expected,
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && explains(turn.response.reply)
+        && turn.response.reply.includes(fmtBRL(expected))
+        && (prior ? turn.focus?.lastQueryPlan?.shareBase === prior.focus?.lastQueryPlan?.shareBase : true)))
+    }
+    const noOther = { ...state, transactions: state.transactions.filter(t => t.type !== 'expense' || t.description === 'Mercado') }
+    const empty = await say(next, await say(salaryQuestion, undefined, noOther), noOther)
+    out.push(result('PAU-destino-salario-sem-outros', empty, 'Explica a fonte e informa falta de outros gastos registrados',
+      explains(empty.response.reply) && /não encontrei outros gastos/i.test(empty.response.reply) && empty.response.actions.length === 0))
+    const open = await say('paguei 30 de feira ontem', salary)
+    const after = await say(next, { ...open, focus: open.focus ?? salary.focus })
+    out.push(result('PAU-destino-salario-proposta', { open, after }, 'Mostra R$ 210 confirmados e mantém a despesa avulsa pendente',
+      open.response.actions.length === 1 && after.response.actions.length === 0 && after.keepPending === true
+      && after.response.reply.includes(fmtBRL(210)) && explains(after.response.reply)))
+  }
+
+  // PAV — o crédito informado como líquido já incorpora a taxa retida.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const cases = [
+      ['entrou 188 líquido de atendimentos descontaram 12 reais da maquininha', 188, today, 'atendimentos'],
+      ['entrou 188 líquido de atendimentos ontem, já descontada a taxa da maquininha de 12', 188, yesterday, 'atendimentos'],
+      ['caiu 188 de atendimentos ontem líquido de 12 de taxa', 188, yesterday, 'atendimentos'],
+      ['recebi cento e oitenta e oito e cinquenta dos atendimentos já tirando onze e cinquenta de taxa', 188.5, today, 'atendimentos'],
+      ['a maquininha depositou 188 líquido de produtos vendidos hoje já descontou doze de taxa', 188, today, 'venda-produtos'],
+      ['entrou 188,50 liquido dos cilios ja descontado 11,50 de taxa ontem', 188.5, yesterday, 'atendimentos'],
+      ['recebi 188 de atendimentos ontem descontados os 12 da taxa da maquininha', 188, yesterday, 'atendimentos'],
+      ['caíram 188 de atendimentos depois da maquininha reter 12 ontem', 188, yesterday, 'atendimentos'],
+      ['entrou ontem 188 de atendimentos líquido da taxa de 12', 188, yesterday, 'atendimentos'],
+      ['eu recebi 188 de atendimento ontem já descontando os 12 reais de taxa', 188, yesterday, 'atendimentos'],
+      ['recebi 188 de atendimento já com 12 de taxa descontada ontem', 188, yesterday, 'atendimentos'],
+    ] as const
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    for (const [i, [message, amount, date, category]] of cases.entries()) {
+      const { response } = await say(message)
+      const action = response.actions[0]?.action
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result(`PAV-credito-liquido-${i}`, { message, response, applied: applied.state.transactions }, { amount, date, category },
+        response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === 'income'
+        && action.amount === amount && action.category === category && (action.date || today) === date
+        && action.reportedNet === true && state.transactions.length === 0 && applied.state.transactions.length === 1
+        && applied.state.transactions[0].type === 'income' && applied.state.transactions[0].amount === amount))
+    }
+
+    const casesMixed = [
+      ['entrou 188 de atendimentos já descontando 12 de taxa e paguei 30 de cola', 30, 'material-produtos'],
+      ['entrou 188 de atendimentos já descontando 12 de taxa e também paguei 3 de mensalidade da maquininha', 3, 'despesas-salao'],
+      ['recebi 188 de atendimentos e paguei doze reais de taxa da maquininha à parte', 12, 'despesas-salao'],
+    ] as const
+    for (const [i, [message, amount, category]] of casesMixed.entries()) {
+      const { response } = await say(message)
+      out.push(result(`PAV-credito-liquido-companheiro-${i}`, { message, response }, { amount, category },
+        response.mode === 'propose_actions' && response.actions.length === 2
+        && response.actions.some(({ action }) => action.kind === 'income' && action.amount === 188 && (i === 2 || action.reportedNet))
+        && response.actions.some(({ action }) => action.kind === 'expense' && action.amount === amount && action.category === category)))
+    }
+    const unclear = await say('entrou 188 de atendimentos com uma taxa de 12')
+    out.push(result('PAV-credito-liquido-taxa-incerta', unclear, 'Pergunta como a taxa de R$ 12 foi cobrada',
+      unclear.response.mode === 'clarify' && /\b12,00\b/.test(unclear.response.reply) && !unclear.response.actions.some(a => a.action.kind === 'expense')))
+    for (const message of ['ainda não recebi 188 líquido dos atendimentos já descontaram 12 de taxa',
+      'vai cair 188 líquido de atendimento amanhã com taxa de 12']) {
+      const turn = await say(message)
+      out.push(result(`PAV-credito-liquido-pendente-${message}`, turn, 'Sem ação para crédito ainda pendente',
+        turn.response.actions.length === 0 && state.transactions.length === 0))
+    }
+    const corrected = await say('na verdade foi cento e oitenta e nove e cinquenta',
+      await say('entrou 188 de atendimentos ontem já descontando 12 de taxa'))
+    const net = corrected.response.actions[0]?.action
+    out.push(result('PAV-credito-liquido-corrige', corrected, 'Corrige somente o crédito líquido para R$ 189,50',
+      corrected.response.mode === 'propose_actions' && corrected.response.actions.length === 1
+      && net?.kind === 'income' && net.amount === 189.5 && net.reportedNet === true && net.date === yesterday))
+  }
+
+  // PAW — faturamento bruto, taxa retida e crédito descrevem um repasse.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const show = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const cases = [
+      ['faturei 200 em atendimentos a maquininha reteve 12 caiu 188 na conta ontem', 188, yesterday, 'atendimentos'],
+      ['vendi 200 no cartão e a maquininha descontou 12 caiu 188 hoje', 188, today, 'venda-produtos'],
+      ['vendi 200 de produtos no cartão ontem a máquina tirou 12 caiu 188 hoje', 188, today, 'venda-produtos'],
+      ['faturei duzentos em atendimentos ontem a maquininha descontou doze e caiu cento e oitenta e oito hoje', 188, today, 'atendimentos'],
+      ['vendi duzentos reais em produtos a maquininha reteve onze e cinquenta caiu cento e oitenta e oito e cinquenta ontem', 188.5, yesterday, 'venda-produtos'],
+      ['passei 200 de atendimentos no cartão ontem a maquininha reteve 12 e hoje recebi 188', 188, today, 'atendimentos'],
+      ['faturei 200 bruto em atendimentos ontem a maquininha descontou 12 e recebi 188 no pix hoje', 188, today, 'atendimentos'],
+    ] as const
+    for (const [i, [message, amount, date, category]] of cases.entries()) {
+      const { response } = await show(message)
+      const action = response.actions[0]?.action
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      out.push(result(`PAW-repasse-unico-${i}`, { message, response, applied: applied.state.transactions }, { amount, date, category },
+        response.mode === 'propose_actions' && response.actions.length === 1 && action?.kind === 'income' && action.reportedNet === true
+        && action.amount === amount && action.date === date && action.category === category && state.transactions.length === 0
+        && applied.state.transactions.length === 1 && applied.state.transactions[0].amount === amount))
+    }
+    const casesMixed = [
+      [cases[0][0] + ' e paguei 30 de cola', 'atendimentos', 30, 'material-produtos', yesterday],
+      ['vendi 200 de produtos a maquininha reteve 12 e entrou 188 hoje e paguei 12 de aluguel da maquininha à parte', 'venda-produtos', 12, 'despesas-salao', today],
+    ] as const
+    for (const [i, [message, incomeGroup, cost, costGroup, date]] of casesMixed.entries()) {
+      const { response } = await show(message)
+      out.push(result(`PAW-repasse-unico-companheiro-${i}`, { message, response }, 'Um repasse e uma saída independente',
+        response.mode === 'propose_actions' && response.actions.length === 2
+        && response.actions.some(({ action }) => action.kind === 'income' && action.amount === 188 && action.reportedNet
+          && action.category === incomeGroup && action.date === date)
+        && response.actions.some(({ action }) => action.kind === 'expense' && action.amount === cost && action.category === costGroup)))
+    }
+    const mismatch = await show('vendi 200 de produtos no cartão ontem a maquininha reteve 12 caiu 190 hoje')
+    out.push(result('PAW-repasse-unico-divergente', mismatch, 'Mostra a diferença entre R$ 188 e R$ 190 e esclarece antes da proposta',
+      mismatch.response.mode === 'clarify' && mismatch.response.actions.length === 0
+      && mismatch.response.reply.includes(fmtBRL(188)) && mismatch.response.reply.includes(fmtBRL(190))))
+    const mismatchWithCost = await show('faturei 200 em atendimentos a maquininha reteve 12 caiu 190 na conta ontem e paguei 30 de cola')
+    out.push(result('PAW-repasse-unico-divergente-despesa', mismatchWithCost, 'A divergência espera esclarecimento e a despesa de R$ 30 é preservada',
+      mismatchWithCost.response.mode === 'clarify' && mismatchWithCost.response.actions.length === 1
+      && mismatchWithCost.response.actions[0].action.kind === 'expense'
+      && mismatchWithCost.response.actions[0].action.amount === 30 && mismatchWithCost.response.actions[0].action.date === yesterday))
+    const missing = await show('vendi 200 de produtos no cartão ontem a maquininha reteve 12 caiu 188')
+    const dated = await show('hoje', missing)
+    const datedIncome = dated.response.actions[0]?.action
+    out.push(result('PAW-repasse-unico-esclarece-data', { missing, dated }, 'A data da venda não data o repasse',
+      missing.response.mode === 'clarify' && missing.response.actions.length === 0
+      && dated.response.mode === 'propose_actions' && dated.response.actions.length === 1 && datedIncome?.kind === 'income'
+      && datedIncome.amount === 188 && datedIncome.category === 'venda-produtos' && datedIncome.date === today))
+    const companion = await show('recebi 200 de atendimentos no pix e 188 de produtos no cartão ontem')
+    out.push(result('PAW-repasse-unico-duas-entradas', companion, 'Duas entradas explícitas sem vínculo de taxa',
+      companion.response.mode === 'propose_actions' && companion.response.actions.length === 2
+      && companion.response.actions.every(({ action }) => action.kind === 'income')))
+    const corrected = await show('na verdade foi cento e oitenta e nove e cinquenta', await show(cases[1][0]))
+    const action = corrected.response.actions[0]?.action
+    out.push(result('PAW-repasse-unico-corrige', corrected, 'Atualiza o crédito líquido para R$ 189,50 com data e categoria intactas',
+      corrected.response.mode === 'propose_actions' && corrected.response.actions.length === 1 && action?.kind === 'income'
+      && action.amount === 189.5 && action.category === 'venda-produtos' && action.date === today && action.reportedNet === true))
+  }
+
   return out
 }
 

@@ -26,7 +26,7 @@ import { normalizeNumberWords } from '../numbers'
 import { parsePeriod, previousPeriod } from '../query/period'
 import { runQuery } from '../query/engine'
 import { validateQueryPlan, isQueryFailure } from '../query/validate'
-import { ehResiduo, PAYER_PRONOUN_QUERY, planQuery } from '../query/parse'
+import { ehResiduo, isNumberedProperty, normalizePropertyNumber, PAYER_PRONOUN_QUERY, planQuery } from '../query/parse'
 import type { PlannedQuery } from '../query/parse'
 import type { AssistantQueryPlan, AssistantQueryResult, FactUnit, QueryFilter, QueryPeriod } from '../query/types'
 import type { AssistantScenarioPlan, AssistantScenarioResult } from '../scenario/types'
@@ -390,7 +390,10 @@ export function resolveFollowUp(
   // "E dando MIL de entrada?" — o número por extenso vira algarismo aqui, pelo
   // mesmo conversor que o parser de registro usa. Sem isso o refino não achava
   // valor nenhum e a continuação caía como pergunta nova.
-  const t = semAcento(normalizeNumberWords(message).text)
+  const spoken = semAcento(message)
+  const propertyFollowUp = state.settings.profile === 'autonomo' && focus.last === 'query'
+    && /^e\s+(?:(?:[ao]|d[ao]|n[ao]|so)\s+)?(?:casa|apartamento|apto|kitnet|kitinete|imovel)\b/.test(spoken)
+  const t = propertyFollowUp ? normalizePropertyNumber(state, spoken) : semAcento(normalizeNumberWords(message).text)
 
   if (focus.last === 'driver' && /^e\s+(?:qual\s+foi\s+)?o\s+segundo\b/.test(t)) {
     const d = focus.lastDriver?.analysis.drivers[1]
@@ -627,6 +630,8 @@ function refinaCenario(focus: ConversationFocus, t: string, today: string): Assi
 // Refino da consulta
 // ---------------------------------------------------------------------------
 
+const RENTAL_ORIGINS = /^(?:(?:separad[oa]s?\s+)?por\s+(?:origem|casa|imovel|apartamento|apto|kitnet)|(?:de\s+)?cada\s+(?:casa|imovel|apartamento|apto|kitnet|um\s+dos\s+imoveis)|(?:imoveis\s+separados|casas\s+separadas))$/
+
 function refinaConsulta(
   state: AppState,
   focus: ConversationFocus,
@@ -642,6 +647,43 @@ function refinaConsulta(
   const recorte = p && t.replace(normalizeName(p.span || p.matched), ' ').replace(/[?,.!]/g, ' ')
     .trim().replace(/^e\s+/, '').replace(/\s+(?:n[ao]|em)\s*$/, '').replace(/\s+/g, ' ')
   const transacoes = base.source === 'transactions'
+  // “E para a feira anteontem?” troca o destino e a data do gasto em foco.
+  const outroDestino = state.settings.profile === 'clt' && transacoes && base.group === 'none'
+    && (base.metric === 'share' || base.metric === 'sum') && base.filter.txType?.length === 1 && base.filter.txType[0] === 'expense'
+    ? t.match(/^e\s+((?:para|pra|pro|no|na|nos|nas)\s+(?!(?:a?onde|pagar|quitar|guardar|investir|economizar|receber|transferir)\b)\p{L}.+)$/u)?.[1] : undefined
+  if (outroDestino) {
+    const consulta = planQuery(state, `quanto gastei ${outroDestino.replace(/^pro\s+/, 'para o ')}`, { today })
+    const novo = consulta?.plan
+    if (consulta && novo?.source === 'transactions' && !consulta.incompleto && !consulta.clarification
+      && (novo.filter.text || novo.filter.categories?.length)) {
+      const period = novo.period.implicit ? base.period : novo.period
+      if (period.future) return { kind: 'explain', text: 'Esse período ainda não aconteceu. O histórico mostra o que aconteceu até hoje.' }
+      const comparePeriod = novo.comparePeriod
+        || (base.comparePeriod && (novo.period.implicit ? base.comparePeriod : previousPeriod(period)))
+      const filter = { ...base.filter, text: novo.filter.text, categories: novo.filter.categories }
+      const label = novo.label.replace(/^[^-]+ - /, `${base.label.split(' - ')[0]} - `)
+      return { kind: 'query', planned: { ...consulta, plan: { ...base, period, comparePeriod, filter, label } } }
+    }
+  }
+  const rentalReceipts = state.settings.profile === 'autonomo' && transacoes
+    && base.filter.txType?.length === 1 && base.filter.txType[0] === 'income'
+    && base.filter.categories?.length === 1 && base.filter.categories[0] === 'aluguel'
+  if (rentalReceipts && base.metric === 'sum') {
+    const view = (recorte || t).replace(/^(?:e|agora|entao)\s+/, '').replace(/[?.!]+$/, '').trim()
+    if (RENTAL_ORIGINS.test(view)) {
+      if (p?.period.future) return { kind: 'explain', text: 'Esse período ainda não aconteceu. Os recebimentos futuros ficam no Planejamento.' }
+      const filter = { ...base.filter }
+      delete filter.origin
+      delete filter.origins
+      const period = p?.period || base.period
+      const comparePeriod = p && base.comparePeriod ? previousPeriod(period) : base.comparePeriod
+      return planned({ ...base, filter, period, comparePeriod, group: 'origin', order: undefined, limit: Math.max(8, base.limit),
+        label: 'Total recebido - Aluguéis' }, 'aluguel por origem')
+    }
+    if (base.group === 'origin' && /^(?:no\s+)?total$/.test(view) && !p) {
+      return planned({ ...base, group: 'none', order: undefined, limit: 1, label: 'Total recebido - Aluguéis' }, 'total de aluguéis')
+    }
+  }
   if ((transacoes || base.source === 'work') && /^e\s+(?:amanha|depois\s+de\s+amanha)\s*[?.!]*$/.test(t)) {
     return { kind: 'explain', text: 'Ainda é cedo para consultar amanhã. O histórico mostra o que aconteceu até hoje.' }
   }
@@ -712,9 +754,11 @@ function refinaConsulta(
   if (actor && (!incomeFocus || !named || /\b(?:eles|elas)\b/.test(t))) {
     return { kind: 'ambiguous', question: 'De quem você quer consultar os recebimentos? Diga o nome da pessoa.', options: [] }
   }
-  const other = t.match(/^e\s+(d[aoe]\s+.+?)\s*[.!?]*$/)
+  const referredProperty = state.settings.profile === 'autonomo' && named && isNumberedProperty(named)
+    ? t.match(/^e\s+([ao]\s+(?:casa|apartamento|apto|kitnet|kitinete|imovel)\s+.+?)\s*[.!?]*$/)?.[1] : undefined
+  const other = t.match(/^e\s+(d[aoe]\s+.+?)\s*[.!?]*$/)?.[1] || (referredProperty ? `d${referredProperty}` : undefined)
   if (incomeFocus && base.source === 'transactions' && named && (actor || other)) {
-    const query = actor ? `quanto ${named}${actor[2]}` : `quanto recebi ${other[1]}`
+    const query = actor ? `quanto ${named}${actor[2]}` : `quanto recebi ${other}`
     const next = planQuery(state, query, { today })
     const nextName = singleOrigin(next?.plan.filter)
     if (next && nextName && !next.incompleto && !next.clarification) {
@@ -1084,7 +1128,7 @@ function refinaConsulta(
     }
     // "E este mês?" herda a previsão, inclusive sua janela de hoje até o
     // fim do mês; a janela realizada (dia 1 até hoje) excluía o que vai entrar.
-    if (incomeFocus && base.source === 'recurring' && base.filter.plannedOnly) {
+    if (incomeFocus && base.source === 'recurring' && base.filter.plannedOnly && !base.filter.status?.includes('overdue')) {
       const forecast = planQuery(state, `quanto vou receber ${p.span || p.matched}`, { today })
       if (forecast && !forecast.incompleto && forecast.plan.source === 'recurring') {
         return planned({ ...base, period: forecast.plan.period,
@@ -1127,6 +1171,24 @@ function refinaConsulta(
     // quer trocar o recorte, não zerá-lo.
     if (cat && filtro.categories?.includes(cat)) delete filtro.categories
     return planned({ ...base, filter: filtro }, `sem ${alvo}`)
+  }
+
+  if (rentalReceipts) {
+    const rentalSite = t.match(/^e\s+(?:(?:d[ao]|n[ao]|so)\s+)?((?:casa|apartamento|apto|kitnet|imovel)\s+[\p{L}\d][\p{L}\d\s.'-]*?)\s*[?.!]*$/u)?.[1]
+    if (rentalSite) {
+      const filter = { ...base.filter }
+      const known = state.transactions.find(t => t.type === 'income' && t.category === 'aluguel'
+        && normalizeName(t.origin) === rentalSite)?.origin
+      const name = known || sentenceCase(rentalSite)
+      if (known || isNumberedProperty(rentalSite)) {
+        delete filter.origin
+        filter.origins = [name]
+      } else {
+        delete filter.origins
+        filter.origin = rentalSite
+      }
+      return planned({ ...base, group: 'none', filter, label: `Total recebido - Aluguel · ${name}` }, `origem ${name}`)
+    }
   }
 
   // ---- restrição: "e só aluguel?", "e no Nubank?" -----------------------

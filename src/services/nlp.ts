@@ -4,7 +4,7 @@
 import { ParsedAction } from '../models/types'
 import { goalDeadlineFromMonths, monthYearLabel } from './goalFeasibility'
 import { DEFAULT_CATEGORIES, guessCategory } from '../data/categories'
-import { fmtBRL, fmtHours, fmtNum, fromISO, parseMoney, todayISO } from '../utils/format'
+import { fmtBRL, fmtHours, fmtNum, fromISO, MESES_PT_BR, parseMoney, todayISO } from '../utils/format'
 import { normalizeName, sentenceCase } from '../utils/text'
 import { normalizeNumberWords } from '../assistant/numbers'
 import { workDuration } from '../assistant/semantic/clock'
@@ -55,10 +55,64 @@ const MACHINE_FEE = /\b(?:taxa|aluguel|mensalidade)\s+d[ae]\s+maquininha\b/
 const BUSINESS_BUY = /^(?:paguei|comprei|gastei|quitei)\b/
 const BUSINESS_UNCERTAIN = /\b(?:nao|nunca|nem|se|vou|vai|iria|custa|custaria|orcamento|cotacao|prometeu|marcou|agendou|parcel[ae]\w*|fatura|credito|cartao|cada)\b/
 const BUSINESS_AMOUNT = new RegExp(String.raw`(?<![\p{L}\d.,-])(?:R\$\s*)?${NUM}(?:\s+${MOEDA}\b)?(?![\d.,]\d)`, 'giu')
-const BUSINESS_PAYER = /^\s*(?:(?:hoje|ontem|anteontem|ja)\s+)*(?:(?:a|o)\s+)?(?:(?:cliente)\s+)?([\p{L}\p{M}][\p{L}\p{M}'’ -]*?)\s+(?:me\s+)?pagou\s+(.+)$/iu
+const BUSINESS_PAYER = /^\s*(?:(?:hoje|ontem|anteontem|j[áa])\s+)*(?:(?:a|o)\s+)?(?:cliente\s+)?([\p{L}\p{M}][\p{L}\p{M}'’ -]*?)\s+(?:(?<self>me)\s+)?pagou\s+(?<payment>.+)$/iu
+const OWN_BUSINESS_RECEIPT = /\b(?:na\s+minha\s+conta|na\s+nossa\s+conta|no\s+meu\s+caixa|no\s+nosso\s+caixa|no\s+pix\s+d[eo]\s+meu\s+salao|(?:pra|para)\s+mim)\b/
+const OTHER_BUSINESS_RECIPIENT = /\b(?:(?:n[oa]\s+(?:pix|conta)\s+d[ao]|pra|para)\s+outr[oa]\s+(?:profissional|pessoa|salao)|(?:pra|para)\s+[ao]\s+(?!(?:manutencao|extensao|alongamento|aplicacao|atendimento|design|retorno|remocao)\b)\p{L}{2,})\b/u
+const NAMED_OTHER_BUSINESS_RECIPIENT = /\b(?:(?:pra|para)|(?:na\s+conta|no\s+[Pp]ix)\s+da)\s+(\p{Lu}\p{Ll}{1,})(?![\p{L}\p{M}])/u
+const RECIPIENT_EXCEPTIONS = new Set(['caixa', ...MESES_PT_BR.map(normalizeName)])
+const SERVICE_RECEIPT_PREFIX = /^(?:(?:no|via|por|pelo)\s+pix\s+|em\s+dinheiro\s+)?(?:d[aeo]|pela|pelo|por)\s+(?:(?:uma?|a|o)\s+)?(?:manutencao|extensao|alongamento|aplicacao|remocao|atendimentos?|design\s+de\s+sobrancelhas?)\b/
 
-export function parseBusinessEntry(input: string, readPayer: (name: string) => string | undefined): ParsedAction | undefined {
-  const bruto = input.trim().replace(/^(?:e|eu)\s+/i, '')
+export function businessPaymentRecipient(text: string): 'self' | 'other' | undefined {
+  const payer = text.match(BUSINESS_PAYER)
+  if (!payer?.groups?.payment) return undefined
+  const payment = normalizeName(payer.groups.payment)
+  const named = payer.groups.payment.match(NAMED_OTHER_BUSINESS_RECIPIENT)?.[1]
+  if (OTHER_BUSINESS_RECIPIENT.test(payment) || (named && !RECIPIENT_EXCEPTIONS.has(normalizeName(named)))) return 'other'
+  if (payer.groups.self || OWN_BUSINESS_RECEIPT.test(payment)) return 'self'
+}
+
+
+const BUSINESS_SERVICE_PER_UNIT = /^(?:fiz|atendi)\s+(\d{1,4}|dois|duas)\s+(?:atendimentos|clientes)\s+(?:por|a)\s+(?:r\$\s*)?(\d+(?:[.,]\d+)*)(?:\s+reais?)?\s+cada[.!]*$/
+
+export function parseBusinessServiceUnit(input: string): ParsedAction | undefined {
+  const unitService = normalizeName(input).trim().match(BUSINESS_SERVICE_PER_UNIT)
+  if (unitService) {
+    const count = /^(?:dois|duas)$/.test(unitService[1]) ? 2 : Number(unitService[1])
+    const amount = Math.round(count * parseMoney(unitService[2]) * 100) / 100
+    if (amount > 0) return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount, description: 'Atendimentos' }
+  }
+}
+
+const SALON_CREDIT_START = new RegExp(String.raw`^(?:em\s+)?(?:(?:eu|ja)\s+)*(?:recebi|recebemos|entrou|entraram|caiu|cairam|(?:a\s+)?maquininha\s+(?:depositou|repassou|creditou))\s+(?:r\$\s*)?${NUM}(?:\s+${MOEDA})?\s+`)
+const SALON_CREDIT_SUBJECT = /^(?:liquidos?\s+)?(?:de|do|da|dos|das|pel[ao]s?)\s+(atendimentos?|cilios|extensao\s+de\s+cilios|servicos?|vendas?(?:\s+de\s+produtos?)?|produtos?(?:\s+vendidos?)?)(?:\s+(?:liquidos?|na\s+(?:minha\s+)?conta|no\s+meu\s+caixa))*$/
+const FEE_AMOUNT = String.raw`(?:r\$\s*)?${NUM}(?:\s+${MOEDA})?`
+const MACHINE_DEDUCTION = String.raw`(?:liquidos?\s+d[aeo]|(?:ja\s+)?(?:descont(?:ad[oa]s?|ando|ou|aram)|tirando|retid[oa]s?))`
+const SALON_WITHHELD_FEE = [
+  new RegExp(String.raw`\b${MACHINE_DEDUCTION}\s+(?:(?:os?|as?)\s+)?${FEE_AMOUNT}\s+(?:d[ae]\s+taxa(?:\s+da\s+maquininha)?|da\s+maquininha)$`),
+  new RegExp(String.raw`\b${MACHINE_DEDUCTION}\s+(?:a\s+)?taxa(?:\s+da\s+maquininha)?\s+de\s+${FEE_AMOUNT}$`),
+  new RegExp(String.raw`\bdepois\s+da\s+maquininha\s+(?:descontar|reter)\s+${FEE_AMOUNT}(?:\s+de\s+taxa)?$`),
+  new RegExp(String.raw`\bja\s+com\s+${FEE_AMOUNT}\s+de\s+taxa(?:\s+da\s+maquininha)?\s+descontada$`),
+]
+
+export function parseBusinessNetReceipt(input: string): { action: Extract<ParsedAction, { kind: 'income' }>; withheldFee: number } | undefined {
+  const text = normalizeName(input).replace(/[.!]+$/, '').replace(/\s+e\s+tambem$/, '')
+  const credit = text.match(SALON_CREDIT_START)
+  if (!credit) return undefined
+  const detail = text.slice(credit[0].length)
+  const deduction = SALON_WITHHELD_FEE.map(pattern => detail.match(pattern)).find(Boolean)
+  if (!deduction || deduction.index === undefined) return undefined
+  const subject = detail.slice(0, deduction.index).replace(/[\s,;]+$/, '').match(SALON_CREDIT_SUBJECT)
+  const amount = parseMoney(credit[1])
+  const withheldFee = parseMoney(deduction[1])
+  if (!subject || !(amount > 0 && withheldFee > 0)) return undefined
+  const category = /^(?:venda|produto)/.test(subject[1]) ? BUSINESS_CATEGORIES.sale : BUSINESS_CATEGORIES.service
+  return { action: { kind: 'income', category, amount, reportedNet: true }, withheldFee }
+}
+
+export function parseBusinessEntry(input: string, readPayer: (name: string) => string | undefined, opts?: { receiptNeedsConfirmation?: boolean }): ParsedAction | undefined {
+  const bruto = input.trim()
+    .replace(/^(?:(?:e|eu|é|eh|tipo)\s+)+(?=(?:vendi|comprei|paguei|gastei|fiz|atendi)\b)/i, '')
+    .replace(/\s+n[ée][,.!]*$/i, '')
   const cada = normalizeNumberWords(bruto).text.match(SALAO_CADA)
   if (cada && SALAO_CONTAGEM.test(normalizeName(cada[3]).replace(/\s+(?:hoje|ontem|anteontem)$/, ''))) {
     const qtd = Number(cada[2]), preco = parseMoney(cada[4])
@@ -72,10 +126,12 @@ export function parseBusinessEntry(input: string, readPayer: (name: string) => s
   }
   const text = bruto.replace(SALAO_FORMA_DE_PAGAMENTO, '')
   const normalized = normalizeName(text)
+  const service = parseBusinessServiceUnit(normalized)
+  if (service) return service
   if (text.includes('?') || BUSINESS_UNCERTAIN.test(normalized)) return undefined
   const payer = text.match(BUSINESS_PAYER)
   // "A Carla pagou OS 60 QUE TAVA DEVENDO": é o fiado sendo pago — entrada.
-  const amountText = payer?.[2].replace(/^(?:os|as|o|a)\s+(?=(?:r\$\s*)?\d)/i, '')
+  const amountText = payer?.groups?.payment?.replace(/^(?:os|as|o|a)\s+(?=(?:r\$\s*)?\d)/i, '')
     .replace(/\s+(?:que\s+(?:ela\s+|ele\s+)?(?:tava|estava|ficou)\s+(?:me\s+)?devendo|que\s+(?:ela\s+|ele\s+)?(?:me\s+)?devia|do\s+fiado|da\s+d[íi]vida)\s*[.!]?$/i, '') ?? text
   const values = [...amountText.matchAll(BUSINESS_AMOUNT)].filter(m => {
     const after = normalizeName(amountText.slice((m.index ?? 0) + m[0].length))
@@ -94,9 +150,14 @@ export function parseBusinessEntry(input: string, readPayer: (name: string) => s
   const before = amountText.slice(0, match.index).trim()
   const after = amountText.slice((match.index ?? 0) + match[0].length).trim()
   const origin = payer && readPayer(payer[1])
-  if (origin && !before && (!after || /^(?:pela|pelo|por)\s+(?:(?:uma?|a|o)\s+)?(?:manuten|extens|alonga|atendimento)/.test(normalizeName(after))
-    || /^(?:hoje|ontem|anteontem)\b/i.test(after))) {
-    return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount, origin }
+  if (origin) {
+    const recipient = businessPaymentRecipient(text)
+    if (recipient === 'other') return undefined
+    const ownedService = (recipient === 'self' || opts?.receiptNeedsConfirmation) && /^(?:(?:os|as|o\s+valor\s+de|um\s+pix\s+de))?$/i.test(before)
+      && SERVICE_RECEIPT_PREFIX.test(normalizeName(after))
+    const direct = !before && (!after || /^(?:pela|pelo|por)\s+(?:(?:uma?|a|o)\s+)?(?:manuten|extens|alonga|atendimento)/.test(normalizeName(after))
+      || /^(?:hoje|ontem|anteontem)\b/i.test(after))
+    if (ownedService || direct) return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount, origin }
   }
   // A cliente no fim é ORIGEM, não descrição: "Extensão de cílios de na maria".
   const cliente = !origin && BUSINESS_SERVICE.test(normalized) ? after.match(SALAO_CLIENTE) : null
@@ -441,9 +502,26 @@ const SALE_REMAINDER = new RegExp(String.raw`^\s*[,;]?\s*(?:e\s+|mas\s+)?(?:aind
 const UNPAID_SALE = new RegExp(String.raw`${AFTER_UNIT_SALE}(?:(?:um[a]?|1|alguns|algumas|ningu[ée]m|(?:o\s+)?cliente|(?:a\s+)?cliente)\s+)?(?:(?:ainda\s+)?n[ãa]o\s+(?:(?:me\s+)?pag(?:ou|aram)|recebi|caiu|entrou)|(?:ainda\s+)?va(?:i|o|ão)\s+(?:me\s+)?pagar|s[óo]\s+recebo)(?![\wÀ-ÿ])[^.;!?]*?(?=\s+(?:e\s+)?(?:paguei|gastei|comprei|abasteci|vendi|recebi)\b|[.;!?]|$)`, 'i')
 export const UNIT_SALE_PENDING = /^a\s+venda\s+d[aeo]\s+[^.;!?]+\s+ficou\s+com\s+pagamento\s+pendente\b/i
 
-export function vendaPorUnidade(input: string): string {
+const UNPAID_UNIT_PURCHASE = new RegExp(String.raw`${AFTER_UNIT_SALE}(?:(?:eu|ainda|at[ée]\s+agora)\s+)*(?:n[ãa]o\s+(?:paguei|quitei|saiu(?:\s+do\s+caixa)?)|(?:s[óo]\s+)?vou\s+pagar|s[óo]\s+pago)(?![\wÀ-ÿ])[^.;!?]*?(?=\s+(?:e\s+)?(?:paguei|quitei|gastei|comprei|vendi|recebi)\b|[.;!?]|$)`, 'i')
+export const UNIT_PURCHASE_PENDING = /^a\s+compra\s+ficou\s+com\s+pagamento\s+pendente\b/i
+
+const UNIT_PURCHASE_LEAD = /^(?:(?:[ée]h?|tipo|ent[ãa]o)\s+)+(?=(?:(?:eu|hoje|hj|ontem|anteontem)\s+)*comprei\b)/i
+const PURCHASE_PAYMENT_HEAD = String.raw`${AFTER_UNIT_SALE}(?:j[áa]\s+)?(?:${ONLY_AMOUNT}\s+)?paguei(?![\wÀ-ÿ])`
+const PURCHASE_METHOD = String.raw`(?:no\s+pix|via\s+pix|em\s+dinheiro|(?:no|pelo)\s+(?:cart[ãa]o(?:\s+de\s+(?:cr[ée]dito|d[ée]bito))?|cr[ée]dito|d[ée]bito))`
+const PURCHASE_DATE = String.raw`(?:${RECEIPT_DAY}|(?:n[ao]\s+)?(?:segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)(?:-feira)?(?:\s+passad[oa])?(?![\wÀ-ÿ]))`
+const PURCHASE_NOT_CLEARED = /^\s*[,;]?\s*(?:mas|por[ée]m|s[óo]\s+que)\s+(?:ainda\s+)?n[ãa]o\s+saiu(?:\s+d[oa]\s+(?:(?:minha|nossa)\s+)?(?:caixa|conta))?(?=\s*(?:[,.;!?]|$)|\s+e\s+\p{L})/iu
+const PURCHASE_PAYMENT_END = String.raw`(?:\s+(?:mas\s+foi\s+)?(?<method>${PURCHASE_METHOD}))?(?:\s+(?:em\s+)?(?<date>${PURCHASE_DATE}))?(?:\s+n[ée](?![\wÀ-ÿ]))?`
+const PURCHASE_PAYMENT_TAIL = String.raw`(?=\s*(?:[.,;!]|$)|\s+(?:(?:e\s+)?(?:paguei|gastei|comprei|recebi|vendi)|(?:(?:e|mas)\s+)?(?:ficou\s+faltando|falta))\b|\s+(?:mas|por[ée]m|s[óo]\s+que)\s+(?:ainda\s+)?n[ãa]o\s+saiu\b)`
+const PURCHASE_DEPOSIT = new RegExp(String.raw`${PURCHASE_PAYMENT_HEAD}[,:]?\s+(?:${ONLY_AMOUNT}\s+)?(?:r\$\s*)?${NUM}(?:\s+${MOEDA}\b)?\s+de\s+(?:sinal|entrada)(?:\s+dessa\s+compra)?${PURCHASE_PAYMENT_END}${PURCHASE_PAYMENT_TAIL}`, 'i')
+const PURCHASE_PAID_IN_FULL = new RegExp(String.raw`${PURCHASE_PAYMENT_HEAD}(?![,:]\s*(?:r\$\s*)?\d)(?:\s+(?:tudo|o\s+total|integralmente|[àa]\s+vista))?${PURCHASE_PAYMENT_END}${PURCHASE_PAYMENT_TAIL}`, 'i')
+const PURCHASE_DEPOSIT_WITHOUT_AMOUNT = new RegExp(String.raw`${PURCHASE_PAYMENT_HEAD}\s+(?:o\s+sinal|a\s+entrada)${PURCHASE_PAYMENT_END}${PURCHASE_PAYMENT_TAIL}`, 'i')
+const PURCHASE_BALANCE_DUE = new RegExp(String.raw`^\s*(?:[,;]\s*)?(?:e\s+)?(?:ficou\s+faltando|falta(?:m|va|vam|ram)?)\s+(?:pagar\s+)?(?:r\$\s*)?${NUM}(?:\s+${MOEDA}\b)?${PURCHASE_PAYMENT_TAIL}`, 'i')
+export const UNIT_PURCHASE_DEPOSIT_UNCLEAR = /^o\s+valor\s+do\s+sinal\s+da\s+compra\s+precisa\s+ser\s+confirmado\b/i
+
+export function vendaPorUnidade(input: string, business = false): string {
   if (!/\b(?:cada|unidade|pe[çc]a|kg)\b/i.test(input)) return input
-  const m = normalizeNumberWords(input).text.match(UNIT_SALE)
+  const unitText = business ? input.replace(UNIT_PURCHASE_LEAD, '') : input
+  const m = normalizeNumberWords(unitText).text.match(UNIT_SALE)
   if (!m) return input
   const [, prefix, verb, quantity, item, unitPrice, tail] = m
   const total = Math.round(parseNum(quantity) * parseNum(unitPrice) * 100) / 100
@@ -464,6 +542,23 @@ export function vendaPorUnidade(input: string): string {
     const unpaid = tail.match(UNPAID_SALE)
     if (unpaid) return pending + tail.slice(unpaid[0].length)
     if (SALE_REMAINDER.test(tail)) return pending + tail.replace(SALE_REMAINDER, '')
+  }
+  if (business && /^comprei$/i.test(verb)) {
+    const unpaid = tail.match(UNPAID_UNIT_PURCHASE)
+    if (unpaid) return 'a compra ficou com pagamento pendente' + tail.slice(unpaid[0].length)
+    const deposit = tail.match(PURCHASE_DEPOSIT)
+    const fullPayment = deposit ? null : tail.match(PURCHASE_PAID_IN_FULL)
+    const missingDeposit = deposit || fullPayment ? null : tail.match(PURCHASE_DEPOSIT_WITHOUT_AMOUNT)
+    const payment = deposit || fullPayment || missingDeposit
+    if (payment) {
+      const paid = deposit ? parseNum(deposit[1]) : total
+      const { date, method } = payment.groups || {}
+      const remainder = tail.slice(payment[0].length)
+      if (PURCHASE_NOT_CLEARED.test(remainder)) return 'a compra ficou com pagamento pendente' + remainder.replace(PURCHASE_NOT_CLEARED, '')
+      const rest = deposit || missingDeposit ? remainder.replace(PURCHASE_BALANCE_DUE, '') : remainder
+      if (missingDeposit || !(paid > 0 && paid <= total)) return 'o valor do sinal da compra precisa ser confirmado' + rest
+      return `${date ? `${date} ` : prefix}${verb} ${item.trim()} por ${String(paid).replace('.', ',')}${method ? ` ${method}` : ''}${rest}`
+    }
   }
   // "...E 2 TORTAS A 50": o próximo item da mesma lista, no mesmo formato. O
   // preço "a 50" segue o "cada" do primeiro; sem isto, a descrição engolia o

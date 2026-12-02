@@ -90,7 +90,7 @@ const temChavePerigosa = (o: any, depth = 0): boolean => {
 }
 
 const TX_TYPES: TxType[] = ['income', 'expense', 'saving', 'financed-cash-inflow']
-const STATUSES = ['pending', 'paid', 'cancelled', 'active', 'settled', 'done', 'open']
+const STATUSES = ['pending', 'paid', 'cancelled', 'active', 'settled', 'done', 'open', 'overdue']
 
 const strOf = (v: any, max: number): string | undefined => {
   if (typeof v !== 'string') return undefined
@@ -231,7 +231,7 @@ function validateFilter(bruto: any, state: AppState): QueryFilter | QueryErrorCo
   if (perfil) out.profileAtCreation = perfil
 
   if (raw.status !== undefined) {
-    const arr = (Array.isArray(raw.status) ? raw.status : [raw.status]).slice(0, 7)
+    const arr = (Array.isArray(raw.status) ? raw.status : [raw.status]).slice(0, STATUSES.length)
     const ok = arr.filter((s: any) => STATUSES.includes(s))
     if (!ok.length) return 'bad-filter'
     out.status = ok as QueryFilter['status']
@@ -346,6 +346,9 @@ export function validateQueryPlan(
 
   const filter = validateFilter(raw.filter, state)
   if (typeof filter === 'string') return { ok: false, code: filter }
+  if (filter.status?.includes('overdue') && (source !== 'recurring' || !filter.plannedOnly || state.settings.profile !== 'autonomo')) {
+    return { ok: false, code: 'bad-filter', detail: 'overdue' }
+  }
 
   const limitRaw = numOf(raw.limit)
   const limit = limitRaw === undefined
@@ -353,7 +356,9 @@ export function validateQueryPlan(
     : Math.min(Math.max(Math.round(limitRaw), 1), MAX_GROUPS)
 
   const shareBase = raw.shareBase === 'income' || raw.shareBase === 'expense' || raw.shareBase === 'same'
-    ? raw.shareBase : undefined
+    ? raw.shareBase
+    : raw.shareBase === 'salary' && state.settings.profile === 'clt' && source === 'transactions' && metric === 'share'
+      ? raw.shareBase : undefined
 
   return {
     ok: true,

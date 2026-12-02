@@ -30,6 +30,7 @@ import { addDays, fmtBRL, fromISO, parseMoney, todayISO, toISO } from '../../uti
 import { normalizeName, sentenceCase, singularDoServico } from '../../utils/text'
 import { isBusiness, isDriver } from '../../services/profile'
 import { spokenPayerName } from '../clauses'
+import { NUMBER_WORD_RE, wordsToNumber } from '../numbers'
 import { buildPersonalModel, adaptiveEnabled } from '../personalModel'
 import { pareceChegada, pedeProximaEntrada } from '../arrival'
 import { COMBUSTIVEL_POR_DIA_TRABALHADO, DIAS_DE_CORRIDA, DIA_TIPICO, PEDE_ALVO, PEDE_DIAS_TRABALHADOS, PEDE_HODOMETRO, PEDE_HORARIO, PEDE_MINIMO_POR_KM, PEDE_PREJUIZO_DE_RODAR, PRECO_DO_LITRO } from '../driverInsights'
@@ -805,8 +806,8 @@ function extrairExclusoes(t: string): { valores: string[]; matched: string } | u
 /** Substantivos de FONTE — os mesmos de `clauses.ts`, menos os que são categoria. */
 const ORIGEM_NOUNS = 'casa|cliente|empresa|loja|apart(?:amento)?|kitnet|kitinete|sala|ponto|unidade|inquilin[oa]|contrato'
 
-function extrairOrigem(t: string): { valor: string; matched: string } | undefined {
-  const re = new RegExp(String.raw`\b(?:d?[ao]s?\s+)?((?:${ORIGEM_NOUNS})\s+([\w\d]+))`, 'i')
+function extrairOrigem(t: string, nouns: string): { valor: string; matched: string } | undefined {
+  const re = new RegExp(String.raw`\b(?:d?[ao]s?\s+)?((?:${nouns})\s+([\w\d]+))`, 'i')
   const m = t.match(re)
   if (!m) return undefined
   // O identificador precisa identificar: número, ou palavra própria. Sem isso,
@@ -1018,6 +1019,70 @@ function citaNomeDoUsuario(state: AppState, t: string): boolean {
   })
 }
 
+const SALARY_RECEIPT_VERB = String.raw`(?:recebi|ganhei|entrou|caiu|foi\s+(?:pago|depositado))`
+const SALARY_TOPIC = String.raw`(?:de\s+|do\s+(?:meu\s+)?)salario\b`
+const SALARY_AMOUNT_QUESTION = new RegExp(
+  String.raw`^((?:e\s+)?)(?:quanto\s+(?:que\s+)?(?:(?:eu\s+)?${SALARY_RECEIPT_VERB}\s+${SALARY_TOPIC}|${SALARY_TOPIC}\s+${SALARY_RECEIPT_VERB})|(?:qual\s+(?:foi\s+)?o\s+)?total\s+${SALARY_TOPIC}\s+recebido)\b`,
+)
+const EXPLICIT_SHARE_QUESTION = /\b(?:represent\w*|proporcao|percentual|porcentagem)\b|%/
+
+const RENT_RANK_VERB = String.raw`(?:rende|rendeu|rendem|renderam|deu|deram|trouxe|trouxeram|recebi)`
+const RENT_RANK_QUESTION = new RegExp(String.raw`^((?:e\s+)?)(?:qual|quais|que)\s+(?:(?:foi\s+)?(?:o|os|dos|dentre\s+os)\s+)?alugue(?:l|is)\s+(?:(?:que|eu|me)\s+)*(?:${RENT_RANK_VERB}\s+(?:a\s+)?(mais|menos)|(mais|menos)\s+(?:me\s+)?${RENT_RANK_VERB})\b`)
+const RENT_RANK_CATEGORY = /^((?:e\s+)?de\s+quem\s+(?:eu\s+)?recebi\s+(?:mais|menos)\s+de\s+)aluguel\b(?!\s+d[aeo]\s+)/
+
+const RENT_TOTAL_CATEGORY = /^((?:e\s+)?quanto\s+(?:que\s+)?(?:eu\s+)?(?:recebi|recebemos|ganhei|entrou|entraram)\s+de\s+)aluguel\b(?!\s+d[aeo]s?\s+)/
+
+const PROPERTY_KIND = String.raw`(?:casa|apartamento|apto|kitnet|kitinete|imovel)`
+const NUMBERED_PROPERTY = new RegExp(String.raw`^${PROPERTY_KIND}\s+\d{1,4}$`)
+
+export const isNumberedProperty = (origin: string): boolean => NUMBERED_PROPERTY.test(normalizeName(origin))
+
+const PROPERTY_NUMBER_END = String.raw`(?=\s*(?:[?.!,;]|$)|\s+(?:n[oe]ss[eo]|n[oe]st[eo]|est[ea]|ess[ea]|hoje|ontem|anteontem|no\s+mes|mes\s+passado|em|e\s+(?:d[aoe]|quanto|qual)|me\s+rendeu|rendeu|caiu|entrou)\b)`
+const SPOKEN_PROPERTY_NUMBER = new RegExp(String.raw`\b(${PROPERTY_KIND})\s+(?:numero\s+)?(\d{1,4}|${NUMBER_WORD_RE.source}(?:\s+e\s+${NUMBER_WORD_RE.source}){0,2})${PROPERTY_NUMBER_END}`, 'gi')
+const PROPERTY_RECEIPT_QUESTION = new RegExp(String.raw`^((?:e\s+)?quanto(?:\s+que)?)\s+(?:[oa]|d[ao])\s+(${PROPERTY_KIND}\s+\d{1,4})\s+(?:(?:me\s+)?rendeu|caiu|entrou)\b`)
+const RENT_FROM_PROPERTY = new RegExp(String.raw`^((?:e\s+)?quanto(?:\s+que)?)(?:\s+eu)?\s+(?:recebi|recebemos|entrou|entraram|ganhei|caiu)\s+de\s+alugue(?:l|is)\s+(?=d[ao]\s+${PROPERTY_KIND}\s+[\p{L}\d])`, 'u')
+
+/** Só troca por algarismo quando o histórico confirma a origem numerada. */
+export function normalizePropertyNumber(state: AppState, text: string): string {
+  if (text.search(SPOKEN_PROPERTY_NUMBER) < 0) return text
+  const origins = new Set(state.transactions.filter(t => t.type === 'income' && t.origin).map(t => normalizeName(t.origin)))
+  return text.replace(SPOKEN_PROPERTY_NUMBER, (said, kind: string, number: string) => {
+    if (origins.has(normalizeName(said))) return said
+    const value = /^\d+$/.test(number) ? Number(number) : wordsToNumber(number.split(/\s+/))
+    const origin = `${kind} ${value}`
+    return value && origins.has(origin) ? origin : said
+  })
+}
+
+const PENDING_RENT_QUERY = /^(?:e\s+)?(?:(?:qual|quais|que)(?:\s+d(?:os|e))?\s+)?alugue(?:l|is)\s+(?:(?:esta|estao|ta|tao|ficou|ficaram)\s+)?(?:(?<expected>a\s+receber|faltam?\s+(?:receber|entrar))|pendentes?|em\s+aberto|(?:ainda\s+)?nao\s+(?:recebi|recebemos|caiu|cairam|entrou|entraram))\b/
+
+const OVERDUE_RENT_QUERY = /^(?:e\s+)?(?:(?:qual|quais|que)(?:\s+d(?:os|e))?\s+|quanto\s+(?:tem|ha|tenho)\s+de\s+|qual\s+(?:o\s+)?valor\s+d(?:o|os|e)\s+)?alugue(?:l|is)\s+(?:(?:esta|estao|ta|tao|ficou|ficaram)\s+)?(?:atrasados?|em\s+atraso|vencidos?(?:\s+sem\s+receber)?|pass(?:ou|aram)\s+do\s+vencimento|vence(?:u|ram)\s+e\s+(?:ainda\s+)?nao\s+(?:recebi|recebemos|caiu|cairam|entrou|entraram))\b/
+
+function planPendingRent(text: string, today: string): PlannedQuery | undefined {
+  const overdue = text.match(OVERDUE_RENT_QUERY)
+  const pending = overdue || text.match(PENDING_RENT_QUERY)
+  if (!pending) return undefined
+  const tail = text.slice(pending[0].length).replace(/[?.!]+$/, '').trim()
+  const parsed = parsePeriod(tail, today)
+  const remaining = parsed ? tail.replace(normalizeName(parsed.span || parsed.matched), ' ').trim() : tail
+  if (remaining && !/^(?:n[oa]|em)$/.test(remaining)) return undefined
+  const recent: QueryPeriod = { from: addDays(today, -62), to: today, label: 'nos últimos 62 dias', grain: 'range' }
+  const period = overdue && (!parsed || tail === 'hoje') ? recent : parsed?.period || currentMonthToDate(today)
+  const expected = !!pending.groups?.expected
+  const withinCurrentMonth = period.grain === 'month' && period.from.slice(0, 7) === today.slice(0, 7)
+  const window = expected && withinCurrentMonth ? { ...period, to: monthPeriod(today, 0, today).to }
+    : !expected && period.from <= today && period.to > today ? { ...period, to: today } : period
+  return {
+    plan: {
+      version: QUERY_DSL_VERSION, source: 'recurring', field: 'amount', period: window,
+      filter: { txType: ['income'], categories: ['aluguel'], plannedOnly: true, ...(overdue ? { status: ['overdue'] } : {}) },
+      metric: 'sum', group: 'origin', limit: 8,
+      label: overdue ? 'Aluguéis em atraso' : expected ? 'Aluguéis a receber' : 'Aluguéis pendentes',
+    },
+    recognized: [overdue ? 'aluguéis vencidos em aberto' : 'previsão de aluguéis em aberto'], confidence: 'high', beyondLegacy: true,
+  }
+}
+
 export function planQuery(state: AppState, input: string, ctx: PlanContext = {}): PlannedQuery | null {
   const planned = planQueryInner(state, input, ctx)
   if (!planned) return null
@@ -1029,10 +1094,36 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
 
 function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): PlannedQuery | null {
   const hoje = ctx.today || todayISO()
+  if (state.settings.profile === 'autonomo' && /\balugu(?:el|[eé]is)\b/i.test(input)) {
+    const pendingRent = planPendingRent(normalizeQuery(input), hoje)
+    if (pendingRent) return pendingRent
+  }
   if (!looksLikeDataQuestion(input)) return null
 
   const driver = isDriver(state.settings)
-  const normalized = normalizeQuery(input)
+  let normalized = normalizeQuery(input)
+  // “De salário” identifica a categoria quando a pergunta pede o crédito recebido.
+  const salaryAsCategory = state.settings.profile === 'clt' && !EXPLICIT_SHARE_QUESTION.test(normalized)
+    && SALARY_AMOUNT_QUESTION.test(normalized)
+  if (salaryAsCategory) normalized = normalized.replace(SALARY_AMOUNT_QUESTION, '$1quanto recebi de salario')
+  const rentalByName = state.settings.profile === 'autonomo' && RENT_FROM_PROPERTY.test(normalized)
+  if (rentalByName) normalized = normalized.replace(RENT_FROM_PROPERTY, '$1 recebi ')
+  if (state.settings.profile === 'autonomo') {
+    normalized = normalizePropertyNumber(state, normalized).replace(PROPERTY_RECEIPT_QUESTION,
+      (_match, lead: string, origin: string) => `${lead} recebi ${/^(?:casa|kitnet|kitinete) /.test(origin) ? 'da' : 'do'} ${origin}`)
+    if (!GASTO.test(normalized)) normalized = normalized.replace(RENT_RANK_QUESTION,
+      (_match, lead: string, after?: string, before?: string) => `${lead}de quem recebi ${after || before} de alugueis`)
+      .replace(RENT_RANK_CATEGORY, '$1alugueis')
+    if (/\b(?:recebi|entrou|entraram|caiu|ganhei)\b/.test(normalized)) {
+      normalized = normalized.replace(/\bde\s+cada\s+aluguel\b/, 'de alugueis por origem')
+        .replace(RENT_TOTAL_CATEGORY, '$1alugueis')
+    }
+  }
+  if (state.settings.profile === 'clt' && /\b(?:paguei|gastei)\b/.test(normalized)) {
+    const fixedNames = new Set((state.recurring || []).filter(r => r.kind !== 'income').map(r => normalizeName(r.name)))
+    normalized = normalized.replace(/\b(?:a\s+)?conta\s+d[aeo]\s+(luz|agua|energia|internet)\b/g, (match, name: string) =>
+      fixedNames.has(name) ? name : match)
+  }
   if (isBusiness(state.settings)) {
     const business = planBusinessQuery(normalized, hoje)
     if (business) return business
@@ -1158,7 +1249,7 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
   // denominador no texto fazia o leitor de verbo classificar a pergunta inteira
   // como receita — e a resposta era 100%, aritmeticamente impecável e inútil.
   // "Do que eu FATURO", "do que eu ganho": o mesmo denominador, dito com verbo.
-  const baseProporcao = t0.match(/\bd[aeo]s?\s+(?:minhas?\s+|meus?\s+)?(?:receitas?|entradas?|renda|faturamento|ganhos|salario)\b|\bd[aeo]\s+que\s+(?:eu\s+)?(?:faturo|ganho|recebo|tiro|fa[cç]o)\b/)
+  const baseProporcao = salaryAsCategory ? null : t0.match(/\bd[aeo]s?\s+(?:minhas?\s+|meus?\s+)?(?:receitas?|entradas?|renda|faturamento|ganhos|salario)\b|\bd[aeo]\s+que\s+(?:eu\s+)?(?:faturo|ganho|recebo|tiro|fa[cç]o)\b/)
   if (baseProporcao) rest.consome(baseProporcao[0])
 
   // ---- 2/3/4) métrica, fonte e agrupamento -------------------------------
@@ -1432,10 +1523,15 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
     recognized.push(`sem ${excluir.valor}`)
   }
 
-  const origem = extrairOrigem(rest.texto)
-  const payerNames = source === 'transactions' && tipoAlvo === 'income' ? exactPayers(state, rest.texto) : undefined
-  const saidPayers = payerNames?.names.length === 1 && normalizeName(payerNames.names[0]) === origem?.valor ? undefined : payerNames
-  const origens = [...rest.texto.matchAll(new RegExp(String.raw`\b(?:d?[ao]s?\s+)?((?:${ORIGEM_NOUNS})\s+[\w\d]+)`, 'gi'))]
+  const autonomousIncome = state.settings.profile === 'autonomo' && source === 'transactions' && tipoAlvo === 'income'
+  const originNouns = autonomousIncome ? `${ORIGEM_NOUNS}|apto|imovel` : ORIGEM_NOUNS
+  const origem = extrairOrigem(rest.texto, originNouns)
+  const payerText = autonomousIncome && periodoExplicito ? rest.texto.replace(/\s+(?:no|na|em)\s*$/, '') : rest.texto
+  const payerNames = source === 'transactions' && tipoAlvo === 'income' ? exactPayers(state, payerText) : undefined
+  const numberedProperty = autonomousIncome && !!origem && isNumberedProperty(origem.valor)
+  const saidPayers = !numberedProperty && payerNames?.names.length === 1 && normalizeName(payerNames.names[0]) === origem?.valor
+    ? undefined : payerNames
+  const origens = [...rest.texto.matchAll(new RegExp(String.raw`\b(?:d?[ao]s?\s+)?((?:${originNouns})\s+[\w\d]+)`, 'gi'))]
     .map(m => ({ valor: m[1], matched: m[0] }))
     .filter((v, i, a) => a.findIndex(x => normalizeName(x.valor) === normalizeName(v.valor)) === i)
   if (saidPayers) {
@@ -1456,7 +1552,8 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
     recognized.push(`origens ${origens.map(o => o.valor).join(', ')}`)
   } else if (origem) {
     rest.consome(origem.matched)
-    filter.origin = origem.valor
+    if (numberedProperty) filter.origins = [sentenceCase(origem.valor)]
+    else filter.origin = origem.valor
     recognized.push(`origem ${origem.valor}`)
   }
 
@@ -1567,12 +1664,24 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
     incompleto = alvo.literal
   } else if (alvo) {
     rest.consome(alvo.matched)
+    // No CLT, “foi para o mercado” identifica o mesmo destino que “no mercado”.
+    // Preserve o artigo quando ele faz parte de um nome no histórico.
+    const destinoComArtigo = state.settings.profile === 'clt' && source === 'transactions' && tipoAlvo === 'expense'
+      && /^(?:para|pra)\s+(?:o|a|os|as)\s+/.test(alvo.matched)
+    let literal = alvo.literal
+    if (destinoComArtigo) {
+      const nomeComArtigo = new RegExp(`(?:^|\\s)${escapaRegex(literal)}(?=\\s|$)`)
+      const temNomeCompleto = state.transactions.some(tx => tx.type === tipoAlvo
+        && (nomeComArtigo.test(normalizeName(tx.description)) || nomeComArtigo.test(normalizeName(tx.origin))))
+      if (!temNomeCompleto) literal = literal.replace(/^(?:o|a|os|as)\s+/, '')
+    }
     // Nome de CONTA FIXA cadastrada é entidade, não palavra de categoria:
     // "quanto gastei de luz esse ano" respondia o total de Casa (a reforma do
     // telhado) porque "luz" está na lista genérica de Casa. Os pagamentos
     // confirmados da conta levam o nome dela na descrição.
     const contaFixa = (state.recurring || []).some(r => r && r.kind !== 'income' && normalizeName(r.name) === normalizeName(alvo.valor))
-    const porLista = contaFixa ? undefined : resolverCategoria(state, alvo.valor, tipoAlvo, /^(?:no|na|nos|nas)\s/.test(alvo.matched.trim()))
+    const porLista = contaFixa ? undefined : resolverCategoria(state, alvo.valor, tipoAlvo,
+      destinoComArtigo || /^(?:no|na|nos|nas)\s/.test(alvo.matched.trim()))
     // "Quanto gastei de IFOOD": a palavra está na lista de Alimentação, mas o
     // usuário nomeou o que ele mesmo grava na descrição. Com o nome no
     // histórico dele, o filtro é de texto (regra 41) e a categoria fica de
@@ -1598,7 +1707,7 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
     } else {
       // A busca vai pelo LITERAL que o usuário escreveu, não pela versão
       // podada — ver o comentário em `extrairAlvo`.
-      filter.text = alvo.literal
+      filter.text = literal
       // Segunda tentativa, só se a busca literal não achar nada, e SÓ com
       // evidência no histórico dele: o motorista que fala "suco" tem
       // "Combustível" gravado na descrição.
@@ -1618,7 +1727,7 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
         // conta ou item ("IPTU", "luz") é texto: lido pela categoria, "quanto
         // paguei de IPTU" mostrava a reforma do telhado como "o último".
         || (contaFixa ? undefined : noHistorico ? porLista : classeDeCombustivel(state, alvo.valor, tipoAlvo))
-      recognized.push(`texto "${alvo.literal}"`)
+      recognized.push(`texto "${literal}"`)
     }
   } else if (source === 'transactions' && !filter.origin && !filter.origins) {
     const solta = categoriaSolta(state, rest.texto, tipoAlvo)
@@ -1626,6 +1735,15 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
       filter.categories = [solta.id]
       rest.consome(normalizeName(solta.nome))
       recognized.push(`categoria ${solta.nome}`)
+    }
+  }
+
+  if (rentalByName && source === 'transactions') {
+    if (filter.origin || filter.origins?.length) {
+      filter.categories = ['aluguel']
+      recognized.push('categoria Aluguéis')
+    } else {
+      incompleto = 'origem do aluguel'
     }
   }
 
@@ -1767,7 +1885,9 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
     else if (/\bmenor\b|\bmenos\b/.test(t0)) order = 'value-asc'
   }
 
-  const shareBase: AssistantQueryPlan['shareBase'] = baseProporcao ? 'income' : 'same'
+  const salaryShare = state.settings.profile === 'clt' && source === 'transactions' && metric === 'share'
+    && /\bsalario$/.test(baseProporcao?.[0] || '')
+  const shareBase: AssistantQueryPlan['shareBase'] = salaryShare ? 'salary' : baseProporcao ? 'income' : 'same'
 
   let limiteLista: number | undefined
   if (limiteValor) {

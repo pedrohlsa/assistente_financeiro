@@ -8717,3 +8717,221 @@ Dúvidas para o dono: "adiar fatura" quer dizer pagar depois (a fatura fica em a
 - Os 12 casos falharam antes da correção. A varredura de 72 consultas conferiu períodos sem dados, com dados parciais e com todos os dias preenchidos.
 - Oito sondagens adicionais em 01/01/2027 e 29/02/2028 passaram. Foram conferidos os totais na virada do ano, no dia bissexto e com resultado apurado igual a zero.
 - O caso ZV manteve a soma de R$ 466,00 e explicita que o dia 22 estava sem registro. O caso UG passou a conferir os quilômetros e a cobertura conforme os dias com registro em cada data da matriz.
+
+### Recorrência declarada por ditado (`KA`)
+
+- “O aluguel da casa 1 é 1800 por mês” e “o aluguel da casa 1 cai todo dia dez no valor de 1850” perguntavam o que ocorreu com o valor. Agora orientam a cadastrar a previsão no Planejamento.
+- “É tipo o aluguel da casa dois é mil e duzentos reais por mês né” e “meu aluguel do salão é oitocentos por mês” criavam propostas de despesa. Agora explicam que são previsões e não propõem lançamento.
+- “Meu salario é tres mil e duzentos reais todo mês” e “é tipo a internet custa noventa vírgula noventa reais por mês né” caíam na ajuda. Agora recebem a mesma orientação de recorrência.
+
+### Quantidades no salão (`KB`)
+
+- “Fiz 3 atendimentos e vendi 2 kits hoje” propunha duas receitas, de R$ 3 e R$ 2. O assistente agora pede o valor total recebido.
+- A mesma orientação vale para “vendi tres kits ontem né”, “tipo atendi duas clientes hoje” e “ontem fiz três atendimentos”. Uma despesa real na mesma fala é preservada.
+- “Atendi 3 clientes, 450” e “vendi 2 kits a 25 reais cada” continuam propondo R$ 450 e R$ 50, respectivamente.
+
+### Preço ditado com “cento” (`KC`)
+
+- “Fiz manutenção de cílios por cento e vinte e vendi escovinha por doze vírgula oitenta” propunha R$ 20 no serviço. Agora propõe R$ 120 no serviço e mantém R$ 12,80 na venda.
+- “Comprei cola pro salão por cento e trinta reais ontem” e “vendi um sérum por cento e cinquenta reais” preservam a centena. O teste de R$ 325 por extenso continua igual.
+
+### Muletas no ditado do salão (`KD`)
+
+- “É tipo vendi um kit por doze e oitenta né” ia para Vendas pessoais. Com ou sem muleta, a mesma venda agora vai para Venda de produtos com R$ 12,80.
+- As variações de venda de escovinha, compra de cola e extensão de cílios conferem o valor em centavos e as categorias do salão.
+
+### Pagador antes do valor no ditado de receita (`KE`)
+
+- “Recebi da Ana trezentos e vinte e cinco reais pelo site ontem” caía na ajuda ou perdia o nome da cliente. Agora propõe receita de R$ 325, com origem Ana e a data de ontem.
+- Variações com centavos, outro pagador e datas relativas exercitam a mesma leitura. As formas no futuro ou negadas ficam sem movimentação.
+
+### Comandos de agenda no salão (`KF`)
+
+- “Agenda a Ana amanhã às 15 horas para cílios” agora indica onde agendar. Variações com valor combinado, remarcação e cancelamento também apontam para a Agenda, sem gerar movimentação ou alterar horário.
+- Um gasto real de R$ 45 com cola, ditado no mesmo turno, continua disponível para confirmação.
+
+### Perguntas sobre a agenda do salão (`KG`)
+
+- “Tenho alguém marcado pra amanhã” e “quantos atendimentos tão agendados pra hoje” consultam os horários agendados do dia. A pergunta de sim ou não começa com a resposta.
+- “Que atendimento tenho na agenda amanhã” lista cliente, serviço e horário em ordem. Cancelados e concluídos ficam fora da lista de agendados. A consulta não altera a agenda, o extrato ou a proposta anterior.
+
+### Aluguéis por origem (`KI`)
+
+- “Quanto entrou de cada aluguel no mês passado” e “quanto recebi de cada aluguel mês passado né” procuravam um texto literal no extrato. Agora listam as receitas de aluguel por origem, sem misturar serviços, salário ou o aluguel pago pelo próprio usuário.
+
+### Refinar o aluguel por imóvel em outro turno (`KJ`)
+
+- Após “quanto eu recebi de aluguel este mês”, “e da casa 2” conserva o período e a categoria e filtra a origem Casa 2. A outra receita com a mesma origem fica fora.
+- “E do apartamento 3” informa falta de lançamento quando não há aluguel registrado dessa origem.
+
+### Conta fixa que ainda vai ser paga (`KL`)
+
+- “Preciso pagar oitenta da internet amanhã” e as formas com luz, aluguel, centavos e “tenho que pagar” orientam a acompanhar a previsão no Planejamento.
+- “Paguei oitenta e vinte na internet ontem né” continua propondo o pagamento já feito. Em mensagem mista, só o gasto já realizado entra na proposta.
+
+### Data da conta e data do pagamento (`KM`)
+
+- “Paguei a conta de luz que chegou ontem 180” não retroage o pagamento para a chegada da conta. Mantém o valor e usa hoje quando não há outra data para o pagamento.
+- A asserção confere a data salva após confirmação. A mesma proteção vale para vencimento em “quitei o aluguel que vence dia quinze” e preserva “paguei ontem” quando o pagamento tem uma data própria.
+
+### Cliente que fez um Pix (`KN`)
+
+- “A cliente Ana me fez um Pix de trinta vírgula cinquenta reais” antes caía na ajuda. Agora propõe o recebimento de R$ 30,50 com a origem. Também são cobertos centavos implícitos, valor inteiro, negação e futuro.
+
+### Conta de luz cadastrada e pagamentos reais (`KO`)
+
+- “Quanto paguei de conta de luz este mês” lê a conta cadastrada Luz e encontra seu pagamento confirmado. O valor cadastrado da próxima cobrança e outros gastos de Casa ficam fora.
+- Se a conta Água existe e seu pagamento está pendente, a resposta explica a pendência e mantém o extrato intacto.
+
+### Preço unitário com quantidade curta no ditado (KP)
+
+- “Vendi duas escovinhas a doze e oitenta cada” lançava o preço de uma unidade. Agora propõe R$ 25,60. Uma compra de duas colas de R$ 10 dá R$ 20.
+- A mesma leitura funciona com muleta no começo. A venda ainda não paga continua fora do extrato.
+- “Fiz três atendimentos por cem reais cada” propõe R$ 300, com a categoria Atendimentos.
+
+### Identificadores ditados de imóvel (KQ)
+
+- “Recebi mil e duzentos da casa dois e mil e duzentos da casa três” antes perdia um recebimento e inventava o nome Casa 2200. Agora preserva as duas entradas de R$ 1.200 e seus imóveis.
+- Variações com centavos e nomes numerados diferentes exercitam o mesmo pareamento.
+
+### Compra por unidade ainda não paga no salão (PAA)
+
+- “Comprei tres colas de vinte reais cada não paguei ainda” propunha R$ 60 de despesa. Agora informa que o pagamento está pendente, inclusive com “ainda não saiu do caixa” e “só pago semana que vem”.
+- “Comprei 2 pincéis a 8,50 cada vou pagar na sexta” chegava a propor R$ 17 na sexta anterior. Agora a previsão fica fora do extrato.
+- Em “comprei dois séruns a 30 cada e não paguei ainda e recebi 180 de cílios hoje”, a compra fica pendente e só os R$ 180 recebidos seguem para confirmação. Compras unitárias sem indicação de pendência mantêm o total.
+
+### Pagamentos de contas em datas distintas na mesma frase (PAB)
+
+- “Paguei 80 na internet ontem e 80 no telefone hoje” perdia o telefone. Por extenso, “paguei oitenta na internet ontem e oitenta no telefone hoje né” propunha ambos para ontem. Agora os dois R$ 80 aparecem com seus próprios dias.
+- “Paguei oitenta e cinquenta da internet ontem e setenta e trinta da luz hoje” mantém R$ 80,50 e R$ 70,30, na ordem. Há casos com o dia antes do valor, com vírgula, com “mais” e com três contas.
+- “Paguei 80 na internet ontem e 80 no telefone amanhã” mantém a internet e pergunta a data do segundo pagamento. A negação ou a intenção explícita deixam o telefone de fora.
+
+### Salário depositado pela empresa (PAC)
+
+- “A empresa depositou meu salário ontem dois mil e setecentos reais” caía na ajuda. Agora propõe R$ 2.700 de salário para ontem. Foram cobertos empresa, firma, RH, empregador, frase passiva, valor antes da categoria, centavos e data antes ou depois do lançamento.
+- “A empresa ainda não depositou meu salário de 2700” e a forma com “n” propunham receita de R$ 2.700. Agora explicam a pendência. O mesmo vale para “ainda não caiu na conta” e “só cai amanhã”.
+- “A empresa depositou meu salário ontem 2700 mas só entrou 2000” mantém os dois valores fora da proposta e pergunta qual crédito realmente entrou e quando.
+- “A firma me depositou o salário da minha irmã” deixava R$ 2.700 em Salário. Agora explica que o salário é de outra pessoa.
+- A correção “na verdade foi dois mil e quinhentos” mantém a categoria e o dia. A consulta do caixa só encontra R$ 2.500 após confirmação.
+
+### Total de salário em reais no CLT (PAD)
+
+- “Quanto recebi de salário ontem”, “quanto de salário entrou ontem” e “me diz qnto caiu de salário ontem” devolviam participação de 100% sobre todas as entradas. Agora somam somente Salário, dentro do dia pedido.
+- Com R$ 2.500 de salário e R$ 120 de freela no dia, a resposta traz R$ 2.500. “E anteontem” preserva o filtro e encontra os R$ 1.750 daquela data.
+- “Quanto meu salário representa do que eu recebi ontem” continua sendo uma pergunta de participação e retorna 95,4%. Sem salário registrado, a resposta informa a falta de entrada.
+
+### Sinal e quitação em compras por unidade no salão (PAE)
+
+- “Comprei 2 tintas a 19 cada e paguei 20 de sinal” propunha R$ 38 mais R$ 20. Agora propõe só R$ 20 de tintas. O reconhecimento inclui “de entrada”, centavos ditados e a data efetiva do pagamento.
+- “Comprei 2 colas a 30 cada e paguei 30 de entrada e ficou faltando 30” lança somente o desembolso de R$ 30, após confirmação. Se o sinal estiver sem valor ou superar o total da compra, o chat pergunta quanto saiu.
+- “Comprei 2 caixas a 15 reais cada paguei no pix” propõe R$ 30 uma vez. “Já paguei ontem” usa a data da quitação. Com “paguei no pix mas ainda não saiu”, o chat informa a pendência.
+- “Comprei 2 colas a 30 cada e paguei 20 de sinal no cartão” prepara o rascunho de cartão de R$ 20 e pede as parcelas. Um gasto separado, como “paguei 25 de sinal da reforma”, continua independente da compra de colas.
+
+### Ranking dos aluguéis recebidos no autônomo (PAF)
+
+- “Qual aluguel rendeu mais no mês passado” e “quais aluguéis renderam mais” devolviam um total ou despesas. Agora comparam os recebimentos de aluguel por origem. “Rendeu menos” inverte a ordem.
+- As regressões incluem um freela de R$ 4.200 e um aluguel pago de R$ 5.100 no mesmo mês. O resultado continua sendo Casa 1 (R$ 1.800) seguida de Casa 2 (R$ 1.200).
+- “E no mês passado” mantém o recorte de aluguéis e a ordenação. Valores iguais mostram as origens empatadas.
+
+### Detalhar os aluguéis no turno seguinte (PAG)
+
+- “Quanto recebi de aluguel no mês passado” agora inclui lançamentos classificados em Aluguéis que vieram sem descrição. Na regressão, o total passa de R$ 3.000 para R$ 3.125.
+- “E de cada casa”, “e por imóvel” e “agora por origem” abrem os valores das casas no período em foco. “E por imóvel mês passado” troca também o período.
+- Depois de consultar só a Casa 2, “e de cada casa” volta a incluir as demais origens. “E no total” soma os aluguéis do período. Um freela com a mesma origem continua fora.
+
+### Conta fixa ditada antes do valor (PAH)
+
+- “Paguei minha internet doze vírgula oitenta no pix ontem” caía na ajuda. Agora propõe R$ 12,80 de Internet para ontem. As variantes com “doze e oitenta”, números digitados, Pix e débito seguem o mesmo caminho.
+- “Quitei minha conta de telefone trinta e dois reais hoje” respondia sobre vencimentos. Agora propõe R$ 32 para hoje. “Paguei a água ontem quarenta e vinte por pix” fica em R$ 40,20 para ontem.
+- A correção “na verdade foi quinze e oitenta” só altera o valor. Se Internet já está configurada como conta fixa, a proposta baixa o vencimento pelo valor informado, após confirmação.
+
+### Percentual de gasto sobre o salário no CLT (PAI)
+
+- “Quanto do meu salário gastei no mercado ontem” com R$ 300 de mercado, R$ 2.500 de salário e R$ 120 de freela devolvia 11,5% sobre todas as entradas. Agora retorna 12% sobre o salário. A frase “quanto da minha renda” continua usando as receitas do período.
+- A comparação usa o salário registrado em cada período. R$ 300 sobre R$ 2.500 dá 12%, enquanto R$ 100 sobre R$ 1.000 dá 10%. A diferença aparece em pontos percentuais.
+- Sem salário confirmado em um dos períodos, o AssistFin explica a falta da base e evita inventar um percentual para esse período.
+
+### Número do imóvel em consultas ditadas (PAJ)
+
+- “Quanto entrou da casa um no mês passado”, “quanto a casa dois me rendeu” e “quanto da casa dois caiu esse mês” agora recuperam os recebimentos da origem correspondente quando ela existe no histórico.
+- “Casa número dois” e “apto quarenta e três” aceitam os identificadores cadastrados como Casa 2 e Apto 43. “E da casa um” conserva a consulta e o período em foco.
+- “Casa Dois Irmãos” não é reescrita como Casa 2. A sonda apontou um defeito separado no filtro de nomes longos, que ainda pode encurtar o nome exibido para Casa dois.
+
+### Imóveis com nomes e números parecidos (PAK)
+
+- “Quanto entrou da Casa Dois Irmãos no mês passado” somava R$ 875 com os R$ 1.950 da Casa Dois Santos. Agora consulta o nome inteiro. Pedir as duas casas na mesma frase traz os dois valores separados.
+- “Quanto entrou da casa 2 no mês passado” somava também a Casa 20. A Casa 2 passa a devolver R$ 1.200. A retomada “e da casa 3” informa falta de dados mesmo quando a Casa 30 tem registro.
+- Depois de “quanto a casa 2 me rendeu”, “e a casa vinte” mantém o período e troca a origem. “Qual das duas rende mais” usa somente as duas origens consultadas.
+
+### Aluguel recebido de um imóvel específico (PAL)
+
+- “Quanto recebi de aluguel da Casa Dois Irmãos no mês passado” procurava por “aluguel irmaos” e não encontrava o lançamento. Agora filtra pela categoria Aluguéis e pelo nome inteiro. O aluguel de R$ 875 aparece sem o freela de R$ 700 da mesma origem.
+- As formas “quanto entrou”, “quanto caiu” e “qnto que eu recebi” mantêm os dois filtros. “E da casa dois santos” troca a origem e mantém categoria e período.
+- “Quanto entrou da Casa Dois Irmãos” sem recorte de categoria soma as duas receitas, R$ 1.575. Uma origem numerada sem lançamento continua retornando ausência de dados.
+
+### Consulta de aluguéis em aberto no Planejamento (PAM)
+
+- “Qual dos aluguéis está pendente” e “quais aluguéis ainda não recebi este mês” mostravam despesas ou o total já recebido. Agora listam as ocorrências de aluguel sem recebimento confirmado até a data consultada.
+- “Aluguéis a receber este mês” inclui as próximas previsões daquele mês. “Aluguéis a receber hoje” limita a consulta ao dia. O que já foi baixado e os serviços de outras categorias ficam fora.
+- O cabeçalho identifica os valores como previsão. Se o período não tem aluguel em aberto no Planejamento, a resposta diz isso mesmo quando há aluguéis realizados no extrato.
+
+### Pagamento de atendimento que ainda não entrou (PAN)
+
+- “A Ana ainda não pagou os 180 da manutenção de cílios” virava uma despesa de manutenção. A forma abreviada com “n” fazia o mesmo. Agora o chat explica a pendência e deixa o caixa intacto.
+- “A Ana pagou 180 pela manutenção de cílios mas o Pix ainda não caiu” propunha R$ 180 de receita. Agora informa que o recebimento ainda está pendente. A leitura também cobre “não recebi” e “não entrou na conta”.
+- Se a frase inclui uma compra de cola já paga, ela aparece sozinha na proposta. Duas receitas efetivamente narradas continuam separadas com as datas respectivas.
+
+### Destino do pagamento no salão (PAO)
+
+- “A Ana pagou os 180 da manutenção de cílios no Pix ontem na minha conta” propunha despesa. Agora propõe R$ 180 de Atendimentos, com Ana como origem e a data de ontem.
+- A leitura cobre “me pagou”, “no meu caixa”, “via Pix” e “em dinheiro”, inclusive em design de sobrancelha. Centavos ditados são preservados. Corrigir o valor no turno seguinte conserva a receita, a data e o nome.
+- “Para a Paula”, “na conta da Paula” e “no Pix da outra profissional” ficam fora do caixa. Se o pagamento foi no cartão, o chat pede o valor e a data do repasse antes de propor a entrada.
+
+### Esclarecer quem recebeu o pagamento do atendimento (PAP)
+
+- “A Ana pagou 180 via Pix pela manutenção de cílios ontem” agora pergunta se o pagamento entrou no caixa. “Entrou no meu caixa”, “sim” e “foi no meu Pix” recuperam valor, cliente e data na proposta, que ainda precisa ser confirmada na tela.
+- “Foi para outra pessoa” e “não foi para mim” deixam o pagamento fora. Uma compra de cola já proposta continua disponível após a resposta.
+- As variantes com “os cento e oitenta”, dinheiro, vírgula e centavos mantêm o valor exato. Data ainda no futuro fica sem opção afirmativa para lançamento.
+
+### Valor recebido corrigido junto com o destino (PAQ)
+
+- “Sim, mas entrou só 150” e “só entrou cento e cinquenta” propõem o valor creditado, com a mesma cliente e a data já informada. Centavos digitados ou ditados mantêm a precisão.
+- Quando “entrou na minha conta 150 hoje” traz a data, ela substitui a anterior. Uma data futura pede esclarecimento antes de preparar a proposta.
+- “Foi 150”, “entrou 150 ou 160” e “caiu 150 pra Paula” deixam a receita de fora até esclarecer o que de fato entrou. Uma compra de material que já estava na proposta é preservada.
+
+### Estabelecimento depois de preposição e artigo no CLT (PAR)
+
+- “Qual percentual do salário foi para o mercado ontem” dizia que não havia lançamentos. Com R$ 300 de Mercado e R$ 2.500 de salário, passa a retornar 12%. As formas “pra o mercado” e “quanto gastei para o mercado” usam o mesmo filtro.
+- “Qual percentual do salário foi para o restaurante ontem” incluía o Mercado e mostrava 15,6%. Agora retorna 3,6%, só do Restaurante. A consulta explícita por Alimentação continua incluindo os dois.
+- “Para a feira”, “para o Zé da Esquina” e “para O Boticário” preservam o estabelecimento. Quando o artigo faz parte do nome no extrato, o filtro mantém o nome completo. “E anteontem” conserva o assunto e troca o dia.
+
+### Vencimentos de aluguéis ainda em atraso (PAS)
+
+- “Qual aluguel está atrasado este mês” mostrava aluguéis recebidos ou o total de despesas. Agora consulta ocorrências de aluguel que venceram antes de hoje e ainda estão abertas no Planejamento.
+- “Aluguéis vencidos”, “passaram do vencimento” e “venceram e ainda não recebi” preservam o mês dos vencimentos. O resultado exclui aluguéis que vencem hoje, futuros, baixados ou pulados, além de serviços.
+- “Quais aluguéis estão em atraso hoje” mostra os vencimentos em aberto dos últimos 62 dias. “E este mês” mantém o filtro de atraso e muda para o mês pedido. O total aparece como previsão.
+
+### Troca de estabelecimento numa consulta de gastos (PAT)
+
+- Depois de consultar a parte do salário gasta no Mercado, “e para a feira”, “e pra feira” e “e pro restaurante” continuavam na ajuda. Agora trocam o destino e mantêm a data e a base original, seja salário ou renda.
+- “E para a feira anteontem” muda o destino e a data juntos. “E para a feira ontem comparado com anteontem” compara 4,8% com 6% no cenário testado.
+- A passagem de categoria Alimentação de volta a Mercado recupera a busca pelo estabelecimento. Uma despesa de feira que ainda aguarda confirmação fica fora do cálculo e continua na proposta.
+
+### Gastos registrados após consultar o percentual do salário (PAU)
+
+- “E para onde foi o resto do salário” mostrava Salário e Freelance como destinos e chegava a 104,8%. Agora explica que o extrato não liga cada pagamento a uma fonte de receita. Em seguida mostra os outros gastos confirmados do período.
+- Depois de consultar o Mercado, o cenário de teste mostra R$ 210 de outros gastos de ontem, sem repetir os R$ 300 já consultados. “Anteontem” preserva o destino excluído e usa os gastos daquela data.
+- A pergunta sem consulta anterior mostra os gastos confirmados por categoria. Se só havia o gasto já medido, a resposta informa que não há outros. Uma despesa em proposta permanece aguardando confirmação.
+
+### Repasse líquido com taxa retida no salão (PAV)
+
+- “Entrou 188 líquido de atendimentos descontaram 12 reais da maquininha” agora propõe um recebimento de R$ 188. A taxa retida fica incorporada ao valor líquido e deixa de gerar uma pergunta sobre R$ 12.
+- “A maquininha depositou 188 líquido de produtos vendidos hoje já descontou doze de taxa” propunha uma saída. Agora propõe R$ 188 de Venda de produtos para hoje. Valores por extenso e centavos preservam a precisão.
+- Uma compra de cola ou uma mensalidade paga à parte continua como despesa independente. “Com uma taxa de 12” sem explicar a cobrança ainda pede esclarecimento. A correção de valor no turno seguinte mantém a natureza líquida e a data.
+
+### Conciliação de faturamento bruto, taxa e crédito no salão (PAW)
+
+- “Faturei 200 em atendimentos a maquininha reteve 12 caiu 188 na conta ontem” propunha duas receitas, R$ 200 e R$ 188. Agora propõe um repasse líquido de R$ 188 ontem.
+- “Vendi 200 de produtos no cartão ontem a máquina tirou 12 caiu 188 hoje” usa o dia do crédito e classifica em Venda de produtos. A versão ditada com R$ 11,50 de taxa preserva R$ 188,50 líquidos.
+- Se a taxa e o crédito divergem dos R$ 200 brutos, o app mostra a diferença e pede confirmação do valor efetivamente creditado. A compra de cola permanece na proposta separada.
+- Se só a venda tem data informada, o chat pergunta quando o repasse entrou. “Hoje” completa a proposta com a data e a categoria corretas. A correção “na verdade foi cento e oitenta e nove e cinquenta” conserva o dia e a natureza da receita.

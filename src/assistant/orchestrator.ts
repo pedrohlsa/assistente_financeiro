@@ -73,7 +73,7 @@ import { catById, guessCategory, usableCategories } from '../data/categories'
 import { addDays, fmtBRL, fmtHours, fmtNum, fromISO, MESES_PT_BR, nowPaymentTime, nowTime, parseMoney, todayISO, toISO, uid } from '../utils/format'
 import { matchRecurringPayment, occurrenceAmount, occurrencesBetween, partialReceipts, periodStats, possibleRecurringTransactions, recurringActiveOn, recurringLinkAction } from '../services/calc'
 import { normalizeName, sentenceCase } from '../utils/text'
-import { normalizeNumberWords, NUMBER_WORD_RE } from './numbers'
+import { normalizeNumberWords, NUMBER_WORD_RE, wordsToNumber } from './numbers'
 import { brDate, dateInAnswer, dateLabel, findAllDates, findDate, normalizeSpokenCalendarDays, previousYearOf, readNightShiftRange, readPaidBillReference, resolveDayInWindow } from './dates'
 import { applyPreferenceAliases, parsePreferenceCommand } from './preferences'
 import type { PreferenceMutation } from './preferences'
@@ -573,8 +573,18 @@ function runLocal(
   const candidates: AssistantCandidateAction[] = []
   let clarification: AssistantClarification | undefined
 
+  const movementKinds = new Set(['income', 'expense', 'saving'])
+  const personalProfile = input.state.settings.profile === 'autonomo' || input.state.settings.profile === 'clt' || isBusiness(caps)
+  // A previsão declarada não deve herdar a pergunta sobre um valor avulso.
+  const isPersonalRecurrence = (clause: AnalyzedClause) => {
+    if (!personalProfile || clause.intent === 'question' || looksPast(clause.text) || looksNegated(clause.text)) return false
+    const text = normalizeNumberWords(clause.text).text
+    return looksRecurring(text) && /\b(?:sal[aá]rio|aluguel|internet|contas?|mensalidade)\b/i.test(text)
+      && /\d/.test(text) && clause.actions.every(a => movementKinds.has(a.kind))
+  }
+  const personalRecurrences = new Set(analysis.clauses.filter(isPersonalRecurrence))
   // Ambiguidade real (gás) interrompe: pergunta primeiro, registra depois.
-  const ambiguities = analysis.clauses.filter(c => c.ambiguity)
+  const ambiguities = analysis.clauses.filter(c => c.ambiguity && !personalRecurrences.has(c))
   const ambiguous = ambiguities[0]
   const waitingForDate = new Map<AnalyzedClause, ParsedAction[]>()
 
@@ -597,7 +607,6 @@ function runLocal(
   // "Pago 90 de internet todo mês" virava despesa avulsa de 90 e inflava o mês
   // com dinheiro que ainda não saiu. Vale só para movimento de dinheiro: "rodei
   // todo dia" continua sendo registro de trabalho.
-  const MOVIMENTO = new Set(['income', 'expense', 'saving'])
   let recorrenteDeclarada = false
   let intencaoDeclarada = false
   /** Frase que o usuário classifica de dois jeitos, com evidência dos dois. */
@@ -610,8 +619,8 @@ function runLocal(
     // nenhuma. Com valor, tanto faz o parser ter achado a despesa ("pago 90 de
     // internet todo mês") ou não ("minha internet é 90 por mês") — nos dois
     // casos a resposta certa é a mesma, e nos dois é errado registrar hoje.
-    if (looksRecurring(clause.text) && /\d/.test(clause.text)
-      && !clause.actions.some(a => !MOVIMENTO.has(a.kind))) {
+    if (personalRecurrences.has(clause) || (looksRecurring(clause.text) && /\d/.test(clause.text)
+      && clause.actions.every(a => movementKinds.has(a.kind)))) {
       recorrenteDeclarada = true
       continue
     }
@@ -1630,6 +1639,8 @@ function exactMoneyAnswer(message: string, signed = false): number | undefined {
   if (!match || (match[1] && !signed)) return undefined
   return (match[1] ? -1 : 1) * parseMoney(match[2])
 }
+
+const SALON_RECEIPT_AMOUNT = /^(?:(?:sim(?:\s+mas)?|na\s+verdade|so|apenas|somente)\s+){0,2}(?:entrou|caiu|recebi)\s+(?:(?:so|apenas|somente|na\s+minha\s+conta|no\s+meu\s+(?:caixa|pix))\s+){0,2}(.+?)(?:\s+(?:na\s+minha\s+conta|no\s+meu\s+(?:caixa|pix)|de\s+fato))?\s*[.!]*$/
 
 const MONEY_NOTATION = /(?<![\p{L}\p{N}.,])(?:\d+(?:[.,]\d+)*e[+−-]?\d+|\d+(?:\.\d{3})*,\d{3,})(?![\p{L}\p{N}]|[.,]\d)/giu
 const MONEY_NOTATION_CONTEXT = /(?:\br\$\s*|\b(?:recebi|recebeu|ganhei|ganhou|gastei|pagou|paguei|comprei|abasteci|fiz|faturei|caiu|entrou|saiu|deu|depositei|depositou|repassou|custou|valor|foi|era|saldo)\s+(?:(?:[ée]|de|tipo|uns|umas|cerca\s+de)\s+)?[−+-]?\s*)$/i
@@ -3556,6 +3567,29 @@ function periodViewFocus(focus: ConversationFocus | undefined, kind: NonNullable
     lastQuery: undefined, lastQueryPlan: undefined, lastAnswerExplanation: undefined, updatedAt: Date.now() }
 }
 
+function readBusinessSchedule(state: AppState, message: string, today: string): string | undefined {
+  const text = normalizeName(stripFillers(message).text).replace(/[?!.]+$/, '').trim()
+  const match = text.match(/^(?:(tenho|tem)\s+(?:alguem|algum(?:a)?\s+(?:horario|atendimento))\s+(?:marcad[oa]|agendad[oa])|(quantos)\s+atendimentos(?:\s+(?:tao|estao|tem|tenho))?\s+(?:marcados|agendados)|(?:que|qual|quais)\s+atendimentos?\s+(?:tenho|tem)\s+na\s+agenda)(?:\s+(?:pra|para|em|no)\s+|\s+)?(.*)$/)
+  if (!match) return undefined
+  const [, yesNo, count, period] = match
+  const date = period ? findDate(period, today) : undefined
+  if (period && (!date || (date.kind !== 'date' && date.kind !== 'future'))) {
+    return 'Qual dia você quer consultar na Agenda?'
+  }
+  if (date && (period.slice(0, date.start) + period.slice(date.end)).trim()) return undefined
+  const day = date?.kind === 'date' || date?.kind === 'future' ? date.date : today
+  const items = (state.businessAppointments || []).filter(a => a.date === day && (!a.status || a.status === 'scheduled'))
+    .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'))
+  const label = dateLabel(day, today)
+  if (!items.length) return `${yesNo ? 'Não. ' : ''}Nenhum atendimento agendado ${label}.`
+  const summary = `${yesNo ? 'Sim. ' : ''}${items.length} ${items.length === 1 ? 'atendimento agendado' : 'atendimentos agendados'} ${label}.`
+  if (count || yesNo) return summary
+  const clients = new Map((state.businessClients || []).map(client => [client.id, client.name]))
+  const details = items.slice(0, 10).map(a => `• ${a.time || 'Sem horário'} · ${clients.get(a.clientId) || 'Cliente não identificado'} · ${a.service}`)
+  if (items.length > details.length) details.push('Abra a Agenda para ver os demais horários.')
+  return [summary, ...details].join('\n')
+}
+
 /**
  * A meta citada pelo nome numa mensagem fica lembrada para o "essa meta" da
  * seguinte. Do lado de fora do roteador: qualquer caminho que respondeu
@@ -3607,6 +3641,15 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     .replace(/⛽\uFE0F?/gu, ' gasolina ')
     .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]+/gu, ' ').replace(/\s{2,}/g, ' ').trim()
   if (autoCorrigida && autoCorrigida !== input.message) input = { ...input, message: autoCorrigida }
+  if (input.state.settings.profile === 'autonomo') {
+    // "Casa dois e mil e duzentos" são um identificador e um valor.
+    const homes = input.message.replace(/(\bd[ao]\s+casa\s+)(dois|tr[eê]s|quatro|cinco|seis|sete|oito|nove)(?=\s*(?:[.,;!?]|$)|\s+(?:e|hoje|hj|ontem|anteontem|no|via)\b)/gi,
+      (match, origin: string, spoken: string) => {
+        const number = wordsToNumber([spoken])
+        return number === null ? match : origin + number
+      })
+    if (homes !== input.message) input = { ...input, message: homes }
+  }
   // "Aluguel: recebi 1800 e 1750": o rótulo antes dos dois-pontos vale para
   // cada valor da lista. Sem ele, o primeiro ia para Outros e o segundo virava
   // pergunta.
@@ -3922,6 +3965,13 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   const semTotalDito = input.pendingClarification ? input.message : partesDoDia(totalComDoisPontos(input.message))
   if (semTotalDito !== input.message) input = { ...input, message: semTotalDito }
   const caps = buildCapabilities(input.state)
+  if (isBusiness(caps) && !input.pendingClarification && !input.draft) {
+    const reply = readBusinessSchedule(input.state, input.message, today)
+    if (reply) return {
+      draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply },
+    }
+  }
   if (!caps.isDriver && !input.draft && !input.pendingClarification) {
     const partialPayment = await preparePaymentWithRemainder(input, caps, today)
     if (partialPayment) return partialPayment
@@ -4068,7 +4118,7 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   }
   if (!input.draft && (!input.pendingClarification || input.pendingClarification.field === 'reported-total')) {
     const payout = readPlatformPayout(input.message, caps.isDriver)
-    const reconciled = payout || reconcileSpokenTotals(input.message, today, isDriver(input.state.settings), caps.cardNames)
+    const reconciled = payout || reconcileSpokenTotals(input.message, today, isDriver(input.state.settings), caps.cardNames, isBusiness(caps))
     const issue = reconciled && 'issue' in reconciled ? reconciled.issue : undefined
     if (issue) {
       const platform = payout && 'description' in payout ? payout.description : undefined
@@ -4082,14 +4132,16 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
         ? [{ kind: 'income', amount: 0, category: 'corridas', description: platform || receiptPlatform || workPlatform,
           ...(platform ? { reportedNet: true, feeAlreadyWithheld: true } : {}),
           ...(date?.kind === 'date' ? { date: date.date } : {}) }] : undefined
-      const work = workText && pendingActions
-        ? await orchestrate({ ...input, message: workText, pending: undefined, pendingClarification: undefined, remoteEnabled: false }) : undefined
-      const companions: AssistantCandidateAction[] = work?.response.mode === 'propose_actions' ? work.response.actions : []
-      const keepWork = companions.length > 0 && companions.every(item => item.action.kind === 'work')
+      const companionText = reconciled && 'companionText' in reconciled ? reconciled.companionText : undefined
+      const independentText = companionText || (pendingActions ? workText : undefined)
+      const independent = independentText
+        ? await orchestrate({ ...input, message: independentText, pending: undefined, pendingClarification: undefined, remoteEnabled: false }) : undefined
+      const companions: AssistantCandidateAction[] = independent?.response.mode === 'propose_actions' ? independent.response.actions : []
+      const keepCompanions = companions.length > 0 && (companionText || companions.every(item => item.action.kind === 'work'))
       const previous = input.pending || []
-      const actions = keepWork ? [...previous, ...companions] : []
+      const actions = keepCompanions ? [...previous, ...companions] : []
       return {
-        draft: null, keepPending: true, focus: input.focus, correctedPending: keepWork && previous.length ? actions : undefined,
+        draft: null, keepPending: true, focus: input.focus, correctedPending: keepCompanions && previous.length ? actions : undefined,
         response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions, unresolved: [],
           reply: actions.length ? `${proposalText(actions, input.state)}\n\n${issue}` : issue,
           clarification: { field: pendingActions ? 'exact-amount' : 'reported-total', question: issue, options: [], pendingActions } },
@@ -4463,6 +4515,26 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     // Fato novo: a pergunta antiga sai e a mensagem é lida do zero.
     return orchestrate({ ...input, pendingClarification: undefined })
   }
+  if (pc?.field === 'financial-event' && isBusiness(caps) && !input.message.includes('?')) {
+    const held = pc.options?.find(option => option.value === 'salon-receipt')?.actions?.[0]
+    if (held?.kind === 'income') {
+      const utterance = normalizeSpokenCalendarDays(input.message)
+      const dates = datesMentioned(utterance, today)
+      const unDated = [...dates].sort((a, b) => b.start - a.start)
+        .reduce((text, day) => text.slice(0, day.start) + ' ' + text.slice(day.end), utterance)
+      const saidAmount = normalizeName(unDated).replace(/^sim\s*,\s*/, 'sim ').match(SALON_RECEIPT_AMOUNT)?.[1]
+      const amount = saidAmount ? exactMoneyAnswer(saidAmount) : undefined
+      if (amount !== undefined && amount > 0) {
+        const explicit = dates.length === 1 ? dates[0] : undefined
+        if (dates.length && explicit?.kind !== 'date') {
+          const question = `Em que dia os ${fmtBRL(amount)} entraram no seu caixa?`
+          return keepPendingClarification(input, { field: 'date', question, pendingActions: [{ ...held, amount, date: undefined }] })
+        }
+        const date = explicit?.kind === 'date' ? explicit.date : held.date
+        return proposeDatedActions(input, [{ ...held, amount, date }], caps, today, true)
+      }
+    }
+  }
   if (pc?.field === 'query-range-end' && pc.dateWindow && pc.queryTemplate) {
     const said = input.message.replace(/^\s*at[ée]\s+/i, '')
     const date = dateInAnswer(weekdayChoiceWord(said), today)
@@ -4545,6 +4617,8 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     // contém "sim", e "sim, mandei só 10" altera o valor da proposta.
     const simpleAnswer = said.replace(/[.!?]+$/g, '').trim()
     const negativeAnswer = financialEvent && /^(?:nao|nem)(?:\b|$)/.test(simpleAnswer)
+    const salonReceiptAnswer = financialEvent && isBusiness(caps) && pc.options.some(o => o.value === 'salon-receipt')
+      && /^(?:sim|(?:foi|entrou|caiu)\s+(?:no\s+meu\s+(?:caixa|pix)|na\s+minha\s+conta))$/.test(simpleAnswer)
     const amount = amountChoice ? exactMoneyAnswer(input.message, pc.options.some(o => o.actions?.some(a => a.kind === 'balance'))) : undefined
     const correctionChoice = pendingCorrection ? pendingCorrectionAnswer(pc, input.message, today) : undefined
     const direction = directionChoice && /^(?:foi\s+)?(?:gasto|despesa|saiu|gastei)$/.test(simpleAnswer) ? 'saida'
@@ -4609,7 +4683,8 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
       ? (normalizeName(o.label) === simpleAnswer || normalizeName(o.value) === simpleAnswer
         || (correctionChoice !== undefined && normalizeName(o.value) === correctionChoice)
         || (direction !== undefined && normalizeName(o.label) === direction)
-        || (negativeAnswer && normalizeName(o.label) === 'nao'))
+        || (salonReceiptAnswer && o.value === 'salon-receipt')
+        || (negativeAnswer && (normalizeName(o.label) === 'nao' || normalizeName(o.value) === 'nao')))
       : (normalizeName(o.label) === said || normalizeName(o.value) === said ||
         (said.length > 2 && (normalizeName(o.label).includes(said) || said.includes(normalizeName(o.label))))))
     if (hit) {
@@ -5771,7 +5846,8 @@ Confirmar?`,
 
   // ---- 13) Intenção incompleta vira rascunho ------------------------------
   if (!candidates.length && !clarification && !notasDeContaFixa.length && !notasDeFatura.size) {
-    const incomplete = detectIncomplete(mensagem, caps, today)
+    const alreadyExplained = isBusiness(caps) && analysis.clauses.length > 0 && analysis.clauses.every(c => c.localExplanation)
+    const incomplete = alreadyExplained ? null : detectIncomplete(mensagem, caps, today)
     if (incomplete) {
       const d = newDraft(incomplete, input.message, caps)
       const q = d.missingFields[0]
