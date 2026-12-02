@@ -152,6 +152,8 @@ function girar<T>(xs: T[], seed?: number): T[] {
  * também volta como botão, mas só sem número (regra 45: atalho não carrega
  * valor), curta, limpa e terminando em "?" — nunca um registro.
  */
+const PERGUNTA_PROPRIA = /^(?:e\s+)?(?:quanto|quanta|quantos|quantas|qual|quais|quando|como|onde|cade|tenho|posso|o\s+que|ja)\b/
+
 export function mostUsedSuggestions(state: AppState, pool: Suggestion[], max = 2): Suggestion[] {
   const usos = new Map<string, { n: number; texto: string }>()
   for (const m of state.chat || []) {
@@ -169,7 +171,11 @@ export function mostUsedSuggestions(state: AppState, pool: Suggestion[], max = 2
   }
   for (const [k, { n, texto }] of usos) {
     if (n < 3 || pool.some(sg => normalizeName(sg.text) === k)) continue
-    if (!texto.endsWith('?') || /\d/.test(texto) || texto.length < 8 || texto.length > 40) continue
+    // Começa por palavra de pergunta: "gastei 5 no mercado?" é um registro com
+    // ponto de interrogação, e um toque nele lançaria um gasto. Número de dois
+    // dígitos ou mais é valor; "Casa 1" é nome.
+    if (!texto.endsWith('?') || !PERGUNTA_PROPRIA.test(normalizeName(texto)) || /\d{2,}|\d[.,]\d/.test(texto)) continue
+    if (texto.length < 8 || texto.length > 40) continue
     if (OFENSIVAS.test(texto) || INVISIVEIS.test(texto) || !/[a-zà-ú]{3}/i.test(texto)) continue
     candidatas.push({ sug: q(sentenceCase(texto), `usada:${k}`), n })
   }

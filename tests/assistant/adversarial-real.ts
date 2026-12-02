@@ -21309,6 +21309,64 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && a?.kind === 'expense' && a.amount === 30 && a.date === '2026-11-24' && /arroz/i.test(a.description || '')))
   }
 
+
+  // T13 — o 13º de quem se paga vem em duas partes, como o de carteira.
+  {
+    const own = await import('../../src/services/ownBenefits')
+    const prazos = [own.own13thPartDeadlines('2026-03-10'), own.own13thPartDeadlines('2026-05-15'), own.own13thPartDeadlines('2026-12-02')]
+    out.push(result('T13-duas-partes-prazos', prazos, 'metade até 30/06 e o resto até 20/12 do mesmo ano; com menos de 60 dias até junho, o ano seguinte',
+      JSON.stringify(prazos) === JSON.stringify([['2026-06-30', '2026-12-20'], ['2027-06-30', '2027-12-20'], ['2027-06-30', '2027-12-20']])))
+    const comAntiga = buildState({ profile: 'autonomo' })
+    comAntiga.goals = [{ id: 'g13', name: 'Meu 13º', target: 3000, saved: 0, createdAt: '2026-01-01' }] as AppState['goals']
+    const comUma = buildState({ profile: 'autonomo' })
+    comUma.goals = [{ id: 'g1', name: 'meu 13º — 1ª parte', target: 1500, saved: 0, createdAt: '2026-01-01' }] as AppState['goals']
+    const comAs2 = buildState({ profile: 'autonomo' })
+    comAs2.goals = [...comUma.goals, { id: 'g2', name: 'Meu 13º — 2ª parte', target: 1500, saved: 0, createdAt: '2026-01-01' }] as AppState['goals']
+    out.push(result('T13-ja-tem-meta', [own.has13thGoal(comAntiga), own.has13thGoal(comUma), own.has13thGoal(comAs2)],
+      'a meta antiga de prazo único conta; só uma das partes ainda deixa sugerir a outra',
+      own.has13thGoal(comAntiga) && !own.has13thGoal(comUma) && own.has13thGoal(comAs2)))
+  }
+
+  // SUG — os exemplos giram, e o que a pessoa mais manda vem primeiro.
+  {
+    const sug = await import('../../src/assistant/suggestions')
+    const today = '2026-11-25'
+    const st = buildState({ profile: 'autonomo' })
+    st.settings = { ...st.settings, adaptiveAssistant: false }
+    const semGiro = sug.assistantSuggestions(st, { today }).map(x => x.text)
+    const giros = [1, 2, 3, 4].map(seed => sug.assistantSuggestions(st, { today, seed }).map(x => x.text).join('|'))
+    out.push(result('SUG-gira-com-semente', { semGiro, giros }, 'sem semente a ordem de sempre; sementes diferentes começam em pontos diferentes',
+      JSON.stringify(semGiro) === JSON.stringify(sug.baseSuggestionsFor('autonomo').map(x => x.text)) && new Set(giros).size >= 3))
+
+    const usou = buildState({ profile: 'autonomo' })
+    const msg = (text: string, i: number) => ({ id: 'm' + i, role: 'user' as const, text, time: '10:00' })
+    usou.chat = [
+      ...['Quanto gastei este mês?', 'quanto gastei este mes?', 'Quanto gastei este mês?'].map(msg),
+      ...['Tenho saldo para as próximas contas?', 'Tenho saldo para as próximas contas?'].map((t, i) => msg(t, 10 + i)),
+      ...Array.from({ length: 4 }, (_, i) => msg('quanto rendeu a casa 1?', 20 + i)),
+      ...Array.from({ length: 5 }, (_, i) => msg('gastei 50 no mercado?', 30 + i)),
+      ...Array.from({ length: 5 }, (_, i) => msg('gastei 5 na padaria?', 50 + i)),
+      ...Array.from({ length: 5 }, (_, i) => msg('cadê a porra do dinheiro?', 40 + i)),
+    ] as AppState['chat']
+    const fila = sug.assistantSuggestions(usou, { today, seed: 7 }).map(x => x.text)
+    out.push(result('SUG-mais-usadas-primeiro', fila, 'a pergunta dele repetida e a sugestão mais usada abrem a fileira; nada com número nem palavrão',
+      fila[0] === 'Quanto rendeu a casa 1?' && fila[1] === 'Quanto gastei este mês?'
+      && !fila.some(t => /mercado|padaria|porra/i.test(t)) && new Set(fila.map(normalizeName)).size === fila.length))
+    const off = { ...usou, settings: { ...usou.settings, adaptiveAssistant: false } }
+    out.push(result('SUG-mais-usadas-respeita-desligar', sug.assistantSuggestions(off, { today }).map(x => x.text), 'desligado, nada vem do histórico',
+      !sug.assistantSuggestions(off, { today }).some(x => /rendeu a casa/i.test(x.text))))
+
+    for (const profile of ['autonomo', 'clt', 'negocio', 'other', 'driver'] as const) {
+      const base = profile === 'autonomo' ? autonomoRico(today) : profile === 'driver' ? motoristaRico(today) : buildState({ profile })
+      const genericas: string[] = []
+      for (const x of sug.suggestionPoolFor(profile).filter(x => x.kind === 'question')) {
+        const { response } = await orchestrate({ state: base, today, message: x.text, remoteEnabled: false })
+        if (/Posso te ajudar com coisas como/i.test(response.reply) || response.actions.length) genericas.push(x.text)
+      }
+      out.push(result('SUG-roda-sem-ajuda-generica-' + profile, genericas, 'toda pergunta do giro tem resposta local', genericas.length === 0))
+    }
+  }
+
   return out
 }
 
