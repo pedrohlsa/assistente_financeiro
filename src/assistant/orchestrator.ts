@@ -46,7 +46,7 @@ import { parseTypedPairs } from './semantic/pairs'
 import { clampMessage, describeRepairs, normalizeDriverShorthand, repairStructuralTypos, stripFillers } from './semantic/normalize'
 import { elapsedMinutes, readDatedShiftWork, readShiftPause, spokenClock } from './semantic/clock'
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
-import { reconcileSpokenTotals } from './spokenTotals'
+import { readQuotedUtilityPayment, reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
 import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readKnownDatedRentReceipt, readRefundableRentDeposit } from './autonomoRent'
@@ -2878,6 +2878,30 @@ async function prepareBusinessDepositAmount(input: OrchestratorInput, deposit: E
       clarification: { field: field.field, question, options: field.options } } }
 }
 
+async function utilityPaymentReply(input: OrchestratorInput, payment: NonNullable<ReturnType<typeof readQuotedUtilityPayment>>): Promise<OrchestratorOutput> {
+  const current = payment.text ? await orchestrate({ ...input, message: payment.text }) : undefined
+  const reply = [payment.note || payment.question, current?.response.reply].filter(Boolean).join('\n\n')
+  const draft = current ? current.draft : (input.draft && isDraftFresh(input.draft) ? input.draft : null)
+  if (current?.response.mode === 'clarify') return { ...current, response: { ...current.response, reply } }
+  const clarification = input.pendingClarification || (payment.question ? {
+    field: payment.questionField || 'amount', question: payment.question, pendingPaymentText: payment.pendingPaymentText,
+  } : undefined)
+  if (clarification) {
+    return { draft, focus: current?.focus || input.focus, keepPending: true,
+      response: { version: ASSISTANT_CONTRACT_VERSION, engine: 'local', mode: 'clarify', clarification,
+        reply: input.pendingClarification ? `${reply}\n\n${clarification.question}` : reply,
+        actions: current?.response.actions || [], unresolved: current?.response.unresolved || [] } }
+  }
+  if (current) {
+    if (payment.answeredBalance && current.response.mode === 'propose_actions') {
+      return { ...current, response: { ...current.response, mode: 'answer_and_actions', reply } }
+    }
+    return { ...current, response: { ...current.response, reply } }
+  }
+  return { draft, keepPending: true, focus: input.focus,
+    response: { version: ASSISTANT_CONTRACT_VERSION, engine: 'local', mode: 'answer', actions: [], unresolved: [], reply } }
+}
+
 function listedHomes(text: string): string[] {
   const names = text.trim().replace(/^casas\s+/i, '').split(/,\s*(?:e\s+)?|\s+(?:e|mais)\s+/)
     .map(item => item.match(/^(?:(?:da|a)\s+)?(?:casa\s+)?(\d{1,4})$/)?.[1])
@@ -3844,6 +3868,9 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     }
   }
   if (input.state.settings.profile === 'autonomo') {
+    const utility = readQuotedUtilityPayment(input.message, input.today || todayISO())
+    if (utility?.text && !utility.note && !utility.question) input = { ...input, message: utility.text }
+    else if (utility) return utilityPaymentReply(input, utility)
     const payment = normalizeQuotedInvoicePayment(input.state, input.message, input.today || todayISO())
     if (payment !== input.message) input = { ...input, message: payment }
     // "Casa dois e mil e duzentos" são um identificador e um valor.

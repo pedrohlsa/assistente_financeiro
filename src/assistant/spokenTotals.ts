@@ -6,7 +6,7 @@ import { readRidePayoutApp } from './platformPayout'
 import { normalizeNumberWords } from './numbers'
 import { readDraftPurchaseDate, type IncompleteIntent } from './drafts'
 import { parseDriverDay } from './semantic/driverDay'
-import { findAllDates } from './dates'
+import { findAllDates, findDate } from './dates'
 
 const MONEY = String.raw`(?:r\$\s*)?(\d+(?:[.,]\d+)*)(?!\d|[.,]\d)(?:\s+(?:reais?|contos?|pila))?`
 const INCLUDED_ITEM = String.raw`${MONEY}\s+(?:d[eo]\s+(?:frete|entrega|taxas?|juros|servi[cç]o|gorjetas?)|(?:no|via|por)\s+pix|em\s+dinheiro)\b`
@@ -111,6 +111,73 @@ function partialSpokenPayment(text: string, driver: boolean): ReconciledTotal | 
   const verb = /^me\s+/i.test(part.verb) ? 'recebi' : part.verb
   const partialBill = /^paguei$/i.test(verb) && paid < total && /^\s+d[aeo]s?\s+(?!fatura\b)/i.test(label)
   return { text: `${part.prefix}${verb} ${String(paid / 100).replace('.', ',')}${partialBill ? ' de parte' : ''}${label}` }
+}
+
+const HOUSE_BILL = new RegExp(String.raw`^(?:(?:a|o)\s+)?(?:conta\s+d[aeo]\s+)?(?<bill>[áa]gua|luz|energia|internet|condom[ií]nio|telefone|g[áa]s(?:\s+d[ae]\s+(?:casa|cozinha))?)\s+(?:de|era|deu|veio|chegou(?:\s+em)?|ficou\s+em|custou)\s+(?<total>${MONEY})(?<tail>.*)$`, 'iu')
+const HOUSE_BILL_PAID = new RegExp(String.raw`^(?:(?:eu|j[áa])\s+)*(?:(?<firstDate>hoje|hj|ontem|anteontem)\s+)?paguei\s+(?:(?:s[óo]|apenas|somente)\s+)?(?:(?<paid>${MONEY})|(?<half>(?:a\s+)?metade)|(?<full>tud[oa]|o\s+total|a\s+conta\s+toda))\s*(?<when>.*)$`, 'iu')
+const HOUSE_BILL_UNPAID = /^(?:(?:eu|ainda|j[áa])\s+)*(?:n[ãa]o|n|nem)\s+paguei\b/iu
+const HOUSE_BILL_NEXT = /(?:[,;.!]\s*(?:e\s+)?|\s+e\s+)(?=(?:(?:eu|j[áa]|hoje|hj|ontem|anteontem)\s+){0,3}(?:paguei|gastei|comprei|recebi|quanto|qnto|qto|qual|quais|(?:ainda\s+)?faltam?)\b)/iu
+const HOUSE_BILL_REMAINDER = new RegExp(String.raw`^(?:ainda\s+)?faltam?\s+${MONEY}[.!]*$`, 'iu')
+const HOUSE_BILL_REMAINDER_QUESTION = /^(?:quanto|qnto|qto)\s+(?:ainda\s+)?falta\s*\??$/iu
+
+/** Reaproveita a leitura de pagamento parcial quando o valor da conta veio primeiro. */
+export function readQuotedUtilityPayment(input: string, today: string): {
+  text?: string; note?: string; question?: string; questionField?: 'date'; pendingPaymentText?: string; answeredBalance?: boolean
+} | undefined {
+  const verb = /\bpaguei\b/i.exec(input)
+  if (!verb || !/^\s*(?:(?:a|o)\s+)?(?:conta\b|[áa]gua\b|luz\b|energia\b|internet\b|condom[ií]nio\b|telefone\b|g[áa]s\b)/iu.test(input)) return undefined
+  const fromVerb = verb.index + verb[0].length
+  const boundary = input.slice(fromVerb).match(HOUSE_BILL_NEXT)
+  const end = boundary ? fromVerb + (boundary.index || 0) : input.length
+  const main = input.slice(0, end).trim()
+  const isQuestion = /\?[!.?]*$/.test(main)
+  const quoted = normalizeNumberWords(main.replace(/[.!?]+$/, '')).text.match(HOUSE_BILL)?.groups
+  if (!quoted) return undefined
+  const total = cents(parseMoney(quoted.total))
+  if (!(total > 0)) return undefined
+  let rest = boundary ? input.slice(end + boundary[0].length).trim() : ''
+  const namedBill = normalizeName(quoted.bill)
+  const bill = /^gas(?:\s+da\s+casa)?$/.test(namedBill) ? 'gás de cozinha' : quoted.bill
+  const tail = quoted.tail.trim().replace(/^,\s*/, '')
+  const contrast = /^(?:mas|por[ée]m)\b/i.test(tail)
+  const statement = tail.replace(/^(?:e|mas|por[ée]m)\s+/i, '')
+  if (HOUSE_BILL_UNPAID.test(statement) && !isQuestion) {
+    return { text: rest || undefined, note: `A conta de ${bill} de ${fmtBRL(total / 100)} segue pendente pelo seu relato.` }
+  }
+  const paid = statement.match(HOUSE_BILL_PAID)?.groups
+  if (!paid) return undefined
+  const after = paid.when.replace(/\b(?:(?:no|via|pelo)\s+pix|em\s+dinheiro)\b/gi, '').trim()
+  const date = after ? findDate(after, today) : null
+  if (after && (!date || date.start !== 0 || date.end !== after.length)) {
+    if (contrast && !isQuestion) return { text: [statement, rest].filter(Boolean).join('; '), note: `A conta de ${bill} veio em ${fmtBRL(total / 100)}.` }
+    return { text: rest || undefined, question: `Qual foi o valor pago da conta de ${bill} e em que dia?` }
+  }
+  const firstDate = paid.firstDate ? findDate(paid.firstDate, today) : null
+  const conflict = paid.firstDate && date && (firstDate?.kind !== 'date' || date.kind !== 'date' || firstDate.date !== date.date)
+  const dateQuestion = `Em que dia o pagamento da conta de ${bill} aconteceu?`
+  const when = after || paid.firstDate || ''
+  if (isQuestion && conflict) return { text: rest || undefined, question: dateQuestion, questionField: 'date' }
+  if (isQuestion) return { text: [`quanto gastei com ${bill} ${when}?`, rest].filter(Boolean).join('; ') }
+  const amount = paid.paid ? cents(parseMoney(paid.paid)) : paid.half ? total / 2 : total
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > total) {
+    return { text: rest || undefined, question: `Você informou uma conta de ${bill} de ${fmtBRL(total / 100)}. Qual foi o valor efetivamente pago, em reais e centavos?` }
+  }
+  const prep = /^(?:gas|condominio|telefone)\b/.test(namedBill) ? 'do' : 'da'
+  const expense = `paguei ${String(amount / 100).replace('.', ',')} dos ${String(total / 100).replace('.', ',')} ${prep} ${bill}`
+  const normalized = partialSpokenPayment(expense, false)?.text
+  if (!normalized) return undefined
+  if (conflict) return { text: rest || undefined, question: dateQuestion, questionField: 'date', pendingPaymentText: normalized }
+  let note: string | undefined
+  const asked = HOUSE_BILL_REMAINDER_QUESTION.test(rest)
+  const reported = normalizeNumberWords(rest).text.match(HOUSE_BILL_REMAINDER)
+  if (asked || reported) {
+    const balance = total - amount
+    note = `Pelos valores que você informou, ficam ${fmtBRL(balance / 100)} a pagar se confirmar esse pagamento.`
+    if (reported && cents(parseMoney(reported[1])) !== balance) note += ' Confira o restante informado na conta.'
+    rest = ''
+  }
+  const datedPayment = when ? `${when} ${normalized}` : normalized
+  return { text: [datedPayment, rest].filter(Boolean).join('; '), note, answeredBalance: asked }
 }
 
 function paymentShare(text: string, cardNames: string[]): PaymentShare | undefined {

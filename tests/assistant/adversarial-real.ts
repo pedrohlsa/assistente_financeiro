@@ -21979,6 +21979,93 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+
+  // NPF — o valor da conta de consumo não sai do caixa junto com o pagamento.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'autonomo', balance: 1000 })
+    state.settings.balanceAsOf = '2026-11-23T08:00'
+    state.recurring = [
+      { id: 'npf-water', name: 'Água', amount: 150, category: 'casa', kind: 'expense', frequency: 'monthly',
+        dueDay: 24, startDate: yesterday, active: true },
+      { id: 'npf-luz', name: 'Luz', amount: 180, category: 'casa', kind: 'expense', frequency: 'monthly',
+        dueDay: 24, startDate: yesterday, active: true },
+      { id: 'npf-internet', name: 'Internet', amount: 120, category: 'casa', kind: 'expense', frequency: 'monthly',
+        dueDay: 24, startDate: yesterday, active: true },
+    ]
+    const say = (message: string, snapshot = state) => orchestrate({ state: snapshot, message, today, remoteEnabled: false })
+    for (const [i, [message, amount, description, day, extra]] of ([
+      ['a conta de água de 150 paguei 60 ontem', 60, /agua/i, yesterday, 0],
+      ['conta de agua de cento e cinquenta paguei sessenta ontem', 60, /agua/i, yesterday, 0],
+      ['a conta de água de 150, paguei só 60 no pix hj', 60, /agua/i, today, 0],
+      ['a luz veio 180 paguei 70 ontem', 70, /luz/i, yesterday, 0],
+      ['conta de luz deu cento e oitenta paguei sessenta reais e cinquenta centavos ontem', 60.5, /luz/i, yesterday, 0],
+      ['a internet de 120 paguei só metade hj', 60, /internet/i, today, 0],
+      ['a conta de água de 150 paguei 60 ontem e comprei 22 de pão hj', 60, /agua/i, yesterday, 22],
+      ['a conta de agua de 150 paguei 60 ontem e ainda falta 90', 60, /agua/i, yesterday, 0],
+      ['paguei 60 dos 150 da água ontem', 60, /agua/i, yesterday, 0],
+      ['a conta de gás da casa veio 130 paguei só 40 hoje', 40, /gas de cozinha/i, today, 0],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const [payment, food] = turn.response.actions.map(c => c.action)
+      out.push(result('NPF-baixa-parcial-' + i, { message, turn }, { amount, description: description.source, day, extra },
+        (turn.response.mode === 'propose_actions' || turn.response.mode === 'answer_and_actions')
+        && turn.response.actions.length === (extra ? 2 : 1) && !turn.response.unresolved.length
+        && payment?.kind === 'expense' && payment.amount === amount && payment.date === day
+        && description.test(normalizeName(payment.description))
+        && (!extra || (food?.kind === 'expense' && food.amount === extra && food.category === 'alimentacao' && food.date === today))))
+    }
+    const partial = await say('a conta de agua de 150 paguei 60 ontem')
+    const applied = applyBatchPure(state, partial.response.actions, { now: { date: today, time: '12:00' } })
+    const history = await say('a conta de água de 150 paguei 60 ontem?', applied.state)
+    out.push(result('NPF-pergunta-consulta-e-parte-nao-quita', { results: applied.results, history },
+      'Só R$ 60 saem e a pergunta consulta a movimentação sem gerar nova proposta',
+      applied.applied && applied.state.transactions.length === 1 && currentBalance(applied.state, today) === 940
+      && !applied.state.recurring[0].occurrences?.length && history.response.mode === 'answer' && history.response.actions.length === 0
+      && history.response.reply.includes(fmtBRL(60))))
+    const negated = await say('a conta de água de 150 n paguei 60 ontem, paguei 25 no mercado')
+    const unpaid = await say('a conta de água de cento e cinquenta eu ainda não paguei')
+    const other = negated.response.actions[0]?.action
+    out.push(result('NPF-pagamento-negado-preserva-so-o-mercado', { negated, unpaid }, 'Nenhuma saída de água, só gasto de R$ 25 do mercado',
+      negated.response.actions.length === 1 && other?.kind === 'expense' && other.amount === 25 && other.category === 'alimentacao'
+      && unpaid.response.actions.length === 0 && /pendente|aguarda/i.test(unpaid.response.reply)))
+    const full = await say('a água veio 150 paguei a conta toda hoje')
+    const closed = full.response.actions[0]?.action
+    out.push(result('NPF-total-recebe-baixa-uma-vez', full, 'O pagamento integral confirma o vencimento cadastrado',
+      (full.response.mode === 'propose_actions' || full.response.mode === 'answer_and_actions')
+      && full.response.actions.length === 1 && closed?.kind === 'recurring-confirm'
+      && closed.recurringId === 'npf-water' && closed.amount === 150 && closed.date === today))
+    const above = await say('a conta de agua de 150 paguei 160 ontem')
+    out.push(result('NPF-valor-acima-do-total-pede-conferencia', above, 'Pede o valor da saída sem propor dois gastos',
+      above.response.mode === 'clarify' && above.response.actions.length === 0 && /valor/i.test(above.response.reply)))
+    const differentDays = await say('a conta de água de 150 ontem paguei 60 hoje')
+    const chosenDay = await orchestrate({ state, today, message: 'ontem', remoteEnabled: false, focus: differentDays.focus,
+      pending: differentDays.response.actions, draft: differentDays.draft || undefined,
+      pendingClarification: differentDays.response.mode === 'clarify' ? differentDays.response.clarification : undefined })
+    const corrected = chosenDay.response.actions[0]?.action
+    out.push(result('NPF-dias-do-pagamento-conflitam', { differentDays, chosenDay }, 'Confere o dia e retoma só os R$ 60 de água',
+      differentDays.response.mode === 'clarify' && differentDays.response.clarification.field === 'date'
+      && differentDays.response.actions.length === 0 && chosenDay.response.actions.length === 1
+      && corrected?.kind === 'expense' && corrected.amount === 60 && corrected.date === yesterday && /agua/i.test(normalizeName(corrected.description))))
+    const remaining = await say('a conta de água de 150 paguei 60 ontem e quanto falta?')
+    const cash = remaining.response.actions[0]?.action
+    out.push(result('NPF-saldo-da-conta-apos-pagamento', remaining, 'Propõe só R$ 60 e faz a conta dos R$ 90 restantes',
+      remaining.response.mode === 'answer_and_actions' && remaining.response.actions.length === 1
+      && cash?.kind === 'expense' && cash.amount === 60 && /se confirmar/i.test(remaining.response.reply)
+      && remaining.response.reply.includes(fmtBRL(90)) && !/parcelamentos/i.test(remaining.response.reply)))
+    const baseline = await say('a luz veio 180 mas paguei 70 no mercado ontem')
+    const grocery = baseline.response.actions[0]?.action
+    out.push(result('NPF-preco-da-luz-nao-e-gasto-do-mercado', baseline, 'Só os R$ 70 de mercado, nas compras',
+      baseline.response.actions.length === 1 && grocery?.kind === 'expense' && grocery.amount === 70 && grocery.category === 'alimentacao'
+      && !baseline.response.unresolved.length))
+    const emptyState = buildState({ profile: 'autonomo' })
+    const empty = await say('a conta de água de 150 paguei 60 ontem', emptyState)
+    out.push(result('NPF-caixa-vazio-nao-inventa-conta-fixa', empty, 'Só R$ 60 de água quando não há ocorrência cadastral',
+      empty.response.actions.length === 1 && empty.response.actions[0].action.kind === 'expense'
+      && empty.response.actions[0].action.amount === 60 && empty.response.actions[0].action.date === yesterday))
+  }
+
   return out
 }
 
