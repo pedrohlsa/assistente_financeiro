@@ -90,6 +90,7 @@ function rowsOf(state: AppState, plan: AssistantQueryPlan, today: string): Query
             id: `${rec.id}@${dia}`, date: dia, value: Number(rec.amount) || 0,
             label: rec.name, category: rec.category, origin: rec.origin,
             txType: rec.kind === 'income' ? 'income' : 'expense',
+            status: plan.filter.plannedOnly && dia < today ? 'overdue' : undefined,
             estimated: true,
           })
           if (out.length >= MAX_ROWS) return out

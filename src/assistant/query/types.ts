@@ -127,7 +127,7 @@ export interface QueryFilter {
   goalName?: string
   /** Uber, 99, inDrive — casado no texto, só faz sentido no perfil motorista. */
   platform?: string
-  status?: ('pending' | 'paid' | 'cancelled' | 'active' | 'settled' | 'done' | 'open')[]
+  status?: ('pending' | 'paid' | 'cancelled' | 'active' | 'settled' | 'done' | 'open' | 'overdue')[]
   /** Só o que já aconteceu de verdade. */
   realizedOnly?: boolean
   /** Só previsão/projeção. */

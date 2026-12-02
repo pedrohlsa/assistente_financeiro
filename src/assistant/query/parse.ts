@@ -998,14 +998,18 @@ export function normalizePropertyNumber(state: AppState, text: string): string {
 
 const PENDING_RENT_QUERY = /^(?:e\s+)?(?:(?:qual|quais|que)(?:\s+d(?:os|e))?\s+)?alugue(?:l|is)\s+(?:(?:esta|estao|ta|tao|ficou|ficaram)\s+)?(?:(?<expected>a\s+receber|faltam?\s+(?:receber|entrar))|pendentes?|em\s+aberto|(?:ainda\s+)?nao\s+(?:recebi|recebemos|caiu|cairam|entrou|entraram))\b/
 
+const OVERDUE_RENT_QUERY = /^(?:e\s+)?(?:(?:qual|quais|que)(?:\s+d(?:os|e))?\s+|quanto\s+(?:tem|ha|tenho)\s+de\s+|qual\s+(?:o\s+)?valor\s+d(?:o|os|e)\s+)?alugue(?:l|is)\s+(?:(?:esta|estao|ta|tao|ficou|ficaram)\s+)?(?:atrasados?|em\s+atraso|vencidos?(?:\s+sem\s+receber)?|pass(?:ou|aram)\s+do\s+vencimento|vence(?:u|ram)\s+e\s+(?:ainda\s+)?nao\s+(?:recebi|recebemos|caiu|cairam|entrou|entraram))\b/
+
 function planPendingRent(text: string, today: string): PlannedQuery | undefined {
-  const pending = text.match(PENDING_RENT_QUERY)
+  const overdue = text.match(OVERDUE_RENT_QUERY)
+  const pending = overdue || text.match(PENDING_RENT_QUERY)
   if (!pending) return undefined
   const tail = text.slice(pending[0].length).replace(/[?.!]+$/, '').trim()
   const parsed = parsePeriod(tail, today)
   const remaining = parsed ? tail.replace(normalizeName(parsed.span || parsed.matched), ' ').trim() : tail
   if (remaining && !/^(?:n[oa]|em)$/.test(remaining)) return undefined
-  const period = parsed?.period || currentMonthToDate(today)
+  const recent: QueryPeriod = { from: addDays(today, -62), to: today, label: 'nos últimos 62 dias', grain: 'range' }
+  const period = overdue && (!parsed || tail === 'hoje') ? recent : parsed?.period || currentMonthToDate(today)
   const expected = !!pending.groups?.expected
   const withinCurrentMonth = period.grain === 'month' && period.from.slice(0, 7) === today.slice(0, 7)
   const window = expected && withinCurrentMonth ? { ...period, to: monthPeriod(today, 0, today).to }
@@ -1013,10 +1017,11 @@ function planPendingRent(text: string, today: string): PlannedQuery | undefined 
   return {
     plan: {
       version: QUERY_DSL_VERSION, source: 'recurring', field: 'amount', period: window,
-      filter: { txType: ['income'], categories: ['aluguel'], plannedOnly: true },
-      metric: 'sum', group: 'origin', limit: 8, label: expected ? 'Aluguéis a receber' : 'Aluguéis pendentes',
+      filter: { txType: ['income'], categories: ['aluguel'], plannedOnly: true, ...(overdue ? { status: ['overdue'] } : {}) },
+      metric: 'sum', group: 'origin', limit: 8,
+      label: overdue ? 'Aluguéis em atraso' : expected ? 'Aluguéis a receber' : 'Aluguéis pendentes',
     },
-    recognized: ['previsão de aluguéis em aberto'], confidence: 'high', beyondLegacy: true,
+    recognized: [overdue ? 'aluguéis vencidos em aberto' : 'previsão de aluguéis em aberto'], confidence: 'high', beyondLegacy: true,
   }
 }
 

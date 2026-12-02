@@ -17052,6 +17052,75 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && continued.focus.lastQueryPlan?.shareBase === 'salary'))
   }
 
+  // PAS — atraso inclui somente aluguel vencido e ainda em aberto.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const lastMonth = addDays(today.slice(0, 8) + '01', -1)
+    const tomorrow = addDays(today, 1)
+    const state = autonomoRico(today)
+    state.recurring.push(
+      { id: 'pas-old', name: 'Aluguel Cedro', origin: 'Casa do Cedro', amount: 920.4, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(lastMonth.slice(8)), startDate: lastMonth, endDate: lastMonth },
+      { id: 'pas-recent', name: 'Aluguel Serra', origin: 'Casa da Serra', amount: 1260, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(yesterday.slice(8)), startDate: yesterday, endDate: yesterday },
+      { id: 'pas-now', name: 'Aluguel Flores', origin: 'Casa das Flores', amount: 875.5, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(today.slice(8)), startDate: today, endDate: today },
+      { id: 'pas-future', name: 'Aluguel Sol', origin: 'Casa do Sol', amount: 700, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(tomorrow.slice(8)), startDate: tomorrow },
+      { id: 'pas-paid', name: 'Aluguel Lago', origin: 'Casa do Lago', amount: 1200, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(lastMonth.slice(8)), startDate: lastMonth, endDate: lastMonth },
+      { id: 'pas-skipped', name: 'Aluguel Lua', origin: 'Casa da Lua', amount: 630, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: Number(lastMonth.slice(8)), startDate: lastMonth, endDate: lastMonth,
+        occurrences: [{ date: lastMonth, status: 'skipped' }] },
+      { id: 'pas-service', name: 'Serviço mensal', origin: 'Agência Orla', amount: 130, category: 'freelance',
+        kind: 'income', frequency: 'monthly', dueDay: Number(lastMonth.slice(8)), startDate: lastMonth, endDate: lastMonth },
+    )
+    state.transactions.push({ id: 'pas-transacao', type: 'income', amount: 1200, category: 'aluguel',
+      date: today, origin: 'Casa do Lago', recurringId: 'pas-paid', occurrenceDate: lastMonth })
+    const priorMonth = yesterday.slice(0, 7) === lastMonth.slice(0, 7)
+    const oldAmount = priorMonth ? 2180.4 : 920.4
+    const currentAmount = priorMonth ? 0 : 1260
+    const last = 'quais aluguéis estão atrasados no mês passado'
+    const cases: [string, number][] = [
+      [last, oldAmount],
+      ['qual aluguel está atrasado este mês', currentAmount],
+      ['quais alugueis tao atrasados', 2180.4],
+      ['qual aluguel ficou atrasado no mês passado', oldAmount],
+      ['quais aluguéis ficaram em atraso no mês passado', oldAmount],
+      ['alugueis vencidos no mes passado', oldAmount],
+      ['quais aluguéis estão vencidos sem receber no mês passado', oldAmount],
+      ['quanto tem de aluguel atrasado no mês passado', oldAmount],
+      ['qual o valor dos aluguéis atrasados no mês passado', oldAmount],
+      ['quais aluguéis passaram do vencimento no mês passado', oldAmount],
+      ['quais aluguéis venceram e ainda não recebi mês passado', oldAmount],
+      ['quais aluguéis estão em atraso hoje', 2180.4],
+    ]
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>, snapshot = state) =>
+      orchestrate({ state: snapshot, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const overdue = (turn: Awaited<ReturnType<typeof orchestrate>>, amount: number) =>
+      turn.response.mode === 'answer' && turn.response.actions.length === 0
+      && turn.focus?.lastQueryPlan?.source === 'recurring' && turn.focus.lastQuery?.total === amount
+      && /alugu[eé]is em atraso/i.test(turn.response.reply)
+      && !/Casa das Flores|Casa do Sol|Casa do Lago|Casa da Lua|Agência Orla/.test(turn.response.reply)
+      && (amount === 0 ? /não encontrei/i.test(turn.response.reply)
+        : /previsão/.test(turn.response.reply) && turn.response.reply.includes(fmtBRL(amount)))
+    for (const [i, [message, expected]] of cases.entries()) {
+      const turn = await say(message)
+      out.push(result(`PAS-aluguel-atrasado-${i}`, { message, turn }, expected, overdue(turn, expected)))
+    }
+    const follow = await say('e este mês', await say(last))
+    out.push(result('PAS-aluguel-atrasado-periodo', follow, currentAmount, overdue(follow, currentAmount)))
+    const none = await say(last, undefined, { ...state, recurring: [] })
+    out.push(result('PAS-aluguel-atrasado-sem-previsao', none, 0, overdue(none, 0)))
+    const pending = await say('quais aluguéis estão pendentes este mês')
+    out.push(result('PAS-aluguel-atrasado-nao-muda-pendente', pending, currentAmount + 875.5,
+      pending.response.mode === 'answer' && pending.response.actions.length === 0
+      && pending.focus?.lastQuery?.total === currentAmount + 875.5 && /Casa das Flores/.test(pending.response.reply)))
+  }
+
   return out
 }
 

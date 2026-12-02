@@ -8395,3 +8395,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Qual percentual do salário foi para o mercado ontem” dizia que não havia lançamentos. Com R$ 300 de Mercado e R$ 2.500 de salário, passa a retornar 12%. As formas “pra o mercado” e “quanto gastei para o mercado” usam o mesmo filtro.
 - “Qual percentual do salário foi para o restaurante ontem” incluía o Mercado e mostrava 15,6%. Agora retorna 3,6%, só do Restaurante. A consulta explícita por Alimentação continua incluindo os dois.
 - “Para a feira”, “para o Zé da Esquina” e “para O Boticário” preservam o estabelecimento. Quando o artigo faz parte do nome no extrato, o filtro mantém o nome completo. “E anteontem” conserva o assunto e troca o dia.
+
+### Vencimentos de aluguéis ainda em atraso (PAS)
+
+- “Qual aluguel está atrasado este mês” mostrava aluguéis recebidos ou o total de despesas. Agora consulta ocorrências de aluguel que venceram antes de hoje e ainda estão abertas no Planejamento.
+- “Aluguéis vencidos”, “passaram do vencimento” e “venceram e ainda não recebi” preservam o mês dos vencimentos. O resultado exclui aluguéis que vencem hoje, futuros, baixados ou pulados, além de serviços.
+- “Quais aluguéis estão em atraso hoje” mostra os vencimentos em aberto dos últimos 62 dias. “E este mês” mantém o filtro de atraso e muda para o mês pedido. O total aparece como previsão.

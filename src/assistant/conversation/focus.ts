@@ -1096,7 +1096,7 @@ function refinaConsulta(
     }
     // "E este mês?" herda a previsão, inclusive sua janela de hoje até o
     // fim do mês; a janela realizada (dia 1 até hoje) excluía o que vai entrar.
-    if (incomeFocus && base.source === 'recurring' && base.filter.plannedOnly) {
+    if (incomeFocus && base.source === 'recurring' && base.filter.plannedOnly && !base.filter.status?.includes('overdue')) {
       const forecast = planQuery(state, `quanto vou receber ${p.span || p.matched}`, { today })
       if (forecast && !forecast.incompleto && forecast.plan.source === 'recurring') {
         return planned({ ...base, period: forecast.plan.period,

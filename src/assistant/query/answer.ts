@@ -234,6 +234,9 @@ export function composeAnswer(r: AssistantQueryResult): string {
     if ((r.missingDistance || p.metric === 'per-trip' || p.source === 'goals' && p.field === 'saved' || p.metric === 'avg' && p.group === 'month')
       && r.caveats.length) return r.caveats.join('\n\n')
     if (p.source === 'recurring' && p.filter.plannedOnly && p.filter.txType?.[0] === 'income') {
+      if (p.label === 'Aluguéis em atraso') {
+        return `Não encontrei aluguéis em atraso no Planejamento ${periodo}. Considerei os vencimentos anteriores a hoje.`
+      }
       if (p.label === 'Aluguéis pendentes' || p.label === 'Aluguéis a receber') {
         return `Não encontrei aluguéis em aberto no Planejamento ${periodo}.`
       }
