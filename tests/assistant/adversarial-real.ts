@@ -21863,6 +21863,38 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOQ: o total por imóvel usa aluguéis realizados e o ano pedido.
+  {
+    const today = hoje
+    const year = today.slice(0, 4)
+    const prior = String(Number(year) - 1)
+    const state = buildState({ profile: 'autonomo' })
+    const tx = (id: string, date: string, origin: string, amount: number, category = 'aluguel') =>
+      ({ id, date, origin, amount, category, type: 'income' as const })
+    state.transactions = [
+      tx('rollup-one', year + '-01-01', 'Casa 1', 1550),
+      tx('rollup-two', year + '-01-01', 'Casa 2', 1450.50),
+      tx('rollup-apt', year + '-01-01', 'Apartamento', 500.25),
+      tx('rollup-job', year + '-01-01', 'Reforma do escritório', 4200, 'outros-in'),
+      tx('rollup-past', prior + '-12-01', 'Casa 1', 730.15),
+      tx('rollup-past-job', prior + '-12-01', 'Cliente Paulo', 1900, 'outros-in'),
+    ]
+    state.recurring = [{ id: 'forecast-only', name: 'Aluguel da casa 3', amount: 3200, origin: 'Casa 3',
+      startDate: year + '-01-01', dueDay: 1, frequency: 'monthly', kind: 'income', category: 'aluguel' }]
+    for (const [i, [message, amount, labels]] of ([
+      ['qnto rendeu cada casa esse ano', 3500.75, ['Casa 1', 'Casa 2', 'Apartamento']],
+      ['quanto que cada casa rendeu este ano?', 3500.75, ['Casa 1', 'Casa 2', 'Apartamento']],
+      ['quanto rendeu cada imovel esse ano?', 3500.75, ['Casa 1', 'Casa 2', 'Apartamento']],
+      ['quanto q cada imovel rendeu ano passado', 730.15, ['Casa 1']],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('NOQ-rendimento-cada-imovel-' + i, { message, response }, 'Agrupa a receita de aluguel por imóvel, sem incluir serviços ou previsão',
+        response.mode === 'answer' && !response.actions.length && response.reply.split('\n')[0].includes(fmtBRL(amount))
+        && /alug[ué]/i.test(response.reply) && labels.every(label => response.reply.includes(label))
+        && !/Reforma do escritório|Cliente Paulo|Casa 3/i.test(response.reply)))
+    }
+  }
+
   return out
 }
 

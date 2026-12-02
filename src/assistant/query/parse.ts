@@ -1029,6 +1029,7 @@ const EXPLICIT_SHARE_QUESTION = /\b(?:represent\w*|proporcao|percentual|porcenta
 const RENT_RANK_VERB = String.raw`(?:rende|rendeu|rendem|renderam|deu|deram|trouxe|trouxeram|recebi)`
 const RENT_RANK_QUESTION = new RegExp(String.raw`^((?:e\s+)?)(?:qual|quais|que)\s+(?:(?:foi\s+)?(?:o|os|dos|dentre\s+os)\s+)?alugue(?:l|is)\s+(?:(?:que|eu|me)\s+)*(?:${RENT_RANK_VERB}\s+(?:a\s+)?(mais|menos)|(mais|menos)\s+(?:me\s+)?${RENT_RANK_VERB})\b`)
 const RENT_RANK_CATEGORY = /^((?:e\s+)?de\s+quem\s+(?:eu\s+)?recebi\s+(?:mais|menos)\s+de\s+)aluguel\b(?!\s+d[aeo]\s+)/
+const RENT_EACH_PROPERTY = /^((?:e\s+)?quanto(?:\s+que)?)\s+(?:rendeu\s+cada\s+(?:casa|imovel|apartamento)|cada\s+(?:casa|imovel|apartamento)\s+rendeu)\b/
 
 const RENT_TOTAL_CATEGORY = /^((?:e\s+)?quanto\s+(?:que\s+)?(?:eu\s+)?(?:recebi|recebemos|ganhei|entrou|entraram)\s+de\s+)aluguel\b(?!\s+d[aeo]s?\s+)/
 
@@ -1114,6 +1115,7 @@ function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): 
   const rentalByName = state.settings.profile === 'autonomo' && RENT_FROM_PROPERTY.test(normalized)
   if (rentalByName) normalized = normalized.replace(RENT_FROM_PROPERTY, '$1 recebi ')
   if (state.settings.profile === 'autonomo') {
+    if (!DESCONTANDO_GASTOS.test(normalized)) normalized = normalized.replace(RENT_EACH_PROPERTY, '$1 recebi de alugueis por origem')
     normalized = normalizePropertyNumber(state, normalized).replace(PROPERTY_RECEIPT_QUESTION,
       (_match, lead: string, origin: string) => `${lead} recebi ${/^(?:casa|kitnet|kitinete) /.test(origin) ? 'da' : 'do'} ${origin}`)
     if (!GASTO.test(normalized)) normalized = normalized.replace(RENT_RANK_QUESTION,
