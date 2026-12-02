@@ -21945,6 +21945,43 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOT: as perguntas do salão usam as receitas e despesas realizadas do negócio.
+  {
+    const today = hoje
+    const previous = addDays(today.slice(0, 7) + '-01', -1)
+    const state = buildState({ profile: 'negocio' })
+    const row = (id: string, date: string, type: 'income' | 'expense', amount: number, category: string, origin?: string) =>
+      ({ id, date, type, amount, category, origin, profileAtCreation: 'negocio' as const })
+    state.transactions = [
+      row('a-service', today, 'income', 180.5, 'atendimentos', 'Ana'),
+      row('a-sale', today, 'income', 53.25, 'venda-produtos', 'Ana'),
+      row('b-service', today, 'income', 130.3, 'atendimentos', 'Bia'),
+      row('c-own', today, 'income', 1000, 'outros-in', 'Claudia'),
+      row('stock', today, 'expense', 97.05, 'material-produtos'),
+      row('space', today, 'expense', 32, 'despesas-salao'),
+      row('family', today, 'expense', 300, 'alimentacao'),
+      row('prior-b', previous, 'income', 144.75, 'atendimentos', 'Bia'),
+      row('prior-a', previous, 'income', 90, 'atendimentos', 'Ana'),
+      row('prior-stock', previous, 'expense', 21.5, 'material-produtos'),
+      row('prior-other', previous, 'income', 800, 'outros-in', 'Claudia'),
+    ]
+    for (const [i, [message, amount, label]] of ([
+      ['qual cliente mais gastou?', 233.75, 'Ana'],
+      ['ql cliente gastou mais esse mes', 233.75, 'Ana'],
+      ['quem gastou mais no salao no mes passado?', 144.75, 'Bia'],
+      ['qnto lucrei esse mes?', 235, 'Lucro do salão'],
+      ['quanto lucrei mês passado', 213.25, 'Lucro do salão'],
+    ] as const).entries()) {
+      const before = currentBalance(state, today)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const lead = response.reply.split('\n')[0]
+      out.push(result('NOT-quem-mais-gastou-e-lucro-' + i, { message, response }, 'Consulta só o salão e usa o período certo',
+        response.engine === 'local' && response.mode === 'answer' && !response.actions.length
+        && lead.includes(label) && lead.includes(fmtBRL(amount)) && !/Claudia/i.test(response.reply)
+        && currentBalance(state, today) === before))
+    }
+  }
+
   return out
 }
 
