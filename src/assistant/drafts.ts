@@ -270,7 +270,7 @@ export function resolveDraftAnswer(
   const normalized = norm.toLowerCase()
   if (draft.partial.kind === 'card-purchase' && draft.missingFields[0]?.field === 'firstDueDate') {
     const useDefault = /^pr[oó]xima\s+fatura[.!]*$/i.test(normalized.trim())
-    const firstDueDate = resolveCardPurchaseDue(message, draft.partial.date || today, today)
+    const firstDueDate = resolveCardPurchaseDue(message, draft.partial.date || today, today, caps.profile === 'autonomo')
     if (firstDueDate || useDefault) {
       next.partial = { ...draft.partial, firstDueDate }
       next.missingFields = draft.missingFields.slice(1)
@@ -404,7 +404,7 @@ export function resolveDraftAnswer(
     ...draft.missingFields.filter(f => f.field !== 'date' && pending.has(f.field)),
   ]
   if (next.partial.kind === 'card-purchase' && purchaseDate && draft.purchaseDueText !== undefined) {
-    const firstDueDate = resolveCardPurchaseDue(draft.purchaseDueText, purchaseDate, today)
+    const firstDueDate = resolveCardPurchaseDue(draft.purchaseDueText, purchaseDate, today, caps.profile === 'autonomo')
     next.partial = { ...next.partial, firstDueDate }
     delete next.purchaseDueText
     if (!firstDueDate) next.missingFields.push(questionFor('card-purchase', 'firstDueDate', caps))
