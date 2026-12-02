@@ -11,7 +11,7 @@ import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
-import { alternateBalances, businessPaymentRecipient, isSalonCount, isSalonMaterial, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, readIncomePlatformPrefix, looksRecurring, parseBusinessEntry, parseSalonDeposit, parseBusinessNetReceipt, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
+import { alternateBalances, businessPaymentRecipient, isSalonCount, isSalonMaterial, isSalonPackage, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, readIncomePlatformPrefix, looksRecurring, parseBusinessEntry, parseSalonDeposit, parseBusinessNetReceipt, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
 import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel, readPaidBillReference } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
@@ -210,7 +210,7 @@ const RECIPIENT_OF_PAYMENT = new RegExp(String.raw`\b(?:me|nos)\s+(?:pagou|pagar
 const PAYMENT_NOT_RECEIVED = /^(?:(?:o\s+)?(?:pix|dinheiro|pagamento)\s+)?(?:ainda\s+)?(?:n[ãa]o|nem|[nñ])\s+(?:caiu|entrou|foi\s+creditado)\b/i
 const SALON_PAYMENT_CLAIM = /^(?:(?:hoje|hj|ontem|anteontem|ja|tipo|eh)\s+)*(?:(?:a|o)\s+)?(?:cliente\s+)?[\p{L}][\p{L}'’ -]{1,50}?\s+(?<denied>(?:ainda\s+)?(?:nao|n|nem)\s+)?(?:me\s+)?pagou\b[^.;!?]*\b(?:manutencao|atendimentos?|extensao\s+de\s+cilios|alongamento\s+de\s+cilios|design\s+de\s+sobrancelhas?)\b/u
 const SALON_CREDIT_MISSING = /^(?:eu\s+)?(?:ainda\s+)?(?:n[ãa]o|n|nem)\s+(?:recebi|vi\s+na\s+conta|apareceu\s+no\s+caixa)\b/i
-const SALON_PAY_LATER = /\b(?:(?:ela|ele|a\s+cliente|o\s+cliente)\s+(?:me\s+paga|vai\s+me\s+pagar|ficou\s+de\s+(?:me\s+)?pagar)|(?:o\s+)?pagamento\s+fic(?:a|ou)\s+(?:pra|para))\b/
+const SALON_PAY_LATER = /\b(?:(?:ela|ele|a\s+cliente|o\s+cliente)\s+(?:me\s+paga|vai\s+me\s+pagar|ficou\s+de\s+(?:me\s+)?pagar)|(?:o\s+)?pagamento\s+fic(?:a|ou)\s+(?:pra|para)|(?:pra|para)\s+pagar)\b/
 
 function salonServiceAwaitingPayment(text: string): boolean {
   const normalized = normalizeName(text)
@@ -218,6 +218,7 @@ function salonServiceAwaitingPayment(text: string): boolean {
   if (!promise) return false
   const performed = normalized.slice(0, promise.index)
   if (/\b(?:recebi|entrou|caiu|pagou|adiantou)\b/.test(performed)) return false
+  if (isSalonPackage(performed)) return true
   return performed.split(/\b(?:fiz|atendi)\s+(?:(?:uma?|o|a)\s+)?/).slice(1).some(isSalonCount)
 }
 const NAMED_PAYMENT_PENDING = /\b(?:pix|dinheiro|pagamento)\s+(?:ainda\s+)?n[ãa]o\s+(?:caiu|entrou|foi\s+creditado)\b/i

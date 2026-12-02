@@ -21921,6 +21921,30 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOS: as manutenções são quantidade do pacote de serviços.
+  {
+    const today = hoje
+    for (const [i, [message, amount, origin, paidOn]] of ([
+      ['vendi um pacote de 3 manutencoes de cilios por 450', 450, undefined, today],
+      ['a Bia me pagou 450 por 3 manutenções de cílios', 450, 'Bia', today],
+      ['ontem a Júlia me pagou 260,70 pelo pacote de 2 manutenções de unhas', 260.7, 'Júlia', addDays(today, -1)],
+      ['cliente fechou pacote de tres manutencoes de 400 pra pagar sexta', 0, undefined, today],
+      ['vendi o pacote de 3 manutenções de cílios por 450, ela me paga sexta', 0, undefined, today],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'negocio', balance: 500 })
+      state.settings.balanceAsOf = addDays(today, -2) + 'T00:00:00'
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const [t] = saved.state.transactions
+      out.push(result('NOS-pacote-de-servicos-' + i, { message, response, transaction: t }, 'Só uma receita pelo pacote pago e nenhuma entrada pela promessa',
+        !response.unresolved.length && !state.transactions.length && response.actions.length === Number(!!amount)
+        && (amount ? saved.applied && saved.state.transactions.length === 1 && t?.type === 'income'
+          && t.category === 'atendimentos' && t.amount === amount && t.origin === origin && t.date === paidOn
+          && currentBalance(saved.state, today) === 500 + amount
+          : response.mode === 'answer' && /pendente/i.test(response.reply) && currentBalance(saved.state, today) === 500)))
+    }
+  }
+
   return out
 }
 

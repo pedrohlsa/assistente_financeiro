@@ -41,6 +41,9 @@ const BUSINESS_SERVICE = new RegExp(String.raw`^(?:fiz\s+${SALAO_QTD})?${SALAO_S
 const SALAO_CONTAGEM = new RegExp(String.raw`^(?:${SALAO_SERVICO}|${SALAO_SERVICO_COM_FIZ}|clientes?|atendimentos?|pessoas?)(?![a-z])`)
 /** "4 sobrancelhas", "3 clientes": o número antes disso é quantidade. */
 export const isSalonCount = (after: string): boolean => SALAO_CONTAGEM.test(normalizeName(after).trim())
+const SALON_PACKAGE = new RegExp(String.raw`\bpacote\s+de\s+\d{1,3}\s+(?:${SALAO_SERVICO}|${SALAO_SERVICO_COM_FIZ})(?![a-z])`)
+const PAID_SERVICE_PACKAGE = new RegExp(String.raw`^(?:por\s+|pelo\s+pacote\s+de\s+)\d{1,3}\s+(?:${SALAO_SERVICO}|${SALAO_SERVICO_COM_FIZ})(?![a-z])`)
+export const isSalonPackage = (text: string): boolean => SALON_PACKAGE.test(normalizeName(normalizeNumberWords(text).text))
 // "Fiz 3 manicures hoje DE 45 CADA": quantidade × preço de cada.
 const SALAO_CADA = new RegExp(String.raw`^(fiz|atendi)\s+(\d{1,2})\s+(.+?)\s*,?\s+(?:(?:de|a|por)\s+)?(?:r\$\s*)?${NUM}\s*(?:reais\s+)?cada(?:\s+uma?)?(?![\p{L}])\s*(.*)$`, 'iu')
 // "..., ela pagou no pix": a forma de pagamento não é parte do serviço.
@@ -191,7 +194,7 @@ export function parseBusinessEntry(input: string, readPayer: (name: string) => s
     const recipient = businessPaymentRecipient(text)
     if (recipient === 'other') return undefined
     const ownedService = (recipient === 'self' || opts?.receiptNeedsConfirmation) && /^(?:(?:os|as|o\s+valor\s+de|um\s+pix\s+de))?$/i.test(before)
-      && SERVICE_RECEIPT_PREFIX.test(normalizeName(after))
+      && (SERVICE_RECEIPT_PREFIX.test(normalizeName(after)) || PAID_SERVICE_PACKAGE.test(normalizeName(after)))
     const direct = !before && (!after || /^(?:pela|pelo|por)\s+(?:(?:uma?|a|o)\s+)?(?:manuten|extens|alonga|atendimento)/.test(normalizeName(after))
       || /^(?:hoje|ontem|anteontem)\b/i.test(after))
     if (ownedService || direct) return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount, origin }
@@ -206,7 +209,8 @@ export function parseBusinessEntry(input: string, readPayer: (name: string) => s
     .replace(/^(?:de|com|pela|pelo|por)\s+/i, '')
     .replace(/\s+(?:de|com|pela|pelo|por|ficou(?: em)?)$/i, '')
   const description = cleanDescription(subject)
-  if (/^vendi\b/.test(normalized)) return { kind: 'income', category: BUSINESS_CATEGORIES.sale, amount, description }
+  if (/^vendi\b/.test(normalized)) return { kind: 'income',
+    category: isSalonPackage(normalized) ? BUSINESS_CATEGORIES.service : BUSINESS_CATEGORIES.sale, amount, description }
   if (/^atendi\b/.test(normalized) || BUSINESS_SERVICE.test(normalized)) {
     return { kind: 'income', category: BUSINESS_CATEGORIES.service, amount,
       description: /^atendi\b/.test(normalized) ? 'Atendimento' : cleanDescription(description?.replace(/^uma?\s+/i, '')),
