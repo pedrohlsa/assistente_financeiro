@@ -21367,6 +21367,66 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // PAX — uma venda aprovada no cartão permanece fora do caixa enquanto o repasse não chega.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const cases = [
+      'vendi 200 de produtos ontem no cartão com taxa de 12 ainda não caiu',
+      'vendi 200 de produtos no cartão ontem com taxa de 12 ainda não caiu',
+      'vendi duzentos de produtos no cartão hj e a maquininha ainda não depositou',
+      'vendi 200 no crédito ontem mas ainda não recebi nada',
+      'vendi 200 no cartão mas ainda não vi o valor na conta',
+      'vendi 200 no cartão mas ainda n caiu na minha conta',
+      'vendi 200 no cartão o valor não entrou',
+      'vendi cento e oitenta e oito e cinquenta de produtos ontem no cartão repasse pendente',
+      'passei 200 de venda na maquininha ontem e o repasse ainda não caiu',
+      'faturei 200 de atendimentos no crédito mas ainda não entrou nada',
+      'a ana pagou 200 no cartão ontem o repasse só cai segunda',
+      'a ana pagou 200 pela extensão de cílios no crédito e a operadora ainda não repassou',
+      'vendi 200 no cartão ontem e ainda não apareceu o valor na conta',
+    ]
+    for (const [i, message] of cases.entries()) {
+      const turn = await say(message)
+      out.push(result(`PAX-cartao-em-repasse-${i}`, { message, turn }, 'Repasse pendente, sem entrada nem saída',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && /repasse.*pendente/i.test(turn.response.reply)
+        && state.transactions.length === 0))
+    }
+    const mixed = [
+      ['vendi 200 no cartão ainda não caiu e gastei 30 com cola', 'expense', 30, 'material-produtos', today],
+      ['vendi 200 no cartão ainda não caiu e recebi 40 por um atendimento no pix', 'income', 40, 'atendimentos', today],
+      ['vendi 200 no cartão ontem ainda não caiu o repasse e paguei 12 de taxa da maquininha à parte', 'expense', 12, 'despesas-salao', yesterday],
+    ] as const
+    for (const [i, [message, kind, amount, category, date]] of mixed.entries()) {
+      const turn = await say(message)
+      const action = turn.response.actions[0]?.action
+      out.push(result(`PAX-cartao-em-repasse-companheiro-${i}`, { message, turn }, { kind, amount, date, category },
+        turn.response.mode === 'propose_actions' && turn.response.actions.length === 1 && /repasse.*pendente/i.test(turn.response.reply)
+        && action?.kind === kind && action.amount === amount && action.category === category && (action.date || today) === date))
+    }
+    const before = await say('comprei 30 de cola ontem')
+    const after = await say(cases[0], before)
+    out.push(result('PAX-cartao-em-repasse-mantem-proposta', { before, after }, 'Preserva a proposta anterior de compra enquanto aguarda o repasse',
+      before.response.actions.length === 1 && after.response.mode === 'answer' && after.response.actions.length === 0
+      && after.keepPending === true && /repasse.*pendente/i.test(after.response.reply)))
+    for (const message of ['vendi 200 no cartão e ainda não recebi o aluguel',
+      'vendi 200 no cartão e ainda não recebi o salário', 'vendi 200 no cartão e não entrou o pix da minha mãe',
+      'vendi 200 no cartão e até agora o pix de outro atendimento não caiu']) {
+      const turn = await say(message)
+      out.push(result(`PAX-cartao-em-repasse-outro-credito-${message}`, turn, 'A falta de outro crédito não afirma que o repasse do cartão está pendente',
+        !/repasse.*pendente/i.test(turn.response.reply)))
+    }
+    const purchase = await say('comprei 200 de material no cartão ontem ainda não caiu a cobrança')
+    out.push(result('PAX-cartao-em-repasse-compra-cartao', purchase, 'Compra no próprio cartão segue para os detalhes de pagamento',
+      purchase.response.mode === 'clarify' && purchase.response.clarification.field === 'installments'
+      && !/repasse.*pendente/i.test(purchase.response.reply)))
+  }
+
   return out
 }
 

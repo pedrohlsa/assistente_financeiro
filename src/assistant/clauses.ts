@@ -209,6 +209,26 @@ const RECIPIENT_OF_PAYMENT = new RegExp(String.raw`\b(?:me|nos)\s+(?:pagou|pagar
 const PAYMENT_NOT_RECEIVED = /^(?:(?:o\s+)?(?:pix|dinheiro|pagamento)\s+)?(?:ainda\s+)?(?:n[ãa]o|nem|[nñ])\s+(?:caiu|entrou|foi\s+creditado)\b/i
 const SALON_PAYMENT_CLAIM = /^(?:(?:hoje|hj|ontem|anteontem|ja|tipo|eh)\s+)*(?:(?:a|o)\s+)?(?:cliente\s+)?[\p{L}][\p{L}'’ -]{1,50}?\s+(?<denied>(?:ainda\s+)?(?:nao|n|nem)\s+)?(?:me\s+)?pagou\b[^.;!?]*\b(?:manutencao|atendimentos?|extensao\s+de\s+cilios|alongamento\s+de\s+cilios|design\s+de\s+sobrancelhas?)\b/u
 const SALON_CREDIT_MISSING = /^(?:eu\s+)?(?:ainda\s+)?(?:n[ãa]o|n|nem)\s+(?:recebi|vi\s+na\s+conta|apareceu\s+no\s+caixa)\b/i
+const SALON_CARD_CHANNEL = /\b(?:cartao|credito|maquininha)\b/
+const SALON_CARD_SALE = /^(?:(?:eu|hoje|hj|ontem|anteontem|ja)\s+)*(?:vendi|faturei|passei|(?:(?:a|o)\s+)?(?:cliente\s+)?[\p{L}][\p{L}'’ -]{1,45}?\s+(?:me\s+)?pagou)\b/u
+const SALON_CARD_UNPAID = /\b(?:(?:repasse|credito|pagamento)\s+(?:ainda\s+)?(?:pendente|em\s+aberto)|repasse\s+(?:so\s+)?(?:vai\s+cair|cai\s+(?:segunda|terca|quarta|quinta|sexta|sabado|domingo))|(?:ainda\s+)?(?:nao|n|nem)\s+(?:caiu|entrou|recebi|depositou|repassou|foi\s+creditado|(?:vi|apareceu)\s+(?:o\s+valor\s+)?na\s+(?:minha\s+)?conta)\b(?!\s+(?:a\s+cobranca|a\s+fatura|o\s+cartao)))/
+const SALON_CARD_QUALIFIER = /^(?:(?:e|mas|porem)\s+)?(?:(?:o|a)\s+)?(?:repasse|credito|pagamento|dinheiro|valor|maquininha|operadora|ainda|nao|n|nem)\b/
+
+const DIFFERENT_SALON_ACCOUNT = /\b(?:aluguel|salario|freela|emprestimo|reembolso|pix\s+(?:d[aeo]\s+)?(?:outr[oa]|minh[ao]|seu|sua))\b/
+
+function salonCardUnpaid(said: string): boolean {
+  const marker = said.match(SALON_CARD_UNPAID)
+  if (!marker || marker.index === undefined) return false
+  const lead = said.slice(0, marker.index).split(/\b(?:e|mas|porem)\b/).pop() || ''
+  const tail = said.slice(marker.index + marker[0].length)
+  return !DIFFERENT_SALON_ACCOUNT.test(lead) && !DIFFERENT_SALON_ACCOUNT.test(tail)
+}
+
+function salonCardSale(said: string): boolean {
+  const head = said.match(SALON_CARD_SALE)?.[0]
+  if (!head || !SALON_CARD_CHANNEL.test(said)) return false
+  return !head.endsWith('passei') || /\b(?:vendas?|produtos?|atendimentos?|cilios|servicos?)\b/.test(said)
+}
 const NAMED_PAYMENT_PENDING = /\b(?:pix|dinheiro|pagamento)\s+(?:ainda\s+)?n[ãa]o\s+(?:caiu|entrou|foi\s+creditado)\b/i
 // "A casa 3 ainda não pagou", "o cliente João não pagou": a fonte do usuário
 // ainda deve. Caía no menu de ajuda.
@@ -2121,10 +2141,16 @@ export function analyzeMessage(
     const standalonePending = /^(?:o\s+)?(?:pix|dinheiro|pagamento)\s+/i.test(part.text) && PAYMENT_NOT_RECEIVED.test(part.text)
     const promisedExtra = opts?.driver && !isQuestion && !negated && DRIVER_EXTRA_PROMISE.test(part.text)
     const deniedSpokenPix = !opts?.driver && /\b(?:n[ãa]o|nem|nunca)\s+me\s+fez\s+(?:um|o)\s+pix\b/i.test(part.text)
-    const salonPayment = opts?.business && !isQuestion ? normalizeName(part.text).match(SALON_PAYMENT_CLAIM) : null
+    const salonText = opts?.business && !isQuestion ? normalizeName(part.text) : ''
+    const salonPayment = salonText.match(SALON_PAYMENT_CLAIM)
     const contradictsReceipt = /\b(?:mas|por[ée]m|s[oó]\s+que)\s*$/i.test(part.text)
     const salonCreditPending = !!salonPayment && (!!salonPayment.groups?.denied
       || ((contradictsReceipt || /\be\s*$/i.test(part.text)) && (PAYMENT_NOT_RECEIVED.test(following) || SALON_CREDIT_MISSING.test(following))))
+    const nextCardQualifier = salonText ? normalizeName(following) : ''
+    const cardSale = salonCardSale(salonText)
+    const salonCardPending = cardSale
+      ? salonCardUnpaid(salonText) || (SALON_CARD_QUALIFIER.test(nextCardQualifier) && salonCardUnpaid(nextCardQualifier))
+      : SALON_CARD_QUALIFIER.test(salonText) && salonCardUnpaid(salonText) && salonCardSale(normalizeName(previous))
     const salonRecipient = salonPayment ? businessPaymentRecipient(part.text) : undefined
     const needsCardSettlement = salonRecipient === 'self'
       && /\b(?:credito|parcelas?|cartao(?!\s+(?:de\s+)?debito))\b/.test(normalizeName(part.text))
@@ -2163,6 +2189,7 @@ export function analyzeMessage(
       : payrollPending ? 'Esse salário ainda está pendente. Quando cair, diga o valor e o dia do recebimento.'
       : payrollQualifier === 'partial' ? 'Qual foi o valor e a data do crédito que realmente entrou na sua conta? O valor depositado pode ser diferente.'
       : payrollOfAnother ? 'Esse salário é de outra pessoa. Se entrou na sua conta para você repassar, diga como foi a transferência.'
+      : salonCardPending ? 'O repasse do cartão ainda está pendente. Quando entrar no seu caixa, diga o valor creditado e a data.'
       : paymentPending ? 'O recebimento ainda está pendente. Quando o dinheiro entrar, diga o valor e a data.'
       // "Fiz uma manicure de 45 na Carla, MAS ELA FICOU ME DEVENDO": as duas
       // partes dão a MESMA explicação (as notas são juntadas sem repetir), e o
@@ -2479,7 +2506,7 @@ export function analyzeMessage(
         actions = actions.map(a => ('date' in a || a.kind === 'income' || a.kind === 'expense') ? { ...a, date: candidate } as ParsedAction : a)
       }
     }
-    if (canShareContext && date && !requestedPix && !rideCue && !relativo) { inheritedDate = date; inheritedLabel = dLabel }
+    if ((canShareContext || (cardSale && salonCardPending)) && date && !requestedPix && !rideCue && !relativo) { inheritedDate = date; inheritedLabel = dLabel }
     else if (canShareContext && !date && inheritedDate && !temporal && !dateAmbiguity) { date = inheritedDate; dLabel = inheritedLabel }
     else if (canShareContext && !date && !temporal && !dateAmbiguity && previousClause?.date && looksNegated(previousClause.text, opts?.driver)
       && /(?<![\wÀ-ÿ])(?:s[óo]|apenas|somente)\s+$/i.test(original.slice(0, part.start))) {
