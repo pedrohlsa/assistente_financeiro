@@ -179,7 +179,7 @@ export function parseBusinessNetReceipt(input: string): { action: Extract<Parsed
 
 export function parseBusinessEntry(input: string, readPayer: (name: string) => string | undefined, opts?: { receiptNeedsConfirmation?: boolean }): ParsedAction | undefined {
   const bruto = input.trim()
-    .replace(/^(?:(?:e|eu|é|eh|tipo)\s+)+(?=(?:vendi|comprei|paguei|gastei|fiz|atendi)\b)/i, '')
+    .replace(/^(?:(?:e|eu|é|eh|tipo|j[áa])\s+)+(?=(?:vendi|comprei|paguei|gastei|fiz|atendi)\b)/i, '')
     .replace(/\s+n[ée][,.!]*$/i, '')
   const cada = normalizeNumberWords(bruto).text.match(SALAO_CADA)
   if (cada && SALAO_CONTAGEM.test(normalizeName(cada[3]).replace(/\s+(?:hoje|ontem|anteontem)$/, ''))) {

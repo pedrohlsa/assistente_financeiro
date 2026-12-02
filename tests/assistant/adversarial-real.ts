@@ -21874,6 +21874,48 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && mixed.response.reply.includes(fmtBRL(280)) && !mixed.response.reply.includes(fmtBRL(5200))))
   }
 
+  // NMF — orçamento e valor combinado não são movimentações.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'negocio', transactions: [
+      { type: 'expense', category: 'material-produtos', amount: 42.5, date: today, description: 'Cola' },
+    ] })
+    const say = (message: string, carried: Partial<Parameters<typeof orchestrate>[0]> = {}) =>
+      orchestrate({ state, today, message, remoteEnabled: false, ...carried })
+    for (const [i, message] of [
+      'o combinado da Bia foi 180',
+      'o combinado da Bia foi 180 mas só ficou de pagar 90 na sexta e os outros 90 depois',
+      'combinei cento e oitenta pela extensão da Ana ficou de pagar sexta',
+      'acertamos 180 de unha e ela só vai pagar semana que vem',
+      'o preço dos cílios da Ana de cento e oitenta por enquanto não caiu nada',
+    ].entries()) {
+      const turn = await say(message)
+      out.push(result('NMF-sem-caixa-confirmado-' + i, { message, turn }, 'R$ 180 é o preço pactuado, ainda sem movimentação',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && !turn.response.unresolved.length
+        && turn.response.reply.includes(fmtBRL(180)) && /combin|preço|orçamento/i.test(turn.response.reply)))
+    }
+    for (const [i, [message, amount, category]] of ([
+      ['o combinado da Ana é 150 reais e comprei 15 de cola hj', 15, 'material-produtos'],
+      ['a extensão da Ana custa 180 mas ela ainda não me pagou e comprei 20 de fio hj', 20, 'material-produtos'],
+      ['o orçamento da extensão da Ana ficou em 180 e gastei 20 com cola', 20, 'material-produtos'],
+      ['o combinado da Bia foi 180 mas eu já paguei 90 de aluguel do salão', 90, 'despesas-salao'],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const a = turn.response.actions[0]?.action
+      out.push(result('NMF-preserva-gasto-separado-' + i, { message, turn }, { amount, category },
+        turn.response.mode === 'propose_actions' && turn.response.actions.length === 1 && a?.kind === 'expense'
+        && a.amount === amount && a.category === category && !turn.response.unresolved.length))
+    }
+    const query = await say('o combinado da Bia foi 180 e quanto gastei de produto esse mês?')
+    out.push(result('NMF-orcamento-e-pergunta', query, 'Responde o gasto real de material sem propor R$ 180',
+      query.response.mode === 'answer' && query.response.actions.length === 0 && query.response.reply.includes(fmtBRL(42.5))))
+    const proposal = await say('comprei 20 de cola')
+    const quote = await say('o combinado da Bia foi 180', { pending: proposal.response.actions, draft: proposal.draft || undefined,
+      focus: proposal.focus, pendingClarification: proposal.response.mode === 'clarify' ? proposal.response.clarification : undefined })
+    out.push(result('NMF-orcamento-preserva-proposta', { proposal, quote }, 'Informa o preço e mantém a proposta anterior aguardando confirmação',
+      proposal.response.actions.length === 1 && quote.response.mode === 'answer' && quote.response.actions.length === 0 && quote.keepPending === true))
+  }
+
   return out
 }
 

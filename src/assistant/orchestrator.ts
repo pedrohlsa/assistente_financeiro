@@ -15,6 +15,7 @@ import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
 import { answerBillDueStatement, answerFutureDailyGoal, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
 import { answerRentVsOwn } from './rentVsOwnQuestion'
+import { readBusinessQuote } from './businessQuote'
 import { answerGoalFitQuestion, goalNamedIn, resolveGoalReference } from './goalFitQuestion'
 import { goalInFocus, rememberGoal } from './conversation/focus'
 import { goalDeadlineFromMonths, goalFeasibility, goalPaceMessage, monthYearLabel } from '../services/goalFeasibility'
@@ -3802,9 +3803,24 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     .replace(/⛽\uFE0F?/gu, ' gasolina ')
     .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]+/gu, ' ').replace(/\s{2,}/g, ' ').trim()
   if (autoCorrigida && autoCorrigida !== input.message) input = { ...input, message: autoCorrigida }
-  if (isBusiness(input.state.settings) && !input.pendingClarification && !input.draft) {
-    const message = normalizeBusinessDeposit(input.message, spokenPayerName)
+  if (isBusiness(input.state.settings)) {
+    const message = !input.pendingClarification && !input.draft
+      ? normalizeBusinessDeposit(input.message, spokenPayerName) : input.message
     if (message !== input.message) input = { ...input, message }
+    else {
+      const quote = readBusinessQuote(input.message)
+      if (quote?.independent) {
+        const turn = await orchestrate({ ...input, message: quote.independent })
+        return { ...turn, response: { ...turn.response, reply: `${quote.reply}\n\n${turn.response.reply}` } }
+      }
+      if (quote) {
+        const draft = input.draft && isDraftFresh(input.draft) ? input.draft : null
+        const clarification = input.pendingClarification
+        if (clarification) return { ...keepPendingClarification(input, clarification, `${quote.reply}\n\n${clarification.question}`), draft }
+        return { draft, keepPending: true, focus: input.focus,
+          response: { version: ASSISTANT_CONTRACT_VERSION, engine: 'local', mode: 'answer', actions: [], unresolved: [], reply: quote.reply } }
+      }
+    }
   }
   if (input.state.settings.profile === 'autonomo') {
     const payment = normalizeQuotedInvoicePayment(input.state, input.message, input.today || todayISO())
