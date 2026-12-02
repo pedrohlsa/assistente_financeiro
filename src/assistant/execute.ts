@@ -15,6 +15,7 @@ import type { ActionExecutionResult, AssistantErrorCode } from './contracts'
 import { ASSISTANT_CONTRACT_VERSION, actionSpec, errorMessage, isCashClock, isPlausibleDate } from './contracts'
 import { JOURNAL_LIMIT, diffForJournal, isRevertFailure, revertBatchPure } from './journal'
 import { findInvoicePaymentCards, invoicePaymentIssue } from './invoicePayment'
+import { billPart, fixedBillRemaining } from './fixedBillParts'
 import { monthKey, nowPaymentTime, nowStamp, todayISO, uid } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
 import { defaultIncomeCategory, isDriver } from '../services/profile'
@@ -170,6 +171,20 @@ export function applyActionPure(
       return { state: withTx(t), result: { ok: true, actionId, entityId: t.id } }
     }
     case 'expense': {
+      const part = billPart(action)
+      if (part) {
+        const rec = state.recurring.find(r => r.id === part.partialBillId && (r.kind ?? 'expense') === 'expense')
+        const due = part.occurrenceDate
+        const occurrence = rec && recurringOccurrenceState(state, rec, due, date)
+        if (isDriver(state.settings) || !rec || !isPlausibleDate(due, date) || due > date
+          || !occurrencesBetween(rec, due, due, date).length || occurrence.resolved || occurrence.futurePaymentDate
+          || !Number.isFinite(part.amount) || part.amount < 0.01 || part.amount >= fixedBillRemaining(state, rec, due, date)) {
+          return { state, result: fail(actionId, 'recurring-conflict', action.description, false) }
+        }
+        const transaction = { ...tx({ type: 'expense', amount: part.amount, category: rec.category,
+          description: `Parte de ${rec.name}`, origin: rec.origin, occurrenceDate: due }), partialBillId: rec.id }
+        return { state: withTx(transaction), result: { ok: true, actionId, entityId: transaction.id } }
+      }
       const fixed = matchRecurringPayment(state, action, date)
       if (fixed) return { state, result: fail(actionId,
         fixed.alreadyPaid && !fixed.pending.length ? 'occurrence-resolved' : 'recurring-conflict', action.description, false) }
@@ -487,9 +502,14 @@ export function applyActionPure(
       if (action.date && (!isPlausibleDate(action.date, date) || action.date > date)) {
         return { state, result: fail(actionId, action.date > date ? 'future-date' : 'invalid-date', action.date) }
       }
-      const amount = action.amount ?? occurrenceAmount(state, rec, occ, date)
+      const remaining = !isDriver(state.settings) && (rec.kind ?? 'expense') === 'expense'
+        ? fixedBillRemaining(state, rec, occ, date) : occurrenceAmount(state, rec, occ, date)
+      const amount = action.amount ?? remaining
       if (!Number.isFinite(amount) || amount < 0.01 || amount > 99_999_999) {
         return { state, result: fail(actionId, 'invalid-amount', rec.name) }
+      }
+      if ((rec.kind ?? 'expense') === 'expense' && remaining < rec.amount && amount !== remaining) {
+        return { state, result: fail(actionId, 'recurring-conflict', rec.name, false) }
       }
       const matching = possibleRecurringTransactions(state, rec, occ, date, {
         date: action.date, amount: action.transactionId ? action.amount : amount,

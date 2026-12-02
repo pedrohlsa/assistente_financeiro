@@ -116,6 +116,8 @@ export const ACTION_CATALOG: ActionSpec[] = [
       { name: 'category', type: 'text', required: false, categoryOf: 'expense', describe: 'id de categoria de SAÍDA' },
       textField('description', 'o objeto real do gasto, sem palavras funcionais'),
       textField('origin', 'fonte informada EXPLICITAMENTE pelo usuário. NUNCA deduza'),
+      { ...textField('partialBillId', 'id da conta fixa paga em parte', 40), editable: false, localOnly: true },
+      { name: 'occurrenceDate', type: 'date', notFuture: true, editable: false, localOnly: true, describe: 'vencimento da conta fixa paga em parte' },
       dateField,
       timeField,
     ],

@@ -21689,6 +21689,66 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     }
   }
 
+  // NOL: registrar só o que saiu de uma conta fixa paga em partes.
+  {
+    const today = '2026-11-16'
+    const due = '2026-11-10'
+    for (const [i, [message, name, amount, date]] of ([
+      ['paguei 60 da luz que venceu dia 10 e faltam 60', 'Luz', 60, today],
+      ['paguei metade da luz', 'Luz', 60, today],
+      ['paguei 60 de 120 da água', 'Água', 60, today],
+      ['ontem paguei 62,35 da luz que venceu dia 10, o resto pago dia 20', 'Luz', 62.35, '2026-11-15'],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-09T00:00:00'
+      state.recurring = [{ id: 'bill', name, amount: 120, kind: 'expense', category: 'casa',
+        frequency: 'monthly', dueDay: 10, startDate: due, active: true }]
+      const options = { today, remoteEnabled: false }
+      const now = { date: today, time: '15:00' }
+      const { response } = await orchestrate({ ...options, state, message })
+      const saved = applyBatchPure(state, response.actions, { now })
+      const [part] = saved.state.transactions
+      const { response: later } = await orchestrate({ ...options, state: saved.state, message: 'o resto pago dia 20' })
+      const { response: last } = await orchestrate({ ...options, state: saved.state, message: 'paguei o resto da ' + name })
+      const [final] = last.actions.map(x => x.action)
+      const closed = applyBatchPure(saved.state, last.actions, { now })
+      const remaining = (12000 - Math.round(amount * 100)) / 100
+      out.push(result('NOL-parte-da-conta-fixa-' + i, { message, response, part, later, last },
+        'Despesa parcial, vencimento em aberto, promessa sem ação e baixa final pelo restante',
+        currentBalance(state, today) === 500 && !state.transactions.length && response.actions.length === 1
+        && !response.unresolved.length && saved.applied && part?.type === 'expense' && part.description === 'Parte de ' + name
+        && part.amount === amount && part.date === date && currentBalance(saved.state, today) === 500 - amount
+        && pendingRecurrings(saved.state, today).some(p => p.rec.id === 'bill' && p.dueDate === due)
+        && !later.actions.length && /\bpendente\b/i.test(later.reply)
+        && last.actions.length === 1 && final?.kind === 'recurring-confirm' && final.recurringId === 'bill'
+        && final.occurrenceDate === due && final.amount === remaining && closed.applied
+        && !pendingRecurrings(closed.state, today).some(p => p.rec.id === 'bill') && currentBalance(closed.state, today) === 380))
+    }
+  }
+
+  {
+    const today = '2026-11-16'
+    const due = '2026-11-10'
+    const now = { date: today, time: '15:00' }
+    const state = buildState({ profile: 'autonomo', balance: 500 })
+    state.settings.balanceAsOf = '2026-11-09T00:00:00'
+    state.recurring = [{ id: 'split-light', name: 'Luz', amount: 120, kind: 'expense', category: 'casa',
+      frequency: 'monthly', dueDay: 10, startDate: due, active: true }]
+    const send = async (data: AppState, message: string) => (await orchestrate({ state: data, today, message, remoteEnabled: false })).response
+    const first = await send(state, 'paguei 40,15 de 120 da luz')
+    const a = applyBatchPure(state, first.actions, { now })
+    const second = await send(a.state, 'paguei 30,05 da luz')
+    const b = applyBatchPure(a.state, second.actions, { now })
+    const third = await send(b.state, 'paguei a luz')
+    const final = applyBatchPure(b.state, third.actions, { now })
+    out.push(result('NOL-conta-fixa-em-tres-partes', { first, second, third, paid: final.state.transactions },
+      'Duas despesas parciais e baixa de R$ 49,80 no mesmo vencimento',
+      a.applied && b.applied && final.applied && pendingRecurrings(b.state, today).length === 1
+      && second.actions[0]?.action.kind === 'expense' && third.actions[0]?.action.kind === 'recurring-confirm'
+      && third.actions[0].action.amount === 49.8 && currentBalance(final.state, today) === 380
+      && !pendingRecurrings(final.state, today).length))
+  }
+
   return out
 }
 
