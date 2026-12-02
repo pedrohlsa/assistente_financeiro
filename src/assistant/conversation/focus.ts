@@ -633,6 +633,24 @@ function refinaConsulta(
   const recorte = p && t.replace(normalizeName(p.span || p.matched), ' ').replace(/[?,.!]/g, ' ')
     .trim().replace(/^e\s+/, '').replace(/\s+(?:n[ao]|em)\s*$/, '').replace(/\s+/g, ' ')
   const transacoes = base.source === 'transactions'
+  // “E para a feira anteontem?” troca o destino e a data do gasto em foco.
+  const outroDestino = state.settings.profile === 'clt' && transacoes && base.group === 'none'
+    && (base.metric === 'share' || base.metric === 'sum') && base.filter.txType?.length === 1 && base.filter.txType[0] === 'expense'
+    ? t.match(/^e\s+((?:para|pra|pro|no|na|nos|nas)\s+(?!(?:a?onde|pagar|quitar|guardar|investir|economizar|receber|transferir)\b)\p{L}.+)$/u)?.[1] : undefined
+  if (outroDestino) {
+    const consulta = planQuery(state, `quanto gastei ${outroDestino.replace(/^pro\s+/, 'para o ')}`, { today })
+    const novo = consulta?.plan
+    if (consulta && novo?.source === 'transactions' && !consulta.incompleto && !consulta.clarification
+      && (novo.filter.text || novo.filter.categories?.length)) {
+      const period = novo.period.implicit ? base.period : novo.period
+      if (period.future) return { kind: 'explain', text: 'Esse período ainda não aconteceu. O histórico mostra o que aconteceu até hoje.' }
+      const comparePeriod = novo.comparePeriod
+        || (base.comparePeriod && (novo.period.implicit ? base.comparePeriod : previousPeriod(period)))
+      const filter = { ...base.filter, text: novo.filter.text, categories: novo.filter.categories }
+      const label = novo.label.replace(/^[^-]+ - /, `${base.label.split(' - ')[0]} - `)
+      return { kind: 'query', planned: { ...consulta, plan: { ...base, period, comparePeriod, filter, label } } }
+    }
+  }
   const rentalReceipts = state.settings.profile === 'autonomo' && transacoes
     && base.filter.txType?.length === 1 && base.filter.txType[0] === 'income'
     && base.filter.categories?.length === 1 && base.filter.categories[0] === 'aluguel'

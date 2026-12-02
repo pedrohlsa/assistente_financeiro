@@ -8401,3 +8401,9 @@ Base ec412fe. As [68 capturas originais](docs/design/antes/) cobrem 17 vistas a 
 - “Qual aluguel está atrasado este mês” mostrava aluguéis recebidos ou o total de despesas. Agora consulta ocorrências de aluguel que venceram antes de hoje e ainda estão abertas no Planejamento.
 - “Aluguéis vencidos”, “passaram do vencimento” e “venceram e ainda não recebi” preservam o mês dos vencimentos. O resultado exclui aluguéis que vencem hoje, futuros, baixados ou pulados, além de serviços.
 - “Quais aluguéis estão em atraso hoje” mostra os vencimentos em aberto dos últimos 62 dias. “E este mês” mantém o filtro de atraso e muda para o mês pedido. O total aparece como previsão.
+
+### Troca de estabelecimento numa consulta de gastos (PAT)
+
+- Depois de consultar a parte do salário gasta no Mercado, “e para a feira”, “e pra feira” e “e pro restaurante” continuavam na ajuda. Agora trocam o destino e mantêm a data e a base original, seja salário ou renda.
+- “E para a feira anteontem” muda o destino e a data juntos. “E para a feira ontem comparado com anteontem” compara 4,8% com 6% no cenário testado.
+- A passagem de categoria Alimentação de volta a Mercado recupera a busca pelo estabelecimento. Uma despesa de feira que ainda aguarda confirmação fica fora do cálculo e continua na proposta.

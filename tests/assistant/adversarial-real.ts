@@ -17121,6 +17121,66 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && pending.focus?.lastQuery?.total === currentAmount + 875.5 && /Casa das Flores/.test(pending.response.reply)))
   }
 
+  // PAT — retomada de gasto troca o destino, sem perder a medida ou o período.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const beforeYesterday = addDays(today, -2)
+    const state = buildState({ profile: 'clt', transactions: [
+      { type: 'income', amount: 2500, category: 'salario', date: yesterday },
+      { type: 'income', amount: 120, category: 'freelance', date: yesterday },
+      { type: 'expense', amount: 300, category: 'alimentacao', description: 'Mercado', date: yesterday },
+      { type: 'expense', amount: 90, category: 'alimentacao', description: 'Restaurante', date: yesterday },
+      { type: 'expense', amount: 120, category: 'outros-out', description: 'Feira', date: yesterday },
+      { type: 'income', amount: 1000, category: 'salario', date: beforeYesterday },
+      { type: 'expense', amount: 60, category: 'outros-out', description: 'Feira', date: beforeYesterday },
+      { type: 'expense', amount: 100, category: 'alimentacao', description: 'Mercado', date: beforeYesterday },
+    ] })
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>, pending = prior?.response.actions) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const salary = await say('qual percentual do salário foi para o mercado ontem')
+    const income = await say('quanto da minha renda foi para o mercado ontem')
+    const amount = await say('quanto gastei no mercado ontem')
+    const cases = [
+      [salary, 'e para a feira', /\b4[,.]8\s*%/, yesterday, 'salary'],
+      [salary, 'e pra feira', /\b4[,.]8\s*%/, yesterday, 'salary'],
+      [salary, 'e para a feira anteontem', /\b6\s*%/, beforeYesterday, 'salary'],
+      [salary, 'e na feira anteontem', /\b6\s*%/, beforeYesterday, 'salary'],
+      [salary, 'e para o restaurante', /\b3[,.]6\s*%/, yesterday, 'salary'],
+      [income, 'e para a feira', /\b4[,.]6\s*%/, yesterday, 'income'],
+      [income, 'e pro restaurante', /\b3[,.]4\s*%/, yesterday, 'income'],
+      [amount, 'e para a feira', /R\$\s*120,00/, yesterday, 'same'],
+      [salary, 'e para o bar do amarelo', /não tenho nenhum lançamento.*bar do amarelo/i, yesterday, 'salary'],
+      [salary, 'e para a alimentação', /\b15[,.]6\s*%/, yesterday, 'salary'],
+    ] as const
+    for (const [i, [prior, message, expected, day, base]] of cases.entries()) {
+      const turn = await say(message, prior)
+      out.push(result(`PAT-troca-destino-${i}`, { message, turn }, expected.source,
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && expected.test(turn.response.reply)
+        && turn.focus?.lastQueryPlan?.period.to === day && turn.focus.lastQueryPlan.shareBase === base))
+    }
+    const category = await say('e para a alimentação', salary)
+    const market = await say('e pro mercado', category)
+    const back = await say('e anteontem', market)
+    out.push(result('PAT-troca-destino-sequencia', { category, market, back }, 'Categoria Alimentação, depois Mercado e depois Mercado anteontem',
+      /\b15[,.]6\s*%/.test(category.response.reply) && /\b12\s*%/.test(market.response.reply)
+      && /\b10\s*%/.test(back.response.reply) && back.focus?.lastQueryPlan?.period.to === beforeYesterday
+      && back.focus.lastQueryPlan.filter.text === 'mercado' && !back.focus.lastQueryPlan.filter.categories?.length))
+    const compared = await say('e para a feira ontem comparado com anteontem', salary)
+    out.push(result('PAT-troca-destino-comparacao', compared, 'Feira 4,8% ontem e 6% anteontem',
+      /\b4[,.]8\s*%/.test(compared.response.reply) && /\b6\s*%/.test(compared.response.reply)
+      && compared.focus?.lastQueryPlan?.comparePeriod?.to === beforeYesterday
+      && compared.focus.lastQueryPlan.period.to === yesterday && compared.focus.lastQueryPlan.shareBase === 'salary'))
+    const proposal = await say('paguei 30 de feira ontem', salary)
+    const withPending = await say('e para a feira', { ...proposal, focus: proposal.focus ?? salary.focus })
+    out.push(result('PAT-troca-destino-com-proposta', { proposal, withPending }, '4,8% do confirmado, com a despesa de R$ 30 ainda aguardando',
+      proposal.response.mode === 'propose_actions' && proposal.response.actions.length === 1
+      && withPending.response.mode === 'answer' && withPending.response.actions.length === 0
+      && withPending.keepPending === true && /\b4[,.]8\s*%/.test(withPending.response.reply)))
+  }
+
   return out
 }
 
