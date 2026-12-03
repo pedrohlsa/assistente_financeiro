@@ -7,6 +7,15 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { resetAllData, useStore } from '../store/store'
 import { monthKey, parseMoney, todayISO, uid } from '../utils/format'
 import { ConfirmDialog, MoneyInput, useToast } from '../components/ui'
+import type { Category } from '../models/types'
+
+const SALAO_ENTRADA: [string, string][] = [['service', 'Atendimento do salão'], ['sale', 'Venda de produto'], ['pessoal', 'Fora do salão']]
+const SALAO_SAIDA: [string, string][] = [['expenses', 'Gasto do salão'], ['materials', 'Material e produtos'], ['pessoal', 'Pessoal']]
+const rotuloSalao = (c: Category) => {
+  const lista = c.type === 'income' ? SALAO_ENTRADA : SALAO_SAIDA
+  const atual = !c.salon || c.salon === 'none' ? 'pessoal' : c.salon
+  return `No salão: ${(lista.find(([v]) => v === atual) || lista[lista.length - 1])[1].toLowerCase()}`
+}
 import { GOAL_CADENCE_LABEL, GoalCadence, goalCadenceOf, isBusiness, isDriver, monthlyTargetLabel, normalizeProfile, PROFILE_LABEL, PROFILE_OPTIONS } from '../services/profile'
 import { canShareFile, saveTextFile, shareTextFile } from '../services/exportFile'
 import { backupJson, monthlySummaryCsv, transactionsCsv } from '../services/financialExports'
@@ -51,6 +60,10 @@ export default function SettingsScreen() {
   const prefs=s.workPreferences || {}
   const [newCat, setNewCat] = useState('')
   const [newCatType, setNewCatType] = useState<'income' | 'expense'>('expense')
+  const [newCatSalon, setNewCatSalon] = useState<string>('service')
+  const negocio = isBusiness(state.settings)
+  // Nova categoria de entrada no negócio já nasce como atendimento; a de saída, como gasto do salão.
+  useEffect(() => { setNewCatSalon(newCatType === 'income' ? 'service' : 'expenses') }, [newCatType])
   const [pendingImport, setPendingImport] = useState<any>(null)
   const [reportMonths, setReportMonths] = useState(6)
   const [confirmReplace, setConfirmReplace] = useState(false)
@@ -253,8 +266,20 @@ export default function SettingsScreen() {
           <input className="input" placeholder="Nome da categoria" value={newCat} onChange={e => setNewCat(e.target.value)} />
           <Avatar name={newCat}/></div><div><Picker label="Tipo de categoria" value={newCatType} onChange={v=>setNewCatType(v==='income'?'income':'expense')} options={[{value:'expense',label:'Despesa'},{value:'income',label:'Receita'}]}/>
         </div>
+        {negocio && (
+          <div className="field">
+            <span>{newCatType === 'income' ? 'Esse dinheiro é do salão?' : 'Esse gasto é do salão?'}</span>
+            <ChipRow label="Conta no salão" wrap>
+              {(newCatType === 'income' ? SALAO_ENTRADA : SALAO_SAIDA).map(([v, rotulo]) => (
+                <Chip key={v} selected={newCatSalon === v} onClick={() => setNewCatSalon(v)}>{rotulo}</Chip>
+              ))}
+            </ChipRow>
+            <span className="tiny">{newCatType === 'income' ? 'Atendimento aparece no "Fiz um atendimento" e soma em "Este mês no salão".' : 'Gasto do salão desconta do lucro do salão.'}</span>
+          </div>
+        )}
         <button className="btn btn-soft btn-sm" disabled={!newCat.trim()} onClick={() => {
-          dispatch({ type: 'addCategory', c: { id: uid(), name: newCat.trim(), type: newCatType, icon: '🏷️', custom: true } })
+          const salon = negocio ? (newCatSalon === 'pessoal' ? 'none' : newCatSalon) as Category['salon'] : undefined
+          dispatch({ type: 'addCategory', c: { id: uid(), name: newCat.trim(), type: newCatType, icon: '🏷️', custom: true, ...(salon ? { salon } : {}) } })
           setNewCat(''); toast({ text: 'Categoria criada.' })
         }}>Adicionar categoria</button>
 
@@ -265,9 +290,19 @@ export default function SettingsScreen() {
                 <span className="small" style={{ opacity: c.archived ? 0.5 : 1 }}>
                   <Avatar name={c.name}/> {c.name} <span className="tiny">({c.type === 'income' ? 'entrada' : 'despesa'}{c.archived ? ' · arquivada' : ''})</span>
                 </span>
-                <button className="link tiny" onClick={() => dispatch({ type: 'archiveCategory', id: c.id, archived: !c.archived })}>
-                  {c.archived ? 'Reativar' : 'Arquivar'}
-                </button>
+                <span className="row" style={{ gap: 12 }}>
+                  {negocio && !c.archived && (
+                    <button className="link tiny" onClick={() => {
+                      const opcoes = (c.type === 'income' ? SALAO_ENTRADA : SALAO_SAIDA).map(([v]) => v)
+                      const atual = !c.salon || c.salon === 'none' ? 'pessoal' : c.salon
+                      const prox = opcoes[(opcoes.indexOf(atual) + 1) % opcoes.length]
+                      dispatch({ type: 'updateCategory', id: c.id, patch: { salon: (prox === 'pessoal' ? 'none' : prox) as Category['salon'] } })
+                    }}>{rotuloSalao(c)}</button>
+                  )}
+                  <button className="link tiny" onClick={() => dispatch({ type: 'archiveCategory', id: c.id, archived: !c.archived })}>
+                    {c.archived ? 'Reativar' : 'Arquivar'}
+                  </button>
+                </span>
               </div>
             ))}
           </div>

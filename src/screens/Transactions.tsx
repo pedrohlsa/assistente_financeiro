@@ -3,12 +3,14 @@ import React, { useMemo, useState } from 'react'
 import { useStore } from '../store/store'
 import { PROFILE_LABEL, isDriver } from '../services/profile'
 import { transactionOccurrence } from '../services/calc'
-import { linkedFuelRecord } from '../assistant/execute'
+import { editBlockReason, linkedFuelRecord } from '../assistant/execute'
 import { financingForTransaction } from '../services/cards'
-import { catById, isProfileChoice } from '../data/categories'
-import { addDays, fmtBRL, fmtDateLong, fromISO, isCalendarDate, todayISO, fmtNum } from '../utils/format'
+import { catById, isProfileChoice, profileCategories } from '../data/categories'
+import { addDays, fmtBRL, fmtDateLong, formatMoneyInput, fromISO, isCalendarDate, parseMoney, todayISO, fmtNum } from '../utils/format'
 import { sentenceCase } from '../utils/text'
-import { ConfirmDialog, EmptyState, Money, Sheet, useToast } from '../components/ui'
+import { ConfirmDialog, EmptyState, Money, MoneyInput, Sheet, useToast } from '../components/ui'
+import { PropertyPicker } from '../components/PropertyPicker'
+import { validPaymentDate } from '../services/cards'
 import { Chip, ChipRow, ListRow } from '../components/design'
 import { CategoryIcon } from '../components/CategoryIcon'
 import { DateField } from '../components/DateField'
@@ -184,6 +186,7 @@ function TransactionDetail({ tx, onClose, onRemove }: {
   const { state } = useStore()
   const navigate = useNavigate()
   const [confirming, setConfirming] = useState(false)
+  const [editing, setEditing] = useState(false)
   if (!tx) return null
   const simples = !isDriver(state.settings)
   const tipos = simples ? TYPE_LABEL_SIMPLES : TYPE_LABEL
@@ -193,6 +196,7 @@ function TransactionDetail({ tx, onClose, onRemove }: {
   const occurrence = transactionOccurrence(state, tx)
   const conta = occurrence && state.recurring.find(r => r.id === occurrence.recurringId)
   const abastecimento = linkedFuelRecord(state, tx)
+  const bloqueio = editBlockReason(state, tx)
   const aviso = (conta && occurrence ? ` O vencimento de ${fmtDateLong(occurrence.date)} da conta ${conta.name} pode voltar para as pendências.` : '')
     + (abastecimento ? ` O abastecimento desse dia (${fmtNum(abastecimento.liters, 2)} L) sai junto, para não ficar no consumo sem a despesa.` : '')
   const rows: [string, string | undefined][] = [
@@ -225,11 +229,22 @@ function TransactionDetail({ tx, onClose, onRemove }: {
             <p className="tiny">{simples ? 'Este dinheiro veio do cartão e é pago em parcelas. Para apagar, apague a compra parcelada.' : 'Esta entrada faz parte de um financiamento. A exclusão é feita junto do parcelamento.'}</p>
             <button className="btn btn-soft btn-block" onClick={() => navigate('/cartoes')}>{simples ? 'Abrir Cartões' : 'Abrir Cartões e parcelamentos'}</button>
           </div>
+        ) : bloqueio ? (
+          <div style={{ marginTop: 18 }}>
+            <p className="tiny">Para corrigir, {bloqueio}</p>
+            <button className="btn btn-danger-soft btn-block" onClick={() => setConfirming(true)}>{simples ? 'Apagar este lançamento' : 'Remover movimentação'}</button>
+          </div>
         ) : (
-          <button className="btn btn-danger-soft btn-block" style={{ marginTop: 18 }} onClick={() => setConfirming(true)}>
-            {simples ? 'Apagar este lançamento' : 'Remover movimentação'}
-          </button>
+          <div className="stack" style={{ marginTop: 18, gap: 8 }}>
+            <button className="btn btn-primary btn-block" onClick={() => setEditing(true)}>Editar</button>
+            <button className="btn btn-danger-soft btn-block" onClick={() => setConfirming(true)}>
+              {simples ? 'Apagar este lançamento' : 'Remover movimentação'}
+            </button>
+          </div>
         )}
+      </Sheet>
+      <Sheet open={editing} onClose={() => setEditing(false)} title="Editar lançamento">
+        {editing && <TransactionEditForm key={tx.id} tx={tx} onDone={() => { setEditing(false); onClose() }} />}
       </Sheet>
       <ConfirmDialog
         open={confirming}
@@ -239,5 +254,55 @@ function TransactionDetail({ tx, onClose, onRemove }: {
         actions={[{ label: simples ? 'Apagar' : 'Remover', onClick: () => { setConfirming(false); onRemove(tx) }, tone: 'danger' }]}
       />
     </>
+  )
+}
+
+const PAGAMENTOS = ['Dinheiro', 'Pix', 'Débito', 'Crédito', 'Outro']
+
+/** Corrigir o lançamento: valor, descrição, categoria, origem, data, pagamento e observação. O tipo não muda. */
+function TransactionEditForm({ tx, onDone }: { tx: Transaction; onDone: () => void }) {
+  const { state, dispatch } = useStore()
+  const toast = useToast()
+  const tipo = tx.type === 'income' ? 'income' : 'expense'
+  const opcoes = profileCategories(state.categories, state.settings, tipo)
+  // A categoria antiga (que não aparece mais na lista) continua escolhível.
+  const lista = opcoes.some(c => c.id === tx.category) ? opcoes : [catById(state.categories, tx.category), ...opcoes]
+  const [amount, setAmount] = useState(formatMoneyInput(String(tx.amount).replace('.', ',')))
+  const [description, setDescription] = useState(tx.description || '')
+  const [category, setCategory] = useState(tx.category)
+  const [origin, setOrigin] = useState(tx.origin || '')
+  const [date, setDate] = useState(tx.date)
+  const [payment, setPayment] = useState(tx.paymentMethod || '')
+  const [note, setNote] = useState(tx.note || '')
+  const valor = parseMoney(amount)
+  const valid = valor > 0 && validPaymentDate(date, todayISO())
+  const save = () => {
+    if (!valid) return
+    dispatch({ type: 'editTx', id: tx.id, patch: { amount: valor, description, category, origin, date, paymentMethod: payment || undefined, note } })
+    toast({ text: 'Lançamento corrigido.', undo: () => dispatch({ type: 'editTx', id: tx.id, patch: {
+      amount: tx.amount, description: tx.description, category: tx.category, origin: tx.origin, date: tx.date, paymentMethod: tx.paymentMethod, note: tx.note } }) })
+    onDone()
+  }
+  return (
+    <div className="stack">
+      <div className="field"><label>Valor (R$)</label><MoneyInput value={amount} onChange={setAmount} /></div>
+      <div className="field"><label>O que foi</label><input className="input" maxLength={80} value={description} onChange={e => setDescription(e.target.value)} /></div>
+      <div className="field">
+        <label>Categoria</label>
+        <ChipRow label="Categoria" wrap>
+          {lista.map(c => <Chip key={c.id} selected={category === c.id} onClick={() => setCategory(c.id)}><CategoryIcon id={c.id} name={c.name} /> {c.name}</Chip>)}
+        </ChipRow>
+      </div>
+      <PropertyPicker origin={origin} onChange={setOrigin} />
+      <div className="field"><label>{tx.type === 'income' ? 'De onde veio (opcional)' : 'Para quem ou para onde (opcional)'}</label>
+        <input className="input" maxLength={80} value={origin} onChange={e => setOrigin(e.target.value)} /></div>
+      <div className="field"><label>Data</label><DateField label="Data" max={todayISO()} value={date} onChange={setDate} /></div>
+      <div className="field"><label>Pagamento</label>
+        <ChipRow label="Pagamento" wrap>{PAGAMENTOS.map(p => <Chip key={p} selected={payment === p} onClick={() => setPayment(payment === p ? '' : p)}>{p}</Chip>)}</ChipRow>
+        {payment === 'Crédito' && tx.paymentMethod !== 'Crédito' && <span className="tiny">Aqui só muda a anotação. Compra no cartão de verdade se registra em Cartões, para entrar na fatura.</span>}
+      </div>
+      <div className="field"><label>Observação</label><input className="input" maxLength={200} value={note} onChange={e => setNote(e.target.value)} /></div>
+      <button type="button" className="btn btn-primary btn-block" disabled={!valid} onClick={save}>Salvar correção</button>
+    </div>
   )
 }

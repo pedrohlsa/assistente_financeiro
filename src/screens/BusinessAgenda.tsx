@@ -2,7 +2,7 @@ import { Avatar, Chip, ChipRow, ListRow, Picker } from '../components/design'
 import { DateField } from '../components/DateField'
 import { TimeField } from '../components/TimeField'
 import { prepareBusinessQuickEntry } from '../services/businessQuickEntry'
-import React, { useId, useState } from 'react'
+import React, { useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ConfirmDialog, EmptyState, MoneyInput, Sheet, useToast } from '../components/ui'
 import type { AppState, BusinessAppointment, BusinessClient } from '../models/types'
@@ -11,7 +11,7 @@ import {
   halfDeposit, nextMaintenance, remainingAfterDeposit, saveBusinessService, unpaidAppointments,
 } from '../services/businessCalendar'
 import { useStore } from '../store/store'
-import { cancelAppointment } from '../store/agendaOps'
+import { cancelAppointment, reopenAppointment } from '../store/agendaOps'
 import { addDays, fmtBRL, fromISO, isCalendarDate, nowTime, parseMoney, todayISO, uid } from '../utils/format'
 import { sameName, sentenceCase, WEEKDAY_SHORT } from '../utils/text'
 
@@ -25,6 +25,7 @@ function statusText(state: AppState, a: BusinessAppointment): { label: string; c
   return { label: 'Agendado', cls: 'neutral' }
 }
 
+const WEEKDAY_LONG = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado']
 const NOVA = '__nova'
 
 function ClientForm({ client, onDone }: { client?: BusinessClient; onDone: () => void }) {
@@ -204,9 +205,18 @@ function AppointmentForm({ day, appointment, preset, onDone }: {
     if (valor) setPrice(String(valor).replace('.', ','))
   }
 
+  // Dia que ela marcou como folga: pergunta antes de agendar.
+  const formRef = useRef<HTMLFormElement>(null)
+  const folgaConfirmada = useRef(false)
+  const [perguntaFolga, setPerguntaFolga] = useState(false)
+  const diasDeTrabalho = state.settings.workDays || []
+  const ehFolga = !!date && isCalendarDate(date) && diasDeTrabalho.length > 0 && !diasDeTrabalho.includes(fromISO(date).getDay())
+    && (!appointment || appointment.date !== date)
+
   return (
-    <form className="stack" onSubmit={event => {
+    <form ref={formRef} className="stack" onSubmit={event => {
       event.preventDefault()
+      if (ehFolga && !folgaConfirmada.current) { setPerguntaFolga(true); return }
       // O valor é o que vira entrada quando o atendimento é concluído: sem
       // ele, "Concluir" abria a entrada vazia e o histórico da cliente ficava em R$ 0.
       const valor = parseMoney(price)
@@ -235,6 +245,12 @@ function AppointmentForm({ day, appointment, preset, onDone }: {
       toast({ text: fezSinal && sinal ? `Atendimento agendado. Sinal de ${fmtBRL(sinal)} somado ao saldo.` : appointment ? 'Atendimento atualizado.' : 'Atendimento agendado.' })
       onDone(saved.date)
     }}>
+      <ConfirmDialog open={perguntaFolga} onClose={() => setPerguntaFolga(false)}
+        title={`${date && isCalendarDate(date) ? WEEKDAY_LONG[fromISO(date).getDay()] : 'Esse dia'} é dia de folga`}
+        text="Você marcou que não trabalha nesse dia da semana. Quer agendar mesmo assim?"
+        actions={[{ label: 'Agendar mesmo assim', tone: 'primary', onClick: () => {
+          setPerguntaFolga(false); folgaConfirmada.current = true; formRef.current?.requestSubmit()
+        } }]} />
       <div className="field">
         <label htmlFor={id + '-client'}>Cliente</label>
         <Picker id={id + '-client'} label="Cliente" value={clientId} onChange={escolherCliente}
@@ -355,7 +371,19 @@ export default function BusinessAgenda() {
     actions.forEach(dispatch)
     toast({ text: message })
   }
-  const reabrir = (item: BusinessAppointment) => { if (save({ ...item, status: 'scheduled', payLater: undefined })) toast({ text: 'Horário reaberto.' }) }
+  const [reabrindo, setReabrindo] = useState<BusinessAppointment | null>(null)
+  const reabrirAgora = (item: BusinessAppointment) => {
+    const issue = businessAppointmentError(state, { ...item, status: 'scheduled', payLater: undefined })
+    if (issue) { toast({ text: issue }); return }
+    const { actions, message } = reopenAppointment(state, item)
+    actions.forEach(dispatch)
+    toast({ text: message })
+  }
+  // Já recebido: pergunta antes, porque o dinheiro sai do saldo.
+  const reabrir = (item: BusinessAppointment) => {
+    if (state.transactions.some(t => t.businessAppointmentId === item.id && !t.businessDepositFor)) setReabrindo(item)
+    else reabrirAgora(item)
+  }
 
   const top = [...insights].filter(i => i.spent > 0).sort((a, b) => b.spent - a.spent).slice(0, 3)
   const desmarcam = insights.filter(i => i.cancelled >= 2).sort((a, b) => b.cancelled - a.cancelled).slice(0, 3)
@@ -498,6 +526,10 @@ export default function BusinessAgenda() {
           {!visits(selectedClient).length && <p className="small">Nenhum atendimento cadastrado.</p>}
         </div>
       })()}</Sheet>
+      <ConfirmDialog open={!!reabrindo} title="Reabrir este horário?"
+        text={reabrindo ? `O recebimento de ${sentenceCase(clientsById.get(reabrindo.clientId)?.name) || 'cliente'} sai do saldo e o horário volta para Agendado. O sinal, se houver, continua.` : ''}
+        onClose={() => setReabrindo(null)}
+        actions={[{ label: 'Reabrir e tirar do saldo', tone: 'primary', onClick: () => { if (reabrindo) reabrirAgora(reabrindo); setReabrindo(null) } }]} />
       <ConfirmDialog open={!!cancelItem} title="Ela desmarcou?"
         text={cancelItem?.deposit ? `${sentenceCase(clientsById.get(cancelItem.clientId)?.name) || 'Ela'} deixou ${fmtBRL(cancelItem.deposit)} de sinal. O sinal fica com você ou você devolveu?` : cancelItem?.service}
         onClose={() => setCancelItem(undefined)}

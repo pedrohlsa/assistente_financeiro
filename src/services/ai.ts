@@ -24,7 +24,7 @@ import {
   avgDailyProfit, balanceOutlook, balanceOutlookText, cashObligationsUntil, dailySeries, fuelSpend, currentBalance, dailyGoal, fuelEfficiency, kmCost, monthlySavingGoal, upcomingIncomes,
   monthStats, periodStats, prevMonthStats, todayStats, upcomingBills, weekStats, monthlyProjections, budgetUsage,
   describeRecurrence, occurrenceAmount, pendingRecurrings, occurrencesBetween, recurrenceStep, recurringActiveOn, recurringOccurrenceState, savedThisMonth, monthForecast, dailyGoalSetup, monthlyTarget, balanceInformed, fixedMonthlyVehicleCosts } from './calc'
-import { debtSummary, openDebts, openReceivables } from './debts'
+import { debtSummary, monthDebtLoad, openDebts, openReceivables, totalDebtLoad } from './debts'
 import type { CashObligation } from './calc'
 import {
   alvoDaReserva, diaDaSemanaPedido, mesesAtePrazo, pedeAteOSalario, pedeFimDoMes, guardarEsteMes, pedeDividaTotal, pedeFimDoParcelamento, pedeListaDeParcelamentos, pedeQuantoPossoGastar, pedeLimite, pedeMaiorParcela, pedeContaQueAperta, pedeContasAPagar, pedeContasFixas, pedeEntradasPrevistas, pedeSaldoFuturo, pedeReservaDeCaixa, pedeResumoDoDia, pedeSobraSemCombustivel, pedeTotalGuardado, perguntaDeConta,
@@ -1031,12 +1031,23 @@ function resolveLocal(s: AppState, input: string, context?: { today?: string; me
   if (dividasAnotadas.length && (pedeDividaTotal(t) || /\bminhas\s+d[ií]vidas\b|\bquanto\s+(?:eu\s+)?devo\b|\b(?:qual|que)\s+d[ií]vida\b.*\b(?:primeiro|antes)\b|\bquitar\s+primeiro\b/.test(t))
     && !/\bcart(?:[ãa]o|oes|ões)\b|\bfaturas?\b|\bparcel/.test(t)) {
     const sum = debtSummary(s)
-    const ovDividas = cardsOverview(s)
-    const noCartao = round2(ovDividas.totalDebt + ovDividas.openInvoicesTotal)
-    return { text: `Você deve ${fmtBRL(sum.total)} em ${sum.count === 1 ? '1 dívida anotada' : `${sum.count} dívidas anotadas`}`
-      + (sum.monthly > 0 ? `, com ${fmtBRL(sum.monthly)} de parcelas por mês` : '') + '.'
-      + (noCartao > 0.009 ? ` No cartão, fora isso, há ${fmtBRL(noCartao)} em faturas e parcelas.` : '')
-      + (sum.first ? `\n\nQuite primeiro ${sum.first.name}: é a de juro mais alto (${fmtNum(sum.first.interestMonthlyPct!, 2)}% ao mês).` : '\n\nInforme o juro ao mês de cada dívida em Mais → Dívidas e empréstimos que eu digo qual quitar primeiro.') }
+    const hojeDivida = todayISO()
+    const tudo = totalDebtLoad(s, hojeDivida)
+    const doMes = monthDebtLoad(s, hojeDivida)
+    const linhas = doMes.items.map(i => `• ${sentenceCase(i.name)}: ${fmtBRL(i.amount)}${i.dueDate ? `, vence ${diaMes(i.dueDate)}` : ''}${i.noInstallment ? ' (sem parcela anotada: contei o que falta)' : ''}`)
+    const conselho = sum.first ? `\n\nQuite primeiro ${sum.first.name}: é a de juro mais alto (${fmtNum(sum.first.interestMonthlyPct!, 2)}% ao mês).` : ''
+    // Pergunta do MÊS responde o que vence no mês (parcelas + faturas), nunca
+    // o total da dívida. O total vem depois, como contexto.
+    if (/\b(?:esse|este|nesse|neste|do|no|deste|desse)\s+m[eê]s\b|\bpor\s+m[eê]s\b|\bmensal\b|\bat[eé]\s+o\s+fim\s+do\s+m[eê]s\b/.test(t)) {
+      return { text: (doMes.items.length
+        ? `Este mês você tem que pagar ${fmtBRL(doMes.total)}:\n\n${linhas.join('\n')}`
+        : 'Este mês não vence nenhuma parcela de dívida nem fatura de cartão.')
+        + `\n\nNo total, ainda deve ${fmtBRL(tudo.total)}${tudo.cards > 0.009 ? ` (${fmtBRL(tudo.debts)} em dívidas e ${fmtBRL(tudo.cards)} nos cartões)` : ''}.` + conselho }
+    }
+    return { text: `Você deve ${fmtBRL(tudo.total)} no total`
+      + (tudo.cards > 0.009 ? `: ${fmtBRL(tudo.debts)} em ${sum.count === 1 ? '1 dívida anotada' : `${sum.count} dívidas anotadas`} e ${fmtBRL(tudo.cards)} nos cartões.` : ` em ${sum.count === 1 ? '1 dívida anotada' : `${sum.count} dívidas anotadas`}.`)
+      + (sum.monthly > 0 ? ` As parcelas das dívidas somam ${fmtBRL(sum.monthly)} por mês.` : '')
+      + (conselho || '\n\nInforme o juro ao mês de cada dívida em Mais → Dívidas e empréstimos que eu digo qual quitar primeiro.') }
   }
 
   // ===== Cartões, parcelas e faturas (todos os perfis) =====

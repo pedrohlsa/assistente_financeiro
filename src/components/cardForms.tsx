@@ -1,5 +1,6 @@
+import { suggestedClosingDay } from '../services/cards'
 import { CategoryIcon } from '../components/CategoryIcon'
-import { Picker } from '../components/design'
+import { Chip, ChipRow, Picker } from '../components/design'
 import { DateField } from '../components/DateField'
 // Formulários de cartões, compras parceladas, faturas e assinaturas.
 // Nenhum deles cria despesa em `transactions`: compras viram InstallmentPlan e
@@ -68,9 +69,13 @@ export function CardForm({ onDone, card: initialCard }: { onDone: () => void; ca
     return n >= 1 && n <= 31 ? n : null
   }
 
-  const closing = dayValue(closingDay)
+  const closingTyped = dayValue(closingDay)
   const dueTyped = dueDay.trim() ? dayValue(dueDay) : null
-  const dueSuggested = closing ? suggestedDueDay(closing) : null
+  // Quem cadastra sabe o VENCIMENTO; o fechamento costuma ser 7 dias antes
+  // (vence dia 13, fecha dia 6). Dá para mudar escrevendo o dia.
+  const closingSuggested = !closingDay.trim() && dueTyped ? suggestedClosingDay(dueTyped) : null
+  const closing = closingTyped ?? closingSuggested
+  const dueSuggested = closingTyped ? suggestedDueDay(closingTyped) : null
   const effectiveDue = dueTyped ?? dueSuggested
 
   const closingError = closingDay.trim() && closing === null
@@ -153,10 +158,6 @@ export function CardForm({ onDone, card: initialCard }: { onDone: () => void; ca
         <div className="field"><label>{rotulo(simples, "Fatura atual em aberto (opcional)")}</label>
           <MoneyInput aria-label={rotulo(simples, "Fatura atual em aberto (opcional)")} value={initial} onChange={setInitial} />
         </div>
-        <div className="field"><label>{rotulo(simples, "Dia do fechamento")}</label>
-          <input aria-label={rotulo(simples, "Dia do fechamento")} className="input" inputMode="numeric" maxLength={2} value={closingDay} onChange={e => setClosingDay(e.target.value)} />
-          {closingError && <span className="tiny" style={{ color: 'var(--danger)' }}>{closingError}</span>}
-        </div>
         <div className="field"><label>{rotulo(simples, "Dia do vencimento")}</label>
           <input aria-label={rotulo(simples, "Dia do vencimento")} className="input" inputMode="numeric" maxLength={2} placeholder={dueSuggested ? String(dueSuggested) : ''} value={dueDay} onChange={e => setDueDay(e.target.value)} />
           {dueError
@@ -168,6 +169,12 @@ export function CardForm({ onDone, card: initialCard }: { onDone: () => void; ca
                     ? `Se ficar em branco, usaremos 7 dias após o fechamento — dia ${dueSuggested}. Você pode editar antes de salvar.`
                     : 'Se ficar em branco, usaremos 7 dias após o fechamento.'}
               </span>}
+        </div>
+        <div className="field"><label>{rotulo(simples, "Dia do fechamento")}</label>
+          <input aria-label={rotulo(simples, "Dia do fechamento")} className="input" inputMode="numeric" maxLength={2}
+            placeholder={closingSuggested ? String(closingSuggested) : ''} value={closingDay} onChange={e => setClosingDay(e.target.value)} />
+          {closingError ? <span className="tiny" style={{ color: 'var(--danger)' }}>{closingError}</span>
+            : closingSuggested ? <span className="tiny">Fecha dia {closingSuggested}, 7 dias antes do vencimento. Se for outro dia, escreva aqui.</span> : null}
         </div>
         <div className="field full"><label>{rotulo(simples, "Cor de identificação")}</label>
           <div className="chips">
@@ -229,6 +236,29 @@ function RoundingNote({ amounts, total }: { amounts: number[]; total: number }) 
 }
 
 /** Seletor de parcelas com atalhos (item 16). */
+/**
+ * Valor da compra parcelada: o TOTAL ou o valor de CADA PARCELA. Quem lê o
+ * carnê vê "10x de 120", não "1.200". Por parcela, o total é parcela × vezes.
+ */
+function ValueModeField({ modo, setModo, value, setValue, label }: {
+  modo: 'total' | 'parcela'; setModo: (m: 'total' | 'parcela') => void; value: string; setValue: (v: string) => void; label: string
+}) {
+  return (
+    <div className="field full">
+      <ChipRow label="Como você sabe o valor">
+        <Chip selected={modo === 'total'} onClick={() => setModo('total')}>Valor total</Chip>
+        <Chip selected={modo === 'parcela'} onClick={() => setModo('parcela')}>Valor de cada parcela</Chip>
+      </ChipRow>
+      <label>{modo === 'parcela' ? 'Valor de cada parcela (R$)' : label}</label>
+      <MoneyInput aria-label={modo === 'parcela' ? 'Valor de cada parcela (R$)' : label} value={value} onChange={setValue} />
+    </div>
+  )
+}
+
+/** Total a partir do que foi digitado: por parcela, multiplica pelas vezes. */
+const totalDigitado = (modo: 'total' | 'parcela', valor: string, n: number | null) =>
+  modo === 'parcela' ? (n ? round2((parseMoney(valor) || 0) * n) : 0) : parseMoney(valor) || 0
+
 function InstallmentCount({ count, setCount }: { count: string; setCount: (v: string) => void }) {
   const n = parseInt(count, 10)
   const isShortcut = COUNT_SHORTCUTS.includes(n)
@@ -280,10 +310,11 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
   const dateValid = validPaymentDate(purchaseDate, today)
   // Valor da compra + juros = TOTAL FINANCIADO. É o total financiado que vira
   // parcelas, fatura e projeção — os juros não podem ficar só decorando a tela.
-  const principalV = parseMoney(total) || 0
+  const [modoValor, setModoValor] = useState<'total' | 'parcela'>('total')
+  const n = clampCount(count)
+  const principalV = totalDigitado(modoValor, total, n)
   const interestV = parseMoney(interest) || 0
   const financedV = round2(principalV + interestV)
-  const n = clampCount(count)
   const [invalidDue,setInvalidDue]=useState(false)
   const firstDue = customFirstDue ?? (dateValid ? suggestedFirstDueDate(card, purchaseDate) : '')
   const preview = dateValid && financedV > 0 && n ? simulatePurchase(financedV, n, firstDue) : null
@@ -331,9 +362,8 @@ export function PurchaseForm({ onDone, defaultCardId }: { onDone: () => void; de
         <div className="field full"><label>O que você comprou?</label>
           <input aria-label="O que você comprou?" className="input" autoFocus placeholder="ex.: computador, geladeira" value={description} onChange={e => setDescription(e.target.value)} />
         </div>
-        <div className="field"><label>Valor da compra (R$)</label>
-          <MoneyInput aria-label="Valor da compra (R$)" value={total} onChange={setTotal} />
-        </div>
+        <ValueModeField modo={modoValor} setModo={setModoValor} value={total} setValue={setTotal} label="Valor da compra (R$)" />
+        {modoValor === 'parcela' && principalV > 0 && <p className="tiny" style={{ margin: 0 }}>Total da compra: {fmtBRL(principalV)}.</p>}
         <div className="field"><label>{rotulo(simples, "Juros ou acréscimo total (opcional)")}</label>
           <MoneyInput aria-label={rotulo(simples, "Juros ou acréscimo total (opcional)")} value={interest} onChange={setInterest} />
           <span className="tiny">Valor adicional cobrado além do preço da compra.</span>
@@ -550,11 +580,12 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
 
   // Mesma regra da compra no crédito: os juros entram no total financiado, que
   // é o que vira parcela, fatura e projeção.
-  const principalV = parseMoney(total) || 0
-  const interestV = parseMoney(interest) || 0
-  const financedV = round2(principalV + interestV)
+  const [modoValor, setModoValor] = useState<'total' | 'parcela'>('total')
   const countOk = clampCount(count)
   const n = countOk ?? 1
+  const principalV = totalDigitado(modoValor, total, countOk)
+  const interestV = parseMoney(interest) || 0
+  const financedV = round2(principalV + interestV)
   const paidCount = Math.min(Math.max(parseInt(alreadyPaid, 10) || 0, 0), n)
   const amounts = financedV > 0 && countOk ? splitInstallmentAmounts(financedV, n) : []
   const cats = profileCategories(state.categories, state.settings, 'expense')
@@ -592,9 +623,8 @@ export function StandalonePlanForm({ onDone }: { onDone: () => void }) {
         <div className="field full"><label>{simples ? 'O que é' : 'Descrição'}</label>
           <input aria-label={simples ? 'O que é' : 'Descrição'} className="input" autoFocus placeholder="ex.: empréstimo, acordo, carnê da loja" value={description} onChange={e => setDescription(e.target.value)} />
         </div>
-        <div className="field"><label>Valor total (R$)</label>
-          <MoneyInput aria-label="Valor total (R$)" value={total} onChange={setTotal} />
-        </div>
+        <ValueModeField modo={modoValor} setModo={setModoValor} value={total} setValue={setTotal} label="Valor total (R$)" />
+        {modoValor === 'parcela' && principalV > 0 && <p className="tiny" style={{ margin: 0 }}>Total: {fmtBRL(principalV)}.</p>}
         <div className="field"><label>{rotulo(simples, "Juros ou acréscimo total (opcional)")}</label>
           <MoneyInput aria-label={rotulo(simples, "Juros ou acréscimo total (opcional)")} value={interest} onChange={setInterest} />
           <span className="tiny">Valor adicional cobrado além do valor original.</span>

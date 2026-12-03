@@ -63,6 +63,11 @@ export interface Category {
   custom?: boolean
   /** Arquivada: some dos seletores, mas o histórico continua intacto (14.5). */
   archived?: boolean
+  /**
+   * Negócio: a categoria criada por ela conta no salão ("Cílios" e
+   * "Progressiva" como atendimento; "Cola" como material). Ausente = pessoal.
+   */
+  salon?: 'service' | 'sale' | 'materials' | 'expenses' | 'none'
 }
 
 export interface WorkSession {
@@ -112,6 +117,8 @@ export interface DebtPayment {
   amount: number
   /** Despesa criada no pagamento, para desfazer junto. */
   txId?: string
+  /** Abatido com o que a mesma pessoa devia ao usuário: não saiu dinheiro. */
+  offsetReceivableId?: string
 }
 
 export interface Debt {

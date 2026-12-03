@@ -70,7 +70,7 @@ export function businessPeriodStats(s: AppState, from: string, to: string, today
   for (const tx of s.transactions) {
     if (!inRange(tx.date, from, until) || !Number.isFinite(tx.amount) || tx.amount <= 0) continue
     const cents = Math.round(tx.amount * 100)
-    const bucket = businessMovementBucket(tx)
+    const bucket = businessMovementBucket(tx, s.categories)
     if (bucket === 'service' || bucket === 'sale') incomeCents += cents
     if (bucket === 'materials') materialsCents += cents
     if (bucket === 'expenses') expensesCents += cents

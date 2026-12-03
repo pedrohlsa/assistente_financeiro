@@ -16,15 +16,15 @@ import { validVehicleDoc } from '../services/vehicleDocs'
 import { validDebt, validReceivable } from '../services/debts'
 import { validProperty } from '../services/properties'
 import { validInvestment } from '../services/investments'
-import { addDays, monthKey, nowPaymentTime, nowStamp, nowTime, todayISO, uid } from '../utils/format'
+import { addDays, isCalendarDate, monthKey, nowPaymentTime, nowStamp, nowTime, todayISO, uid } from '../utils/format'
 import { normalizeName, sameName } from '../utils/text'
 import { DEFAULT_WORK_DAYS, defaultIncomeCategory, isBusiness, isLegacyBusinessProfile, normalizeProfile } from '../services/profile'
 import { nextCashEventTime, recurringOccurrenceState, transactionOccurrence } from '../services/calc'
 import type { TransactionOccurrence } from '../services/calc'
 import { canPayInstallment, cardInvoice, checkPlanRemoval, currentInvoice, directInstallmentPaidAmount, financingForTransaction,
   futureInstallmentsToCancel, futureInvoicePaymentDate, installmentLinkedToCardPayment, installmentRemaining,
-  planProgress, validPaymentDate } from '../services/cards'
-import { applyActionPure, applyBatchPure, linkedFuelRecord } from '../assistant/execute'
+  planProgress, validPaymentDate, buildInstallments, planStructureEditable } from '../services/cards'
+import { applyActionPure, applyBatchPure, editBlockReason, linkedFuelRecord } from '../assistant/execute'
 import type { BatchItem } from '../assistant/execute'
 import type { ActionExecutionResult } from '../assistant/contracts'
 import { isSafePreference, mergePreferenceLists } from '../assistant/preferences'
@@ -101,7 +101,10 @@ function normalizeState(raw: any): AppState {
     transactions: savedObjects(raw?.transactions),
     // Fusão, não substituição: quem já usava o app recebe as categorias padrão
     // novas sem perder as personalizadas nem o estado "arquivada".
-    categories: mergeDefaultCategories(savedObjects<Category>(raw?.categories), settings),
+    // Negócio: categoria de ENTRADA que ela criou antes da pergunta "é do
+    // salão?" existir era para atendimento ("Cílios", "Progressiva") — conta no salão.
+    categories: mergeDefaultCategories(savedObjects<Category>(raw?.categories), settings)
+      .map(c => isBusiness(settings) && c.custom && c.type === 'income' && c.salon === undefined ? { ...c, salon: 'service' as const } : c),
     businessClients: Array.isArray(raw?.businessClients) ? savedObjects<BusinessClient>(raw.businessClients).filter(validBusinessClient) : undefined,
     businessAppointments: Array.isArray(raw?.businessAppointments)
       ? savedObjects<BusinessAppointment>(raw.businessAppointments).filter(validBusinessAppointment) : undefined,
@@ -172,6 +175,8 @@ export type Action =
   | { type: 'saveBusinessAppointment'; appointment: BusinessAppointment }
   | { type: 'addTx'; tx: Transaction }
   | { type: 'removeTx'; id: string }
+  /** Corrigir um lançamento salvo. O TIPO nunca muda (regra 32). */
+  | { type: 'editTx'; id: string; patch: Partial<Pick<Transaction, 'amount' | 'description' | 'category' | 'origin' | 'date' | 'paymentMethod' | 'note'>> }
   | { type: 'restoreTx'; tx: Transaction; occurrence?: TransactionOccurrence; fuel?: FuelRecord }
   | { type: 'addWork'; w: Partial<WorkSession> }
   | { type: 'addFuel'; f: FuelRecord }
@@ -186,6 +191,8 @@ export type Action =
   | { type: 'removeDebt'; id: string }
   | { type: 'payDebt'; id: string; amount: number; date: string; txId: string }
   | { type: 'undoDebtPayment'; id: string; paymentId: string }
+  /** Abater: "eu devo 160 à Rose, ela me deve 1.100" — os dois lados diminuem, sem dinheiro saindo. */
+  | { type: 'offsetDebt'; debtId: string; receivableId: string; amount: number; date: string }
   | { type: 'saveReceivable'; receivable: Receivable }
   | { type: 'removeReceivable'; id: string }
   | { type: 'removeVehicleDoc'; id: string }
@@ -202,6 +209,8 @@ export type Action =
   | { type: 'removeBudget'; id: string }
   | { type: 'addCategory'; c: Category }
   | { type: 'archiveCategory'; id: string; archived: boolean }
+  /** Só categoria criada pelo usuário: hoje, se conta no salão. */
+  | { type: 'updateCategory'; id: string; patch: Pick<Category, 'salon'> }
   | { type: 'updateRecurring'; id: string; patch: Partial<RecurringExpense> }
   | { type: 'resolveOccurrence'; recurringId: string; occurrence: RecurrenceOccurrence }
   | ConfirmRecurring
@@ -214,6 +223,8 @@ export type Action =
   | { type: 'removeCard'; id: string }
   | { type: 'addPlan'; plan: InstallmentPlan; installments: Installment[]; cashInflow?: Transaction }
   | { type: 'updatePlan'; id: string; patch: Partial<InstallmentPlan> }
+  /** Editar pela tela: texto sempre; valor/parcelas/vencimento/cartão só sem parcela paga. */
+  | { type: 'editPlan'; id: string; patch: Partial<Pick<InstallmentPlan, 'description' | 'categoryId' | 'source' | 'note' | 'totalAmount' | 'installmentCount' | 'firstDueDate' | 'cardId'>> }
   /** Remove o plano e TODAS as suas parcelas (histórico incluído). */
   | { type: 'removePlan'; id: string; legacyReceiptId?: string }
   /** Cancela apenas as parcelas ainda não pagas — preserva o histórico. */
@@ -301,6 +312,27 @@ function baseReducer(s: AppState, a: Action): AppState {
       return { ...s, transactions: [{ ...a.tx,
         time: a.tx.time ? nextCashEventTime(s, a.tx.date, a.tx.time) : a.tx.time }, ...s.transactions] }
     }
+    case 'editTx': {
+      const alvo = s.transactions.find(t => t.id === a.id)
+      if (!alvo || editBlockReason(s, alvo)) return s
+      const p = a.patch
+      if (p.amount !== undefined && !(Number.isFinite(p.amount) && p.amount > 0)) return s
+      if (p.date !== undefined && !isCalendarDate(p.date)) return s
+      if (p.category !== undefined) {
+        const cat = s.categories.find(c => c.id === p.category)
+        const esperado = alvo.type === 'income' ? 'income' : 'expense'
+        if (!cat || (alvo.type !== 'saving' && cat.type !== esperado)) return s
+      }
+      const limpo = (v?: string) => (v ?? '').trim() || undefined
+      const novo: Transaction = {
+        ...alvo, ...p,
+        ...(p.amount !== undefined ? { amount: Math.round(p.amount * 100) / 100 } : {}),
+        ...('description' in p ? { description: limpo(p.description) } : {}),
+        ...('origin' in p ? { origin: limpo(p.origin) } : {}),
+        ...('note' in p ? { note: limpo(p.note) } : {}),
+      }
+      return { ...s, transactions: s.transactions.map(t => t.id === alvo.id ? novo : t) }
+    }
     case 'removeTx': {
       const removed = s.transactions.find(t => t.id === a.id)
       if (!removed) return s
@@ -382,8 +414,30 @@ function baseReducer(s: AppState, a: Action): AppState {
       if (!debt || !payment) return s
       const updated: Debt = { ...debt, balance: Math.round((debt.balance + payment.amount) * 100) / 100,
         payments: debt.payments!.filter(p => p.id !== payment.id), closedAt: undefined }
+      // Desfazer um abatimento devolve o valor ao outro lado também.
+      const rec = payment.offsetReceivableId ? (s.receivables || []).find(r => r.id === payment.offsetReceivableId) : undefined
       return { ...s, debts: saveById(s.debts || [], updated),
+        // Quitado pelo abatimento, ele guardou o valor e só ganhou a data: volta a
+        // ficar em aberto. Em parte, o valor abatido volta a ser devido.
+        ...(rec ? { receivables: saveById(s.receivables || [], rec.receivedAt
+          ? { ...rec, receivedAt: undefined }
+          : { ...rec, amount: Math.round((rec.amount + payment.amount) * 100) / 100 }) } : {}),
         transactions: payment.txId ? s.transactions.filter(t => t.id !== payment.txId) : s.transactions }
+    }
+    case 'offsetDebt': {
+      const debt = (s.debts || []).find(d => d.id === a.debtId)
+      const rec = (s.receivables || []).find(r => r.id === a.receivableId)
+      if (!debt || debt.closedAt || !rec || rec.receivedAt || !(a.amount > 0)) return s
+      const valor = Math.round(Math.min(a.amount, debt.balance, rec.amount) * 100) / 100
+      if (!(valor > 0)) return s
+      const saldoDivida = Math.round((debt.balance - valor) * 100) / 100
+      const saldoRec = Math.round((rec.amount - valor) * 100) / 100
+      const novaDivida: Debt = { ...debt, balance: Math.max(saldoDivida, 0),
+        payments: [...(debt.payments || []), { id: uid(), date: a.date, amount: valor, offsetReceivableId: rec.id }],
+        ...(saldoDivida <= 0.009 ? { closedAt: a.date } : {}) }
+      // Quem me deve guarda só o que ainda falta; zerado, conta como recebido.
+      const novoRec = saldoRec <= 0.009 ? { ...rec, receivedAt: a.date } : { ...rec, amount: saldoRec }
+      return { ...s, debts: saveById(s.debts || [], novaDivida), receivables: saveById(s.receivables || [], novoRec) }
     }
     case 'saveReceivable': return validReceivable(a.receivable) ? { ...s, receivables: saveById(s.receivables || [], a.receivable) } : s
     case 'removeReceivable': return { ...s, receivables: (s.receivables || []).filter(r => r.id !== a.id) }
@@ -407,6 +461,8 @@ function baseReducer(s: AppState, a: Action): AppState {
     case 'addBudget': return { ...s, budgets: [a.b, ...s.budgets.filter(b => b.category !== a.b.category)] }
     case 'removeBudget': return { ...s, budgets: s.budgets.filter(b => b.id !== a.id) }
     case 'addCategory': return { ...s, categories: [...s.categories, a.c] }
+    case 'updateCategory':
+      return { ...s, categories: s.categories.map(c => c.id === a.id && c.custom ? { ...c, salon: a.patch.salon } : c) }
     case 'archiveCategory':
       return { ...s, categories: s.categories.map(c => c.id === a.id ? { ...c, archived: a.archived } : c) }
     case 'updateRecurring':
@@ -503,6 +559,23 @@ function baseReducer(s: AppState, a: Action): AppState {
         financedPlanId: a.plan.id,
         time: inflow.time ? nextCashEventTime(s, inflow.date, inflow.time) : undefined }, ...s.transactions] : s.transactions
       return { ...s, transactions, installmentPlans: [a.plan, ...s.installmentPlans], installments: [...s.installments, ...a.installments] }
+    }
+    case 'editPlan': {
+      const plan = s.installmentPlans.find(p => p.id === a.id)
+      if (!plan) return s
+      const { totalAmount, installmentCount, firstDueDate, cardId, ...texto } = a.patch
+      const estrutura = totalAmount !== undefined || installmentCount !== undefined || firstDueDate !== undefined || cardId !== undefined
+      if (!estrutura) return { ...s, installmentPlans: s.installmentPlans.map(p => p.id === plan.id ? { ...p, ...texto } : p) }
+      if (!planStructureEditable(s, plan)) return s
+      const novo: InstallmentPlan = { ...plan, ...texto,
+        ...(totalAmount !== undefined ? { totalAmount: Math.round(totalAmount * 100) / 100, principalAmount: undefined, interestAmount: undefined } : {}),
+        ...(installmentCount !== undefined ? { installmentCount } : {}),
+        ...(firstDueDate !== undefined ? { firstDueDate } : {}),
+        ...(cardId !== undefined ? { cardId: cardId || undefined, operationType: cardId ? 'card-purchase' as const : 'standalone' as const } : {}) }
+      if (!(novo.totalAmount > 0) || !(novo.installmentCount >= 1 && novo.installmentCount <= 120) || !isCalendarDate(novo.firstDueDate)) return s
+      return { ...s,
+        installmentPlans: s.installmentPlans.map(p => p.id === plan.id ? novo : p),
+        installments: [...s.installments.filter(i => i.planId !== plan.id), ...buildInstallments(novo, uid)] }
     }
     case 'updatePlan':
       return { ...s, installmentPlans: s.installmentPlans.map(p => p.id === a.id ? { ...p, ...a.patch } : p) }

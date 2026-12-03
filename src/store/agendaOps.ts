@@ -35,3 +35,19 @@ export function receiveAppointment(state: AppState, item: BusinessAppointment, t
     description: item.service, origin: cliente, businessAppointmentId: item.id, businessClientId: item.clientId, source: 'quick', profileAtCreation: state.settings.profile } })
   return { actions, amount, txId }
 }
+
+/**
+ * Reabrir um atendimento já recebido DESFAZ o recebimento: a entrada do
+ * atendimento sai do saldo (o sinal, que entrou no dia dele, fica). Antes o
+ * horário voltava a "Agendado" e o dinheiro continuava somado — e ao marcar
+ * Recebi de novo, entrava duas vezes.
+ */
+export function reopenAppointment(state: AppState, item: BusinessAppointment): { actions: Action[]; removed: number; message: string } {
+  const recebimentos = state.transactions.filter(t => t.businessAppointmentId === item.id && !t.businessDepositFor)
+  const removed = Math.round(recebimentos.reduce((n, t) => n + t.amount, 0) * 100) / 100
+  const actions: Action[] = [
+    ...recebimentos.map(t => ({ type: 'removeTx', id: t.id }) as Action),
+    { type: 'saveBusinessAppointment', appointment: { ...item, status: 'scheduled', payLater: undefined } },
+  ]
+  return { actions, removed, message: removed > 0 ? `Horário reaberto. ${fmtBRL(removed)} saíram do saldo.` : 'Horário reaberto.' }
+}

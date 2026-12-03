@@ -36,6 +36,25 @@ export function suggestedDueDay(closingDay: number, reference = todayISO()): num
 }
 
 /**
+ * Dá para mudar valor, número de parcelas, vencimento e cartão de um
+ * parcelamento? Só enquanto nenhuma parcela foi paga (nem em parte) e a
+ * primeira ainda não venceu: depois disso, mexer no valor reescreveria
+ * faturas já fechadas ou pagas (regra 10). O texto (nome, categoria,
+ * observação) pode mudar sempre.
+ */
+export function planStructureEditable(s: AppState, plan: InstallmentPlan, today = todayISO()): boolean {
+  if (plan.operationType === 'financed-cash-inflow' || plan.status !== 'active') return false
+  const parcelas = s.installments.filter(i => i.planId === plan.id)
+  return parcelas.every(i => i.status === 'pending' && !i.paidAmount && !i.directPayments?.length) && plan.firstDueDate > today
+}
+
+/** Fechamento sugerido: 7 dias antes do vencimento (vence dia 13 → fecha dia 6; vence dia 3 → fecha 26 ou 27). */
+export function suggestedClosingDay(dueDay: number, reference = todayISO()): number {
+  const ref = fromISO(reference)
+  return new Date(ref.getFullYear(), ref.getMonth(), dueDay - 7).getDate()
+}
+
+/**
  * Cartão já cadastrado com nome equivalente (ignora caixa, acento e espaços).
  * Não bloqueia o cadastro — serve para pedir confirmação (item 12).
  */

@@ -682,7 +682,7 @@ export function validateAction(
           if (!cat) return { ok: false, code: 'category-not-found', detail: t }
           if (cat.type !== f.categoryOf) return { ok: false, code: 'category-wrong-type', detail: cat.name }
           // Fora do motorista, a lista longa do parser vira a lista curta da tela.
-          if (cat.type === 'expense' && !caps.isDriver) {
+          if (cat.type === 'expense' && !caps.isDriver && !(t === 'autocuidado' && caps.profile === 'negocio')) {
             out[f.name] = simpleExpenseCategory(t, `${raw.description || ''} ${raw.origin || ''} ${raw.item || ''}`,
               id => caps.categories.some(c => c.id === id && c.type === 'expense'))
             break

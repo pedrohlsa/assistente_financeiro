@@ -1,5 +1,7 @@
 import { CreditCard as CardGlyph } from 'lucide-react'
-import { Picker } from '../components/design'
+import { Chip, ChipRow, Picker } from '../components/design'
+import { DateField } from '../components/DateField'
+import { sentenceCase } from '../utils/text'
 // Cartões e Parcelamentos — visão geral, cartões, parcelamentos e projeções.
 // Regra central: a compra vira dívida parcelada (InstallmentPlan) e só as
 // PARCELAS entram no fluxo mensal. Pagar a fatura quita a dívida sem gerar
@@ -8,18 +10,18 @@ import React, { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { reducer, useStore } from '../store/store'
 import { CreditCard, Installment, InstallmentPlan } from '../models/types'
-import { fmtBRL, fmtDateShort, isCalendarDate, nowPaymentTime, todayISO, toISO, fromISO, parseMoney, uid } from '../utils/format'
-import { ConfirmDialog, EmptyState, Progress, Sheet, useToast } from '../components/ui'
+import { fmtBRL, fmtDateShort, formatMoneyInput, isCalendarDate, nowPaymentTime, todayISO, toISO, fromISO, parseMoney, uid } from '../utils/format'
+import { ConfirmDialog, EmptyState, MoneyInput, Progress, Sheet, useToast } from '../components/ui'
 import {
   CardChargeForm, CardForm, CardPaymentForm, type CardPaymentMode, FinancedInflowForm, PurchaseForm, StandalonePlanForm,
 } from '../components/cardForms'
 import {
   canPayInstallment, cardInvoice, cardLimits, cardsOverview, checkPlanRemoval, commitmentTimeline, currentInvoice,
   planProgress, upcomingInvoices, planInstallments, splitInstallmentAmounts, installmentLinkedToCardPayment, installmentRemaining,
-  futureInstallmentPaymentDate, futureInstallmentsToCancel, validPaymentDate,
+  futureInstallmentPaymentDate, futureInstallmentsToCancel, validPaymentDate, planStructureEditable,
 } from '../services/cards'
 import { monthlyProjections, hasProjectionData } from '../services/calc'
-import { catById } from '../data/categories'
+import { catById, profileCategories } from '../data/categories'
 import { isBusiness, isDriver } from '../services/profile'
 
 type Tab = 'overview' | 'cards' | 'plans' | 'projections'
@@ -553,6 +555,7 @@ function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>;
   const [legacyReceiptId, setLegacyReceiptId] = useState('')
   const [confirmAction, setConfirmAction] = useState<'settle' | 'cancel-future' | null>(null)
   const [partialId, setPartialId] = useState<string>()
+  const [editingPlan, setEditingPlan] = useState(false)
   const plan = pp.plan
   const cat = plan.categoryId ? catById(state.categories, plan.categoryId) : undefined
   const t = todayISO()
@@ -756,8 +759,12 @@ function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>;
             {cancellable > 0 && (
               <button className="btn btn-soft btn-sm" onClick={() => setConfirmAction('cancel-future')}>{simples ? 'Cancelar as que faltam' : 'Cancelar futuras'}</button>
             )}
+            <button className="btn btn-soft btn-sm" onClick={() => setEditingPlan(true)}>Editar</button>
             <button className="btn btn-danger-soft btn-sm" onClick={() => { setLegacyReceiptId(''); setConfirmDelete(true) }}>{simples ? 'Apagar' : 'Excluir'}</button>
           </div>
+          <Sheet open={editingPlan} onClose={() => setEditingPlan(false)} title="Editar parcelamento">
+            {editingPlan && <PlanEditForm plan={plan} onDone={() => setEditingPlan(false)} />}
+          </Sheet>
 
           {confirmDelete && (
             <div className="card" style={{ borderColor: 'var(--danger)', borderWidth: 1.5, marginTop: 10 }}>
@@ -808,6 +815,65 @@ function PlanCard({ pp, open, onToggle }: { pp: ReturnType<typeof planProgress>;
         text={`Serão canceladas ${cancellable} parcela(s) com vencimento após hoje e sem pagamento registrado. As demais permanecem no parcelamento.`}
         actions={[{ label: 'Cancelar parcelas futuras', tone: 'danger', onClick: cancelFuture }]}
       />
+    </div>
+  )
+}
+
+/** Corrigir um parcelamento sem apagar e lançar de novo. */
+function PlanEditForm({ plan, onDone }: { plan: InstallmentPlan; onDone: () => void }) {
+  const { state, dispatch } = useStore()
+  const toast = useToast()
+  const estrutura = planStructureEditable(state, plan)
+  const [description, setDescription] = useState(plan.description)
+  const [category, setCategory] = useState(plan.categoryId || '')
+  const [note, setNote] = useState(plan.note || '')
+  const [modo, setModo] = useState<'total' | 'parcela'>('total')
+  const [valor, setValor] = useState(formatMoneyInput(String(plan.totalAmount).replace('.', ',')))
+  const [count, setCount] = useState(String(plan.installmentCount))
+  const [firstDue, setFirstDue] = useState(plan.firstDueDate)
+  const [cardId, setCardId] = useState(plan.cardId || '')
+  const n = Math.round(Number(count))
+  const nOk = Number.isInteger(n) && n >= 1 && n <= 120
+  const total = modo === 'parcela' ? Math.round((parseMoney(valor) || 0) * (nOk ? n : 0) * 100) / 100 : parseMoney(valor) || 0
+  const cats = profileCategories(state.categories, state.settings, 'expense')
+  const valid = !!description.trim() && (!estrutura || (total > 0 && nOk && isCalendarDate(firstDue)))
+  const save = () => {
+    if (!valid) return
+    dispatch({ type: 'editPlan', id: plan.id, patch: {
+      description: sentenceCase(description.trim()), categoryId: category || undefined, note: note.trim() || undefined,
+      ...(estrutura ? { totalAmount: total, installmentCount: n, firstDueDate: firstDue, cardId } : {}),
+    } })
+    toast({ text: 'Parcelamento corrigido.' })
+    onDone()
+  }
+  return (
+    <div className="stack">
+      <div className="field"><label>O que é</label><input className="input" maxLength={80} value={description} onChange={e => setDescription(e.target.value)} /></div>
+      {plan.operationType !== 'financed-cash-inflow' && (
+        <div className="field"><label>Categoria</label>
+          <ChipRow label="Categoria" wrap>{cats.map(c => <Chip key={c.id} selected={category === c.id} onClick={() => setCategory(c.id)}>{c.name}</Chip>)}</ChipRow>
+        </div>
+      )}
+      {estrutura ? <>
+        <ChipRow label="Como você sabe o valor">
+          <Chip selected={modo === 'total'} onClick={() => setModo('total')}>Valor total</Chip>
+          <Chip selected={modo === 'parcela'} onClick={() => setModo('parcela')}>Valor de cada parcela</Chip>
+        </ChipRow>
+        <div className="field"><label>{modo === 'parcela' ? 'Valor de cada parcela (R$)' : 'Valor total (R$)'}</label><MoneyInput value={valor} onChange={setValor} />
+          {modo === 'parcela' && total > 0 && <span className="tiny">Total: {fmtBRL(total)}.</span>}</div>
+        <div className="field"><label>Quantas parcelas</label><input className="input" inputMode="numeric" value={count} onChange={e => setCount(e.target.value.replace(/\D/g, '').slice(0, 3))} /></div>
+        <div className="field"><label>Vencimento da primeira parcela</label><DateField label="Primeiro vencimento" value={firstDue} onChange={setFirstDue} /></div>
+        {(state.cards || []).filter(c => !c.archived).length > 0 && (
+          <div className="field"><label>Cartão</label>
+            <ChipRow label="Cartão" wrap>
+              {(state.cards || []).filter(c => !c.archived).map(c => <Chip key={c.id} selected={cardId === c.id} onClick={() => setCardId(c.id)}>{c.name}</Chip>)}
+              <Chip selected={!cardId} onClick={() => setCardId('')}>Sem cartão</Chip>
+            </ChipRow>
+          </div>
+        )}
+      </> : <p className="tiny">Valor, parcelas e vencimento não mudam aqui porque já há parcela paga ou vencida: mudar agora reescreveria faturas já fechadas. Se o valor estiver errado, cancele as parcelas que faltam e lance de novo.</p>}
+      <div className="field"><label>Observação</label><input className="input" maxLength={200} value={note} onChange={e => setNote(e.target.value)} /></div>
+      <button type="button" className="btn btn-primary btn-block" disabled={!valid} onClick={save}>Salvar correção</button>
     </div>
   )
 }

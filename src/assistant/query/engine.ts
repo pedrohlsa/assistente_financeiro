@@ -64,7 +64,7 @@ function rowsOf(state: AppState, plan: AssistantQueryPlan, today: string): Query
       for (const t of state.transactions || []) {
         if (!t || !inRange(t.date, from, realizedTo)) continue
         if (plan.businessScope) {
-          const bucket = businessMovementBucket(t)
+          const bucket = businessMovementBucket(t, state.categories)
           if (!bucket || !Number.isFinite(t.amount) || t.amount <= 0 ||
             (plan.businessScope !== 'all' && plan.businessScope !== bucket)) continue
         }

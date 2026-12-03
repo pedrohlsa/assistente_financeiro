@@ -16036,7 +16036,8 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       /Te devem R\$\s170,00/.test(quem) && /Carlos: R\$\s50,00 \(pneu\).*passou do dia combinado/.test(quem) && /Bia: R\$\s120,00/.test(quem) && !/Zé/.test(quem)))
     const quanto = await ask(st, 'quanto eu devo?')
     out.push(result('DEB-quanto-devo', quanto, 'R$ 5.400 em 3 dívidas, R$ 500 por mês, quitar primeiro o cheque especial',
-      /Você deve R\$\s5\.400,00 em 3 dívidas anotadas, com R\$\s500,00 de parcelas por mês/.test(quanto) && /Quite primeiro Cheque especial/.test(quanto)))
+      // Desde 02/12/2026 o total diz "no total" e separa dívidas de cartões.
+      /Você deve R\$\s5\.400,00 no total em 3 dívidas anotadas\. As parcelas das dívidas somam R\$\s500,00 por mês/.test(quanto) && /Quite primeiro Cheque especial/.test(quanto)))
     const vazio = buildState({ profile: 'driver' })
     const quemVazio = await ask(vazio, 'quem me deve?')
     const emprestei = await ask(vazio, 'emprestei 50 pro carlos')
@@ -21819,6 +21820,134 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
     out.push(result('INV-impostos', [inv.iofRate(10), inv.iofRate(30), inv.incomeTaxRate(180), inv.incomeTaxRate(181), inv.incomeTaxRate(721)],
       'IOF 66% no 10º dia e zero no 30º; IR 22,5% até 180 dias, 20% depois, 15% acima de 720',
       inv.iofRate(10) === 0.66 && inv.iofRate(30) === 0 && inv.incomeTaxRate(180) === 0.225 && inv.incomeTaxRate(181) === 0.2 && inv.incomeTaxRate(721) === 0.15))
+  }
+
+  // ===== DV- : dívidas do MÊS vs total, cartão junto, sem contar fatura duas vezes =====
+  // "quanto tenho que fazer para pagar todas as minhas dívidas esse mês"
+  // respondia só a dívida anotada e o TOTAL, e somava a fatura do mês duas vezes.
+  {
+    const hoje = todayISO()
+    const dv = await import('../../src/services/debts')
+    const { buildInstallments: parcelas } = await import('../../src/services/cards')
+    const st: any = buildState({ profile: 'autonomo', balance: 3000 })
+    st.debts = [{ id: 'd1', name: 'Empréstimo com a Rose', kind: 'pessoa', balance: 1100, monthlyPayment: 366.67, createdAt: hoje }]
+    const dia = (n: number) => Number(addDays(hoje, n).slice(8, 10))
+    st.cards = [{ id: 'c1', name: 'Nubank', limit: 5000, closingDay: dia(3), dueDay: dia(10), createdAt: addDays(hoje, -60) }]
+    const plano = { id: 'p1', description: 'Geladeira', cardId: 'c1', categoryId: 'compras', totalAmount: 1400, installmentCount: 2,
+      firstDueDate: addDays(hoje, 10), purchaseDate: addDays(hoje, -5), status: 'active', operationType: 'card-purchase', createdAt: addDays(hoje, -5) }
+    let k = 0
+    st.installmentPlans = [plano]; st.installments = parcelas(plano as any, () => 'dv' + k++)
+    const doMes = dv.monthDebtLoad(st, hoje)
+    const tudo = dv.totalDebtLoad(st, hoje)
+    const vencemNoMes = addDays(hoje, 10).slice(0, 7) === hoje.slice(0, 7)
+    const esperadoMes = vencemNoMes ? 1066.67 : 366.67
+    out.push(result('DV-conta-do-mes-e-do-total', { doMes, tudo }, 'mês: parcela 366,67 + fatura do mês; total: 1.100 + 1.400 = 2.500 (fatura não conta duas vezes)',
+      doMes.total === esperadoMes && tudo.total === 2500 && tudo.cards === 1400))
+    const fala = async (m: string) => (await orchestrate({ state: st, message: m, today: hoje, remoteEnabled: false })).response.reply
+    const mes = await Promise.all(['quanto tenho que fazer para pagar todas as minhas dívidas esse mês', 'quanto tenho que pagar das minhas dividas esse mes',
+      'quanto eu devo esse mês', 'quanto preciso pagar de divida este mes'].map(fala))
+    out.push(result('DV-pergunta-do-mes', mes.map(r => r.slice(0, 160)), `começa pelo que vence no mês (${fmtBRL(esperadoMes)}), com a parcela e o cartão; total só depois`,
+      mes.every(r => r.startsWith(`Este mês você tem que pagar ${fmtBRL(esperadoMes)}`) && r.includes('Empréstimo com a Rose') && r.includes('2.500,00') && !r.includes('2.100'))))
+    const total = await Promise.all(['quanto eu devo', 'quanto devo no total'].map(fala))
+    out.push(result('DV-pergunta-do-total', total.map(r => r.slice(0, 160)), 'total de 2.500 com dívidas e cartões separados, nunca 3.200',
+      total.every(r => r.startsWith(`Você deve ${fmtBRL(2500)} no total`) && r.includes('nos cartões'))))
+    out.push(result('DV-parcela-pelas-parcelas', [dv.parcelaDaDivida(1100, 3), dv.parcelaDaDivida(1100, 3, 400), dv.parcelaDaDivida(NaN, 3), dv.parcelasQueFaltam({ balance: 1100, monthlyPayment: 366.67 })],
+      '1.100 em 3 = 366,67; a parcela dita manda; sem total, nada; ao editar, faltam 3',
+      dv.parcelaDaDivida(1100, 3) === 366.67 && dv.parcelaDaDivida(1100, 3, 400) === 400 && dv.parcelaDaDivida(NaN, 3) === undefined
+      && dv.parcelasQueFaltam({ balance: 1100, monthlyPayment: 366.67 }) === 3))
+    const pagou = { ...st, debts: [{ ...st.debts[0], balance: 900, payments: [{ id: 'pg', date: hoje, amount: 200 }] }] }
+    out.push(result('DV-pago-no-mes-desconta', dv.monthDebtLoad(pagou, hoje).items.find(i => i.kind === 'debt'), 'pagou 200 da parcela no mês: faltam 166,67 dela',
+      dv.monthDebtLoad(pagou, hoje).items.find(i => i.kind === 'debt')?.amount === 166.67))
+
+    // Abater: ele deve 160 à Rose e a Rose deve 1.100 a ele.
+    const ab: any = hydrateForTest({ settings: { profile: 'autonomo', onboarded: true },
+      debts: [{ id: 'deve', name: 'Devo para a Rose', kind: 'pessoa', balance: 160, createdAt: hoje }],
+      receivables: [{ id: 'rose', person: 'Rose', amount: 1100, date: hoje, createdAt: hoje }] })
+    const abatido = reducer(ab, { type: 'offsetDebt', debtId: 'deve', receivableId: 'rose', amount: 160, date: hoje })
+    const pgId = abatido.debts![0].payments![0].id
+    const desfeito = reducer(abatido, { type: 'undoDebtPayment', id: 'deve', paymentId: pgId })
+    out.push(result('DV-abater-dos-dois-lados', { abatido: [abatido.debts![0].balance, abatido.debts![0].closedAt, abatido.receivables![0].amount, abatido.transactions.length],
+      desfeito: [desfeito.debts![0].balance, desfeito.receivables![0].amount] },
+      'a dívida de 160 zera, a Rose passa a dever 940, nada sai do saldo; desfazer volta os dois',
+      abatido.debts![0].balance === 0 && !!abatido.debts![0].closedAt && abatido.receivables![0].amount === 940 && abatido.transactions.length === 0
+      && desfeito.debts![0].balance === 160 && desfeito.receivables![0].amount === 1100))
+  }
+
+  // ===== ED- : editar em vez de apagar e lançar de novo =====
+  {
+    const hoje = todayISO()
+    const base: any = hydrateForTest({ settings: { profile: 'negocio', onboarded: true },
+      transactions: [
+        { id: 't1', type: 'income', amount: 180, category: 'atendimentos', description: 'Cílios', date: hoje },
+        { id: 't2', type: 'financed-cash-inflow', amount: 500, category: 'outros-in', date: hoje },
+      ] })
+    const editado = reducer(base, { type: 'editTx', id: 't1', patch: { amount: 200, description: 'Extensão de cílios', category: 'venda-produtos' } })
+    const tipoErrado = reducer(base, { type: 'editTx', id: 't1', patch: { category: 'casa' } })
+    const financiado = reducer(base, { type: 'editTx', id: 't2', patch: { amount: 10 } })
+    const t1 = editado.transactions.find((t: any) => t.id === 't1')
+    out.push(result('ED-editar-lancamento', { t1, tipoErrado: tipoErrado === base, financiado: financiado === base },
+      'valor, descrição e categoria mudam, o tipo não; categoria de saída numa entrada é recusada; entrada financiada só pelo parcelamento',
+      t1.amount === 200 && t1.description === 'Extensão de cílios' && t1.category === 'venda-produtos' && t1.type === 'income'
+      && tipoErrado === base && financiado === base))
+
+    const cards = await import('../../src/services/cards')
+    const pl: any = { id: 'pp', description: 'Fone', cardId: undefined, categoryId: 'compras', totalAmount: 300, installmentCount: 3,
+      firstDueDate: addDays(hoje, 20), purchaseDate: hoje, status: 'active', operationType: 'standalone', createdAt: hoje }
+    let k = 0
+    const comPlano: any = { ...base, installmentPlans: [pl], installments: cards.buildInstallments(pl, () => 'ip' + k++) }
+    const porParcela = reducer(comPlano, { type: 'editPlan', id: 'pp', patch: { totalAmount: 1200, installmentCount: 10 } })
+    const parcelasNovas = porParcela.installments.filter((i: any) => i.planId === 'pp')
+    const pago = { ...comPlano, installments: comPlano.installments.map((i: any, n: number) => n === 0 ? { ...i, status: 'paid', paidAt: hoje } : i) }
+    const recusado = reducer(pago, { type: 'editPlan', id: 'pp', patch: { totalAmount: 999 } })
+    const soTexto = reducer(pago, { type: 'editPlan', id: 'pp', patch: { description: 'Fone novo' } })
+    out.push(result('ED-editar-parcelamento', { n: parcelasNovas.length, valor: parcelasNovas[0]?.amount, recusado: recusado === pago, texto: soTexto.installmentPlans[0].description },
+      'sem parcela paga: 1.200 em 10x = 10 parcelas de 120; com parcela paga, valor não muda e o nome muda',
+      parcelasNovas.length === 10 && parcelasNovas[0].amount === 120 && recusado === pago && soTexto.installmentPlans[0].description === 'Fone novo'))
+    out.push(result('ED-fechamento-7-dias-antes', [cards.suggestedClosingDay(13, '2026-12-02'), cards.suggestedClosingDay(3, '2026-12-02'), cards.suggestedClosingDay(10, '2026-03-02')],
+      'vence 13 → fecha 6; vence 3 → fecha 26 (do mês anterior); vence 10 em março → fecha 3',
+      cards.suggestedClosingDay(13, '2026-12-02') === 6 && cards.suggestedClosingDay(3, '2026-12-02') === 26 && cards.suggestedClosingDay(10, '2026-03-02') === 3))
+  }
+
+  // ===== SL- : salão — reabrir desfaz, categorias dela contam no salão, autocuidado =====
+  {
+    const hoje = todayISO()
+    const ops = await import('../../src/store/agendaOps')
+    const { businessMovementBucket } = await import('../../src/services/profile')
+    const item = { id: 'h1', clientId: 'c1', service: 'Extensão de cílios', price: 180, date: hoje, status: 'completed' as const, deposit: 90 }
+    const st: any = hydrateForTest({ settings: { profile: 'negocio', onboarded: true }, businessClients: [{ id: 'c1', name: 'Juliana' }],
+      businessAppointments: [item],
+      transactions: [
+        { id: 'sinal', type: 'income', amount: 90, category: 'atendimentos', description: 'Sinal de Extensão de cílios', date: hoje, businessDepositFor: 'h1', businessClientId: 'c1' },
+        { id: 'resto', type: 'income', amount: 90, category: 'atendimentos', description: 'Extensão de cílios', date: hoje, businessAppointmentId: 'h1', businessClientId: 'c1' },
+      ] })
+    const r = ops.reopenAppointment(st, item)
+    const depois = r.actions.reduce((s2: any, a: any) => reducer(s2, a), st)
+    out.push(result('SL-reabrir-tira-do-saldo', { removed: r.removed, txs: depois.transactions.map((t: any) => t.id), status: depois.businessAppointments[0].status },
+      'reabrir tira os 90 recebidos e mantém o sinal; o horário volta a Agendado',
+      r.removed === 90 && JSON.stringify(depois.transactions.map((t: any) => t.id)) === '["sinal"]' && depois.businessAppointments[0].status === 'scheduled'))
+
+    const comCats: any = hydrateForTest({ settings: { profile: 'negocio', onboarded: true }, categories: [
+      { id: 'cil', name: 'Cílios', type: 'income', icon: '🏷️', custom: true },
+      { id: 'pes', name: 'Presente', type: 'income', icon: '🏷️', custom: true, salon: 'none' },
+    ] })
+    const cil = comCats.categories.find((c: any) => c.id === 'cil')
+    const pes = comCats.categories.find((c: any) => c.id === 'pes')
+    const recarregado: any = hydrateForTest(JSON.parse(JSON.stringify(comCats)))
+    out.push(result('SL-categoria-dela-conta-no-salao', { cil: cil.salon, pes: pes.salon, recarregado: recarregado.categories.find((c: any) => c.id === 'pes').salon,
+      bucket: businessMovementBucket({ type: 'income', category: 'cil' }, comCats.categories) },
+      'Cílios (criada antes da pergunta) conta como atendimento; "fora do salão" continua fora depois de recarregar',
+      cil.salon === 'service' && pes.salon === 'none' && recarregado.categories.find((c: any) => c.id === 'pes').salon === 'none'
+      && businessMovementBucket({ type: 'income', category: 'cil' }, comCats.categories) === 'service'
+      && businessMovementBucket({ type: 'income', category: 'pes' }, comCats.categories) === undefined))
+
+    const mae = buildState({ profile: 'negocio' })
+    const pai = buildState({ profile: 'autonomo' })
+    const nasOpcoes = profileCategories(mae.categories, mae.settings, 'expense').some(c => c.id === 'autocuidado')
+    const doPai = profileCategories(pai.categories, pai.settings, 'expense').some(c => c.id === 'autocuidado')
+    const academia = async (st2: any) => ((await orchestrate({ state: st2, message: 'gastei 70 na academia', today: hoje, remoteEnabled: false })).response.actions[0]?.action as any)?.category
+    const [catMae, catPai] = await Promise.all([academia(mae), academia(pai)])
+    out.push(result('SL-autocuidado-da-mae', { nasOpcoes, doPai, catMae, catPai }, 'no negócio, Autocuidado aparece e "academia" vai para ele; no autônomo continua a lista curta',
+      nasOpcoes && !doPai && catMae === 'autocuidado' && catPai === 'outros-out'))
   }
 
   return out

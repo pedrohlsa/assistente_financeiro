@@ -129,3 +129,51 @@ export function cardDebts(s: AppState, today = todayISO()): { id: string; name: 
     return { id: card.id, name: card.name, owed, invoice: round2(inv.pending), dueDate: inv.dueDate }
   }).filter(c => c.owed > 0.009)
 }
+
+export interface DebtLoadItem { name: string; amount: number; dueDate?: string; kind: 'debt' | 'card'; noInstallment?: boolean }
+
+/**
+ * Quanto é preciso pagar NESTE MÊS: a parcela de cada dívida anotada (menos o
+ * que já foi pago dela no mês) e as faturas de cartão que vencem até o fim do
+ * mês. Dívida sem parcela anotada entra pelo que falta, marcada, porque o app
+ * não sabe dividir o que a pessoa não disse. É a MESMA conta da tela "Eu
+ * devo" e da resposta do assistente — "esse mês" nunca vira o total.
+ */
+export function monthDebtLoad(s: AppState, today = todayISO()): { items: DebtLoadItem[]; total: number } {
+  const mes = today.slice(0, 7)
+  const items: DebtLoadItem[] = []
+  for (const d of openDebts(s)) {
+    const pagoNoMes = (d.payments || []).filter(p => p.date.slice(0, 7) === mes).reduce((n, p) => n + p.amount, 0)
+    const parcela = d.monthlyPayment && d.monthlyPayment > 0 ? Math.min(d.monthlyPayment, d.balance + pagoNoMes) : undefined
+    const falta = parcela !== undefined ? round2(Math.max(parcela - pagoNoMes, 0)) : round2(d.balance)
+    if (falta > 0.009) items.push({ name: d.name, amount: Math.min(falta, round2(d.balance)), kind: 'debt', ...(parcela === undefined ? { noInstallment: true } : {}) })
+  }
+  const [y, m] = mes.split('-').map(Number)
+  const fimDoMes = `${mes}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
+  for (const c of cardDebts(s, today)) {
+    if (c.invoice > 0.009 && c.dueDate <= fimDoMes) items.push({ name: `Fatura do ${c.name}`, amount: c.invoice, dueDate: c.dueDate, kind: 'card' })
+  }
+  return { items, total: round2(items.reduce((n, i) => n + i.amount, 0)) }
+}
+
+/** Tudo o que se deve: dívidas anotadas + o que falta nos cartões (a fatura já está dentro). */
+export function totalDebtLoad(s: AppState, today = todayISO()): { debts: number; cards: number; total: number } {
+  const debts = round2(openDebts(s).reduce((n, d) => n + d.balance, 0))
+  const cards = round2(cardDebts(s, today).reduce((n, c) => n + c.owed, 0))
+  return { debts, cards, total: round2(debts + cards) }
+}
+
+/**
+ * A parcela de uma dívida a partir do que a pessoa disse: a parcela dita
+ * manda; sem ela, "1.100 em 3 parcelas" é 366,67. Antes o número de parcelas
+ * nem era guardado, e a dívida sem parcela entrava inteira no mês.
+ */
+export function parcelaDaDivida(total: number, parcelasQueFaltam?: number, parcela?: number): number | undefined {
+  if (parcela && Number.isFinite(parcela) && parcela > 0) return round2(parcela)
+  if (Number.isFinite(total) && total > 0 && parcelasQueFaltam && parcelasQueFaltam > 0) return round2(total / parcelasQueFaltam)
+  return undefined
+}
+
+/** Quantas parcelas ainda faltam no ritmo da parcela anotada (para mostrar ao editar). */
+export const parcelasQueFaltam = (d: Pick<Debt, 'balance' | 'monthlyPayment'>): number | undefined =>
+  d.monthlyPayment && d.monthlyPayment > 0 && d.balance > 0 ? Math.ceil(d.balance / d.monthlyPayment - 1e-9) : undefined

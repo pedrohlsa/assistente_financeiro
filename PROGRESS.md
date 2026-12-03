@@ -9097,3 +9097,38 @@ Entregue (cada item com teste no fim de `runAdversarialReal()` e conferido na te
   abre, navega por todas as telas, registra e mantém o registro depois de
   reabrir; atualização troca o cache; nada rola para o lado em 320 px. Não
   testado num iPhone de verdade (Safari/iOS não roda nesta máquina).
+
+## Pedidos de 02/12 — sexta parte (editar tudo, dívidas do mês, salão)
+
+- **Dívidas no assistente**: "quanto tenho que pagar das minhas dívidas esse
+  mês" respondia o TOTAL e somava a fatura do mês duas vezes (total do cartão +
+  fatura aberta). Agora há duas contas únicas em `services/debts.ts`:
+  `monthDebtLoad` (parcela de cada dívida menos o que já foi pago dela no mês +
+  faturas que vencem até o fim do mês) e `totalDebtLoad` (dívidas + o que falta
+  nos cartões, fatura dentro). Pergunta do mês começa pelo mês; o total vem
+  depois. Bloco `DV-` com as frases ditas.
+- **Dívida**: "quantas parcelas faltam" não era guardado — total + 3 parcelas
+  agora vira parcela de 366,67 (`parcelaDaDivida`) e o campo volta preenchido
+  ao editar. Tela "Eu devo": Este mês / Total (com cartões), busca, filtro por
+  tipo, ordem, vermelho para o que deve e verde para o que te devem.
+- **Abater** (`offsetDebt`): o que você deve a alguém contra o que essa pessoa
+  te deve, nos dois lados, sem dinheiro saindo; desfazer devolve os dois.
+- **Editar em vez de apagar**: lançamento do extrato (`editTx`: valor,
+  descrição, categoria, origem, data, pagamento, observação; tipo nunca;
+  entrada financiada, abastecimento e manutenção pela tela deles) e
+  parcelamento (`editPlan`: texto sempre; valor, parcelas, vencimento e cartão
+  só sem parcela paga e antes do primeiro vencimento — `planStructureEditable`).
+- **Compra parcelada por parcela**: "10x de 120" além de "1.200 em 10x".
+- **Cartão**: o vencimento vem primeiro e o fechamento é sugerido 7 dias antes
+  (`suggestedClosingDay`).
+- **Crédito no "Saiu dinheiro"** pergunta o cartão e as vezes e vira compra do
+  cartão (regra 10), não despesa avulsa.
+- **Lançamento repetido**: mesmo valor e dia que um já registrado (inclusive o
+  Recebi da agenda) pergunta antes de somar de novo.
+- **Salão**: "Reabrir" tira o recebimento do saldo (o sinal fica); agendar em
+  dia de folga (`settings.workDays`) pede confirmação; categoria criada por ela
+  responde "é do salão?" (`Category.salon`, com `'none'` explícito para
+  pessoal) e as de entrada antigas contam como atendimento; o "Fiz um
+  atendimento" e o "Entrou dinheiro" mostram os serviços cadastrados; o
+  Autocuidado voltou para o negócio; os atalhos e o resumo repetidos da tela
+  inicial saíram.

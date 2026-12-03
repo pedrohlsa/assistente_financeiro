@@ -45,8 +45,14 @@ export const BUSINESS_CATEGORIES = {
   expenses: 'despesas-salao',
 } as const
 
-export function businessMovementBucket(tx: Pick<Transaction, 'type' | 'category'>) {
+export function businessMovementBucket(tx: Pick<Transaction, 'type' | 'category'>, categories?: { id: string; salon?: string; type: string }[]) {
   const { service, sale, materials, expenses } = BUSINESS_CATEGORIES
+  // Categoria criada por ela e marcada como do salão conta junto.
+  const propria = categories?.find(c => c.id === tx.category)?.salon
+  if (propria) {
+    if (tx.type === 'income' && (propria === 'service' || propria === 'sale')) return propria
+    if (tx.type === 'expense' && (propria === 'materials' || propria === 'expenses')) return propria
+  }
   if (tx.type === 'income') {
     if (tx.category === service) return 'service'
     if (tx.category === sale) return 'sale'

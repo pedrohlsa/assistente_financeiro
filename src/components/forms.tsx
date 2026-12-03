@@ -1,17 +1,17 @@
 import { CategoryIcon } from '../components/CategoryIcon'
-import { Picker } from '../components/design'
+import { Chip, ChipRow, Picker } from '../components/design'
 import { DateField } from './DateField'
 // Formulários de registro — curtos, mobile-first (seções 11, 21, 22, 17, 24, 31, 32)
 import React, { useMemo, useState } from 'react'
 import { findGoalByExactName, useStore } from '../store/store'
 import { ConfirmDialog, MoneyInput, useToast } from './ui'
-import { Budget, CategoryType, FinancialGoal, FuelRecord, IntervalUnit, MaintenanceItem, RecurringExpense, Transaction } from '../models/types'
+import { Budget, CategoryType, FinancialGoal, FuelRecord, InstallmentPlan, IntervalUnit, MaintenanceItem, ParsedAction, RecurringExpense, Transaction } from '../models/types'
 import { addDays, formatMoneyInput, fromISO, nowPaymentTime, parseMoney, todayISO, uid, fmtBRL } from '../utils/format'
 import { carryResolvedOccurrences, describeRecurrence, occurrencesBetween, recurrenceAnchor, recurrenceStep } from '../services/calc'
-import { validPaymentDate } from '../services/cards'
-import { sentenceCase } from '../utils/text'
+import { activeCards, buildInstallments, suggestedFirstDueDate, validPaymentDate } from '../services/cards'
+import { sameName, sentenceCase } from '../utils/text'
 import { guessCategory, initialCategory, profileCategories, simpleExpenseCategory } from '../data/categories'
-import { defaultIncomeCategory, isBusiness, isDriver } from '../services/profile'
+import { defaultIncomeCategory, findPossibleDuplicate, isBusiness, isDriver } from '../services/profile'
 import { goalFeasibility } from '../services/goalFeasibility'
 import { GoalPaceNotice } from './GoalPaceNotice'
 import { PropertyPicker } from './PropertyPicker'
@@ -43,9 +43,17 @@ export function TransactionForm({ type: initialType, onDone, service, presetOrig
     .filter(a => a && a.status === 'scheduled' && !a.deposit && a.date >= todayISO())
     .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 6) : []
   const [sinalDe, setSinalDe] = useState<string>()
+  // Crédito com cartão cadastrado: pergunta qual, e a compra vai para a fatura.
+  const cartoes = activeCards(state)
+  const [cartaoId, setCartaoId] = useState(cartoes.length === 1 ? cartoes[0].id : '')
+  const [parcelas, setParcelas] = useState('1')
+  const cartao = cartoes.find(c => c.id === cartaoId)
+  const noCartao = type === 'expense' && payment === 'Crédito' && !!cartao
   const clienteDe = (clientId: string) => (state.businessClients || []).find(c => c.id === clientId)?.name
 
   const cats = profileCategories(state.categories, state.settings, type)
+  // "Fiz um atendimento": Atendimentos e as categorias que ela criou como atendimento (Cílios, Progressiva).
+  const servicoCats = state.categories.filter(c => c.type === 'income' && !c.archived && (c.id === 'atendimentos' || c.salon === 'service'))
   const palpite = description ? guessCategory(description, type) : undefined
   const guess = palpite && type === 'expense' && !driverMode
     ? simpleExpenseCategory(palpite, description, id => cats.some(c => c.id === id)) : palpite
@@ -56,12 +64,42 @@ export function TransactionForm({ type: initialType, onDone, service, presetOrig
     : service || (businessMode && type === 'income') ? 'Cliente (opcional)'
       : type === 'income' ? 'De onde veio (opcional)' : 'Para quem ou para onde (opcional)'
 
-  const save = () => {
+  // Mesmo dinheiro registrado duas vezes: "Recebi" na agenda e depois
+  // "Entrou dinheiro" com o mesmo valor. Pergunta antes de somar de novo.
+  const [repetido, setRepetido] = useState<Transaction | null>(null)
+  const procurarRepetido = (v: number): Transaction | undefined => {
+    if (type !== 'income' && type !== 'expense') return undefined
+    const parecido = findPossibleDuplicate(state, { kind: type, amount: v, description: description || undefined, origin: origin || undefined } as ParsedAction, date)
+    return parecido || state.transactions.find(t => t.type === type && t.date === date && Math.abs(t.amount - v) < 0.009
+      && (!!t.businessAppointmentId || !!t.businessDepositFor))
+  }
+  const save = (mesmoRepetido = false) => {
     const v = parseMoney(amount)
     if (!(v > 0) || !validPaymentDate(date)) return
+    if (!mesmoRepetido) {
+      const ja = procurarRepetido(v)
+      if (ja) { setRepetido(ja); return }
+    }
+    // No crédito com cartão escolhido, a compra vai para a FATURA (regra 10):
+    // vira parcelamento do cartão, nunca despesa avulsa contada duas vezes.
+    if (noCartao && cartao) {
+      const n = Math.min(Math.max(parseInt(parcelas, 10) || 1, 1), 48)
+      const plan: InstallmentPlan = {
+        id: uid(), description: sentenceCase(description) || 'Compra no cartão', cardId: cartao.id,
+        categoryId: category || suggested || initialCategory(state.categories, state.settings, 'expense', 'compras'),
+        totalAmount: v, installmentCount: n, firstDueDate: suggestedFirstDueDate(cartao, date), purchaseDate: date,
+        source: origin.trim() || undefined, status: 'active', operationType: 'card-purchase', note: note.trim() || undefined,
+        profileAtCreation: state.settings.profile, createdAt: todayISO(),
+      }
+      dispatch({ type: 'addPlan', plan, installments: buildInstallments(plan, uid) })
+      const venc = fromISO(plan.firstDueDate).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+      toast({ text: `${fmtBRL(v)} no ${cartao.name}${n > 1 ? ` em ${n}x` : ''}. Entra na fatura que vence em ${venc}.` })
+      onDone()
+      return
+    }
     const tx: Transaction = {
       id: uid(), type, amount: v,
-      category: service ? 'atendimentos' : category || suggested || initialCategory(state.categories,state.settings,type,type==='income'?defaultIncomeCategory(state.settings):'outros-out'),
+      category: service ? (category && servicoCats.some(c => c.id === category) ? category : 'atendimentos') : category || suggested || initialCategory(state.categories,state.settings,type,type==='income'?defaultIncomeCategory(state.settings):'outros-out'),
       description: description || undefined, origin: origin || undefined,
       date, time: date === todayISO() ? nowPaymentTime() : undefined, paymentMethod: payment, note: note || undefined, source: 'manual',
       profileAtCreation: state.settings.profile,
@@ -95,7 +133,26 @@ export function TransactionForm({ type: initialType, onDone, service, presetOrig
         <input className="input" placeholder={type === 'income'
           ? (businessMode?'Ex.: extensão de cílios':driverMode ? 'Ex.: corridas da tarde' : 'Ex.: aluguel ou salário')
           : (businessMode?'Ex.: cola para cílios':driverMode ? 'Ex.: gasolina no posto' : 'Ex.: mercado ou farmácia')} value={description} onChange={e => setDescription(e.target.value)} />
+        {/* Os serviços que ela cadastrou: um toque preenche o nome e o valor. */}
+        {(service || (businessMode && type === 'income')) && (state.settings.businessServices || []).length > 0 && (
+          <ChipRow label="Serviços cadastrados" wrap>
+            {(state.settings.businessServices || []).map(sv => (
+              <Chip key={sv.name} selected={sameName(description, sv.name)} onClick={() => {
+                setDescription(sv.name)
+                if (sv.price) setAmount(formatMoneyInput(String(sv.price).replace('.', ',')))
+              }}>{sentenceCase(sv.name)}{sv.price ? ` · ${fmtBRL(sv.price)}` : ''}</Chip>
+            ))}
+          </ChipRow>
+        )}
       </div>
+      {service && servicoCats.length > 1 && (
+        <div className="field">
+          <label>Categoria</label>
+          <ChipRow label="Categoria do atendimento" wrap>
+            {servicoCats.map(c => <Chip key={c.id} selected={(category || 'atendimentos') === c.id} onClick={() => setCategory(c.id)}>{c.name}</Chip>)}
+          </ChipRow>
+        </div>
+      )}
       {!service && <div className="field">
         <label>Categoria</label>
         {/* Em fila que rola para o lado, só duas categorias apareciam e o resto
@@ -141,10 +198,33 @@ export function TransactionForm({ type: initialType, onDone, service, presetOrig
           <div className="field"><label>Pagamento</label>
             <Picker label="Pagamento" value={payment} onChange={v=>setPayment(v)} options={[...PAYMENTS.map(p=>({value:p,label:p}))]}/>
           </div>
+          {type === 'expense' && payment === 'Crédito' && cartoes.length > 0 && (
+            <div className="field full">
+              <label>Em qual cartão?</label>
+              <ChipRow label="Cartão" wrap>
+                {cartoes.map(c => <Chip key={c.id} selected={cartaoId === c.id} onClick={() => setCartaoId(cartaoId === c.id ? '' : c.id)}>{c.name}</Chip>)}
+              </ChipRow>
+              {cartao ? <>
+                <label htmlFor="tx-parcelas" style={{ marginTop: 8 }}>Em quantas vezes?</label>
+                <input id="tx-parcelas" className="input" inputMode="numeric" value={parcelas} onChange={e => setParcelas(e.target.value.replace(/\D/g, '').slice(0, 2))} />
+                <span className="tiny">Vai para a fatura do {cartao.name}: não sai do saldo agora, só quando a fatura for paga.</span>
+              </> : <span className="tiny">Sem escolher o cartão, fica só anotado como crédito e sai do saldo agora.</span>}
+            </div>
+          )}
           <div className="field full"><label>Observação</label><input aria-label="Observação" className="input" value={note} onChange={e => setNote(e.target.value)} /></div>
         </div>
       )}
-      <button className="btn btn-primary btn-block" disabled={!(parseMoney(amount) > 0) || !dateValid} onClick={save}>Salvar</button>
+      <button className="btn btn-primary btn-block" disabled={!(parseMoney(amount) > 0) || !dateValid} onClick={() => save()}>Salvar</button>
+      <ConfirmDialog
+        open={!!repetido}
+        onClose={() => setRepetido(null)}
+        title="Isso já não foi registrado?"
+        text={repetido ? `Já existe ${repetido.type === 'income' ? 'uma entrada' : 'um gasto'} de ${fmtBRL(repetido.amount)} nesse dia: ${sentenceCase(repetido.description) || 'sem descrição'}${repetido.businessAppointmentId ? ' (marcado como Recebi na agenda)' : ''}. Se for o mesmo dinheiro, registrar de novo conta duas vezes no saldo.` : ''}
+        actions={[
+          { label: 'É o mesmo, não registrar', tone: 'primary', onClick: () => { setRepetido(null); toast({ text: 'Nada foi registrado de novo.' }); onDone() } },
+          { label: 'É outro, registrar', onClick: () => { setRepetido(null); save(true) } },
+        ]}
+      />
     </div>
   )
 }

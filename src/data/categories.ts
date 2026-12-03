@@ -75,7 +75,10 @@ export function isProfileChoice(category: Category, settings: Settings): boolean
   if (category.archived) return false
   if (category.custom) return true
   if (category.type === 'expense') {
-    if (isDriver(settings) ? SIMPLE_ONLY_EXPENSES.includes(category.id) : DRIVER_ONLY_EXPENSES.includes(category.id)) return false
+    // O salão também guarda o autocuidado dela (02/12/2026).
+    const escondida = isDriver(settings) ? SIMPLE_ONLY_EXPENSES.includes(category.id)
+      : DRIVER_ONLY_EXPENSES.includes(category.id) && !(isBusiness(settings) && category.id === 'autocuidado')
+    if (escondida) return false
   }
   if (isBusiness(settings)) {
     if (Object.values(BUSINESS_CATEGORIES).some(id => id === category.id)) return true
