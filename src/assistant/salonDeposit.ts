@@ -19,8 +19,10 @@ const FORMAS: RegExp[] = [
   new RegExp(String.raw`^(?:(?:eu\s+)?recebi\s+)?(?:o\s+|um\s+)?sinal\s+(?:de\s+)?${VALOR}(?:\s+(?:d[oa]|da\s+cliente|do\s+cliente)\s+${QUEM})?$`),
   // "recebi 90 de sinal da Ana"
   new RegExp(String.raw`^(?:(?:eu\s+)?recebi|entrou|caiu)\s+${VALOR}\s+de\s+sinal(?:\s+(?:d[oa])\s+${QUEM})?$`),
-  // "a Ana deixou/pagou/mandou 90 de sinal", "a Ana fez o sinal de 90"
-  new RegExp(String.raw`^(?:(?:a|o)\s+)?${QUEM}\s+(?:deixou|pagou|mandou|fez|deu)\s+(?:o\s+)?(?:sinal\s+de\s+${VALOR}|${VALOR}\s+de\s+sinal)$`),
+  // "a Ana deixou/pagou/mandou 90 de sinal", "a Ana me pagou 90 de sinal".
+  // O nome tem até três palavras: "a Ana marcou unha pra quinta e me pagou 40
+  // de sinal" é relato de agenda, não uma cliente chamada "Ana marcou unha…".
+  new RegExp(String.raw`^(?:(?:a|o)\s+)?([a-zà-ÿ]+(?:\s+[a-zà-ÿ]+){0,2}?)\s+(?:me\s+)?(?:deixou|pagou|mandou|fez|deu)\s+(?:o\s+)?(?:sinal\s+de\s+${VALOR}|${VALOR}\s+de\s+sinal)$`),
 ]
 
 function proximoHorario(state: AppState, client: BusinessClient | undefined, today: string): BusinessAppointment | undefined {

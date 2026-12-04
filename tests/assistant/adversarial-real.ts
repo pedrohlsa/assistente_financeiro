@@ -21950,6 +21950,680 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       nasOpcoes && !doPai && catMae === 'autocuidado' && catPai === 'outros-out'))
   }
 
+  // NOA — o dia da promessa não é a data da parte que já entrou.
+  {
+    const today = '2026-11-25'
+    const occurrenceDate = '2026-11-05'
+    for (const [i, [message, origin, date, amount]] of ([
+      ['recebi 600 do aluguel da Casa 1 e o resto ele paga sexta', 'Casa 1', today, 600],
+      ['recebi 600,50 de aluguel da Casa 2 e o restante ela vai pagar amanhã', 'Casa 2', today, 600.5],
+      ['recebi 350 do aluguel do Apartamento mas o restante o inquilino paga dia 27', 'Apartamento', today, 350],
+      ['entrou 410 da Casa 2 e o resto cai amanhã', 'Casa 2', today, 410],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo' })
+      state.recurring = [{ id: 'rent', name: 'Aluguel ' + origin, amount: 1200, frequency: 'monthly', dueDay: 5,
+        category: 'aluguel', kind: 'income', origin, startDate: occurrenceDate, interval: 1, intervalUnit: 'month', occurrences: [] }]
+      const snapshot = JSON.stringify(state)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const { state: saved } = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const [receipt] = saved.transactions
+      out.push(result('NOA-promessa-do-restante-' + i, { message, response, receipt }, 'Preserva a data e a parte realizada e mantém o vencimento em aberto',
+        JSON.stringify(state) === snapshot && response.actions.length === 1 && response.actions[0].action.kind === 'income'
+        && !response.unresolved.length && saved.transactions.length === 1 && receipt.amount === amount
+        && receipt.origin === origin && receipt.date === date && receipt.category === 'aluguel'
+        && !saved.recurring[0].occurrences?.length && response.reply.includes(fmtBRL(1200 - amount))))
+    }
+  }
+
+  // NOB — atendimento feito com pagamento prometido ainda está fora do caixa.
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, purchase]] of ([
+      ['fiz unha da Júlia por 60 ela me paga sexta', 0],
+      ['fiz uma manicure na Carla por 45, ela me paga amanhã', 0],
+      ['fiz manutenção de cílios na Ana por 180, a cliente ficou de pagar sexta', 0],
+      ['fiz cílios na Bia por 150, ela vai me pagar semana que vem', 0],
+      ['fiz a manutenção de cílios da Ana 120, o pagamento fica pra sexta', 0],
+      ['fiz unha da Júlia por 60 ela me paga sexta e comprei cola por 25,50', 25.5],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'negocio' })
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const { state: saved } = applyBatchPure(state, response.actions, { now: { date: today, time: '12:00' } })
+      const [expense] = saved.transactions
+      out.push(result('NOB-atendimento-pago-depois-' + i, { message, response, expense }, 'Explica a pendência e preserva a compra paga separadamente',
+        /recebimento ainda está pendente/i.test(response.reply) && !response.unresolved.length
+        && response.actions.length === Number(!!purchase) && saved.transactions.length === Number(!!purchase)
+        && (purchase ? expense?.type === 'expense' && expense.amount === purchase && expense.date === today
+          && expense.category === 'material-produtos' : response.mode === 'answer')))
+    }
+  }
+
+  // NOC — sugestões também são perguntas locais quando a pessoa as digita.
+  {
+    const { suggestionPoolFor } = await import('../../src/assistant/suggestions')
+    const today = todayISO()
+    const failures: { profile: string; message: string; reply: string }[] = []
+    for (const profile of ['autonomo', 'negocio', 'clt', 'other', 'driver'] as const) {
+      const state = profile === 'driver' ? motoristaRico(today) : profile === 'autonomo' ? autonomoRico(today) : buildState({ profile })
+      for (const { text, topic } of suggestionPoolFor(profile).filter(x => x.kind === 'question')) {
+        const plain = normalizeName(text).replace(/\?$/, '')
+        const short = plain.replace(/\b(?:para|esta)\b/g, word => word === 'para' ? 'pra' : 'ta')
+          .replace(/\bproxim[ao]s\b/g, 'prox').replace(/^qual\b/, 'ql').replace(/^quando\b/, 'qnd')
+          .replace(/^quanto\b/, topic === 'folga' ? 'quanto' : 'qnto').replace(/\bhoje\b/g, 'hj')
+        for (const message of new Set([text, plain, short])) {
+          const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+          if (response.engine !== 'local' || response.actions.length || /Posso te ajudar com coisas como/i.test(response.reply)
+            || (/^tenho saldo/.test(plain) && /quanto custa|preco de/i.test(normalizeName(response.reply)))) {
+            failures.push({ profile, message, reply: response.reply })
+          }
+        }
+      }
+    }
+    out.push(result('NOC-sugestoes-digitadas-em-todos-os-perfis', failures, 'Sugestões literais e digitadas são respondidas localmente', failures.length === 0))
+
+    for (const [i, [message, profile, balance, lead]] of ([
+      ['Tenho saldo para as próximas contas?', 'autonomo', 500, 'Sim.'],
+      ['tenho saldo pra pagar as prox contas', 'autonomo', 80, 'Não.'],
+      ['meu saldo da pras proximas contas', 'other', 500, 'Sim.'],
+    ] as const).entries()) {
+      const state = buildState({ profile, balance })
+      state.settings.balanceAsOf = today
+      const due = addDays(today, 3)
+      state.recurring = [{ id: 'light', name: 'Luz', amount: 127.9, frequency: 'monthly', interval: 1, intervalUnit: 'month',
+        dueDay: Number(due.slice(-2)), category: 'casa', kind: 'expense', startDate: due, occurrences: [] }]
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('NOC-saldo-cobre-contas-' + i, { message, response }, 'Consulta os vencimentos cadastrados e começa por sim ou não',
+        response.mode === 'answer' && !response.actions.length && response.reply.startsWith(lead)
+        && response.reply.includes(fmtBRL(127.9)) && response.reply.includes(fmtBRL(balance))))
+    }
+  }
+
+  // NOD: vencimento da conta e dia em que o dinheiro saiu são datas distintas.
+  {
+    const today = '2026-11-25'
+    for (const [i, [message, due, date, amount]] of ([
+      ['paguei 120 de luz que venceu dia 10 de outubro', '2026-10-10', today, 120],
+      ['hoje paguei a luz que venceu dia 10 de novembro', '2026-11-10', today, 120],
+      ['ontem paguei 118,50 de luz que venceu no dia 10', '2026-11-10', '2026-11-24', 118.5],
+      ['paguei 121,35 de luz que venceu dia 10/10, anteontem', '2026-10-10', '2026-11-23', 121.35],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-21'
+      state.recurring = [{ id: 'light', name: 'Luz', amount: 120, frequency: 'monthly', category: 'casa',
+        kind: 'expense', dueDay: 10, startDate: '2026-10-10', active: true }]
+      const send = (message: string, data = state) => orchestrate({ state: data, today, message, remoteEnabled: false })
+      const { response } = await send(message)
+      const [first] = response.actions
+      const a = first?.action
+      const unchanged = state.transactions.length === 0 && !state.recurring[0].occurrences?.length
+        && currentBalance(state, today) === 500
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const tx = applied.state.transactions[0]
+      const repeated = await send(message, applied.state)
+      out.push(result('NOD-luz-paga-apos-vencer-' + i, { message, response, tx, repeated: repeated.response },
+        'O vencimento certo é encerrado uma vez, com a data e o valor do pagamento',
+        unchanged && response.actions.length === 1 && a?.kind === 'recurring-confirm'
+        && a.recurringId === 'light' && a.occurrenceDate === due && (a.date || today) === date && a.amount === amount
+        && applied.applied && tx?.recurringId === 'light' && tx.occurrenceDate === due && tx.date === date
+        && currentBalance(applied.state, today) === 500 - amount
+        && !repeated.response.actions.length && /já encontrei/i.test(repeated.response.reply)))
+    }
+  }
+
+  // NOE: quanto saiu do caixa quando só uma parte da fatura foi paga.
+  {
+    const today = hoje
+    const month = addDays(today, -5).slice(0, 7)
+    const [year, monthNumber] = month.split('-')
+    const reference = month === today.slice(0, 7) ? '' : ` de ${MESES_PT_BR[Number(monthNumber) - 1]} de ${year}`
+    for (const [i, [phrase, amount, paidOn, groceries]] of ([
+      ['paguei 130 da fatura do Inter e fiquei devendo o resto', 130, today, 0],
+      ['paguei 130,50 da fatura do Inter, fiquei devendo 169,50', 130.5, today, 0],
+      ['ontem paguei 149,90 da fatura do Inter e ainda fiquei devendo o restante', 149.9, addDays(today, -1), 0],
+      ['paguei 130 da fatura do Inter, fiquei devendo o resto e comprei 30 de arroz', 130, today, 30],
+    ] as const).entries()) {
+      const message = phrase.replace('fatura do Inter', `fatura do Inter${reference}`)
+      const state = estadoDeFaturas(today)
+      state.settings.balanceAsOf = `${addDays(today, -2)}T00:00:00`
+      const card = state.cards.find(c => c.name === 'Inter')!
+      state.installments = state.installments.filter(i => i.planId !== 'sf-p-inter' || i.number === 1)
+      const balance = currentBalance(state, today)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const payments = response.actions.flatMap(({ action }) => action.kind === 'card-payment' ? [action] : [])
+      const [payment] = payments
+      const unchanged = currentBalance(state, today) === balance && cardInvoice(state, card, month).pending === 300
+      const { applied, state: saved } = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const remaining = (30000 - Math.round(amount * 100)) / 100
+      const invoice = cardInvoice(saved, card, month)
+      const checked = await orchestrate({ state: saved, today, message: `quanto falta da fatura do Inter${reference}?`, remoteEnabled: false })
+      out.push(result('NOE-fatura-parcial-ainda-devendo-' + i, { message, response, invoice: invoice.pending, check: checked.response.reply },
+        'Só o valor pago baixa na fatura e no saldo, com a data original',
+        unchanged && payments.length === 1 && response.actions.length === 1 + Number(!!groceries)
+        && payment?.cardId === card.id && payment.referenceMonth === month && payment.amount === amount && payment.date === paidOn
+        && applied && invoice.pending === remaining && currentBalance(saved, today) === balance - amount - groceries
+        && (groceries === 0 || saved.transactions.some(t => t.type === 'expense' && t.amount === groceries))
+        && checked.response.actions.length === 0 && checked.response.reply.includes(fmtBRL(remaining))))
+    }
+  }
+
+  // NOF: agendar, remarcar ou cancelar um serviço não muda o caixa.
+  {
+    const today = hoje
+    for (const [i, [message, supply]] of ([
+      ['a Ana marcou manutenção de cílios daqui a 3 semanas', 0],
+      ['a Júlia remarcou a unha pra daqui a duas semanas', 0],
+      ['marquei a unha da Carol pra quinta por 80 reais', 0],
+      ['a Ana marcou manutenção de cílios de 160 pra duas semanas', 0],
+      ['a Ana cancelou a unha de 100 que tinha marcado pra quinta', 0],
+      ['a Ana marcou unha de 80 pra daqui a 2 semanas e comprei cola 27,90', 27.9],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'negocio', balance: 500 })
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [action] = response.actions.map(x => x.action)
+      out.push(result('NOF-relato-de-agenda-' + i, { message, response }, 'Indica a Agenda e mantém apenas o pagamento separado de material',
+        response.engine === 'local' && /\bAgenda\b/.test(response.reply)
+        && !response.unresolved.length && response.actions.length === Number(!!supply)
+        && (supply ? action?.kind === 'expense' && action.amount === supply && action.category === 'material-produtos'
+          : response.mode === 'answer') && currentBalance(state, today) === 500 && !state.businessAppointments?.length))
+    }
+  }
+
+  {
+    const today = hoje
+    const state = buildState({ profile: 'negocio', balance: 500 })
+    const message = 'a Ana marcou unha pra quinta e me pagou 40 de sinal'
+    const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+    const [action] = response.actions.map(x => x.action)
+    out.push(result('NOF-agenda-com-sinal-pago', response, 'Encaminha o horário para a Agenda e propõe o sinal recebido hoje',
+      /\bAgenda\b/.test(response.reply) && response.actions.length === 1 && !response.unresolved.length
+      && action?.kind === 'income' && action.category === 'atendimentos' && action.origin === 'Ana'
+      && action.amount === 40 && (action.date || today) === today && !state.transactions.length))
+  }
+
+  // NOG: sinal recebido do atendimento no salão, às vezes dito em porcentagem.
+  {
+    const today = hoje
+    for (const [i, [message, amount, name, date]] of ([
+      ['a Bia me pagou 50% de sinal da manutenção de cílios de 180', 90, 'Bia', today],
+      ['ontem a Bia me deu 50 por cento de sinal da manutenção de cílios que custa 159,90', 79.95, 'Bia', addDays(today, -1)],
+      ['a Ana me pagou 75,50 de sinal pra manutenção de cílios que custa 150', 75.50, 'Ana', today],
+      ['a Júlia me pagou 33,3% de sinal da unha de 150', 49.95, 'Júlia', today],
+      ['recebi 90 de sinal da manutenção de cílios da Ana por 180', 90, 'Ana', today],
+      ['recebi o sinal de 50% da manutenção de cílios de 180,70', 90.35, undefined, today],
+      ['a Carla me pagou 50% de sinal da unha', 0, '', today],
+      ['a Bia me pagou 150% de sinal da manutenção de cílios de 180', 0, '', today],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'negocio', balance: 500 })
+      state.settings.balanceAsOf = `${addDays(today, -2)}T00:00:00`
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [action] = response.actions.map(x => x.action)
+      const { state: saved, applied } = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const transaction = saved.transactions[0]
+      out.push(result('NOG-sinal-do-atendimento-' + i, { message, response, transaction },
+        amount ? 'Propõe somente o sinal recebido em Atendimentos, com origem e data' : 'Pede o valor em reais ou o preço total, sem propor lançamento',
+        !state.transactions.length && currentBalance(state, today) === 500
+        && (amount ? response.actions.length === 1 && !response.unresolved.length && response.mode !== 'clarify'
+          && action?.kind === 'income' && action.amount === amount && action.category === 'atendimentos' && action.origin === name
+          && applied && saved.transactions.length === 1 && transaction?.date === date
+          && currentBalance(saved, today) === 500 + amount
+          : response.actions.length === 0 && /valor|preço|reais/i.test(response.reply))))
+    }
+  }
+
+  // NOH: conferir um pagamento com valor não autoriza propor uma nova despesa.
+  {
+    const today = hoje
+    for (const [i, message] of [
+      'paguei 130 da fatura do Inter?',
+      'ontem paguei 130,50 da fatura do Inter?',
+      'quanto foi que paguei 130 da fatura do Inter e fiquei devendo 170?',
+      'eu paguei R$ 130 da fatura do Inter ou só vou pagar?',
+    ].entries()) {
+      const state = estadoDeFaturas(today)
+      const before = currentBalance(state, today)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('NOH-pergunta-de-fatura-sem-despesa-' + i, { message, response }, 'Consulta local sem transação nem proposta de pagamento',
+        response.actions.length === 0 && response.engine === 'local' && response.mode === 'answer'
+        && !response.unresolved.length && currentBalance(state, today) === before))
+    }
+  }
+
+  // NOI: a conta que a pessoa disse e a dívida que consta no app são leituras diferentes.
+  {
+    const today = hoje
+    for (const [i, [message, count, amount]] of ([
+      ['faltam 4 parcelas de 87,90 no cartão do Léo', 4, 87.9],
+      ['faltam 4 de 87,50 no cartão do Léo', 4, 87.5],
+      ['quanto falta se são 4 parcelas de 87,90 no cartão?', 4, 87.9],
+      ['se faltam 4 parcelas de 87,90 quanto falta ao todo?', 4, 87.9],
+      ['restam seis parcelas de 99,99 no cartão', 6, 99.99],
+      ['falta uma parcela de 132,89', 1, 132.89],
+    ] as const).entries()) {
+      const state = estadoDeFaturas(today)
+      const total = Math.round(amount * 100) * count / 100
+      const before = currentBalance(state, today)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('NOI-parcelas-ditas-na-frase-' + i, { message, response }, 'Calcula o total com o valor dito, sem criar dívida nem baixar o saldo',
+        response.mode === 'answer' && response.engine === 'local' && !response.actions.length
+        && response.reply.split('\n')[0].includes(fmtBRL(total)) && response.reply.includes(fmtBRL(amount))
+        && /informou/.test(response.reply) && currentBalance(state, today) === before))
+    }
+  }
+
+  // NOJ: caução devolvível e aluguel recebido são fatos distintos.
+  {
+    const today = hoje
+    const due = addDays(today, -1)
+    for (const [i, [message, rent]] of ([
+      ['recebi 600,50 de caução do Apartamento', 0],
+      ['o inquilino do Apartamento deixou 600 de caução', 0],
+      ['entrou 700 de caução do apartamento que vou devolver', 0],
+      ['recebi 600 de caução da Casa 2 e recebi 1200 do aluguel do Apartamento', 1200],
+      ['recebi a caução de 600 do Apartamento', 0],
+      ['o inquilino me deu 600 de caução', 0],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = due + 'T00:00:00'
+      state.recurring = [{ id: 'apartment-rent', name: 'Aluguel do Apartamento', origin: 'Apartamento', amount: 1200,
+        kind: 'income', frequency: 'monthly', dueDay: Number(due.slice(-2)), startDate: due, category: 'aluguel', active: true }]
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [action] = response.actions.map(x => x.action)
+      const { state: saved, applied } = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      out.push(result('NOJ-caucao-fora-da-receita-' + i, { message, response }, 'Identifica caução devolvível e oferece confirmação só do aluguel recebido separadamente',
+        /caução/i.test(response.reply) && /devo[lç]/i.test(response.reply) && !response.unresolved.length
+        && response.actions.length === Number(!!rent) && currentBalance(state, today) === 500
+        && (rent ? action?.kind === 'recurring-confirm' && action.recurringId === 'apartment-rent'
+          && action.occurrenceDate === due && action.amount === rent && applied && saved.transactions.length === 1
+          && currentBalance(saved, today) === 500 + rent : response.mode === 'answer' && !state.transactions.length)))
+    }
+  }
+
+  // NOK: perguntas espontâneas de lucro usam apenas as categorias do salão.
+  {
+    const today = hoje
+    const previousMonth = addDays(today.slice(0, 7) + '-01', -1)
+    const state = buildState({ profile: 'negocio', balance: 900 })
+    const tx = (id: string, date: string, raw: ParsedAction) => applyBatchPure(state,
+      [{ id, action: { ...raw, date } as ParsedAction }], { now: { date: today, time: '15:00' } }).state.transactions[0]
+    state.transactions = [
+      tx('nok-service', today, { kind: 'income', amount: 180.5, category: 'atendimentos' }),
+      tx('nok-sale', today, { kind: 'income', amount: 242.9, category: 'venda-produtos' }),
+      tx('nok-supplies', today, { kind: 'expense', amount: 48.75, category: 'material-produtos' }),
+      tx('nok-overhead', today, { kind: 'expense', amount: 60.1, category: 'despesas-salao' }),
+      tx('nok-personal', today, { kind: 'income', amount: 440, category: 'outros-in' }),
+      tx('nok-groceries', today, { kind: 'expense', amount: 90, category: 'alimentacao' }),
+      tx('nok-prev-service', previousMonth, { kind: 'income', amount: 120, category: 'atendimentos' }),
+      tx('nok-prev-supplies', previousMonth, { kind: 'expense', amount: 46.25, category: 'material-produtos' }),
+      tx('nok-prev-overhead', previousMonth, { kind: 'expense', amount: 98, category: 'despesas-salao' }),
+    ]
+    for (const [i, [message, amount]] of ([
+      ['quanto o salão deu de lucro esse mês?', 314.55],
+      ['o salão deu lucro ou prejuízo esse mês?', 314.55],
+      ['quanto sobrou pro salão esse mês?', 314.55],
+      ['qual foi o resultado do salão no mês passado?', -24.25],
+      ['me mostra o lucro do salão no mês passado?', -24.25],
+    ] as const).entries()) {
+      const before = currentBalance(state, today)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('NOK-lucro-do-salao-fala-do-dia-' + i, { message, response }, 'Consulta o resultado realizado do salão no mês e ignora movimentações pessoais',
+        response.engine === 'local' && response.mode === 'answer' && !response.actions.length
+        && /lucro do salão/i.test(response.reply) && response.reply.includes(fmtBRL(amount))
+        && currentBalance(state, today) === before))
+    }
+  }
+
+  // NOL: registrar só o que saiu de uma conta fixa paga em partes.
+  {
+    const today = '2026-11-16'
+    const due = '2026-11-10'
+    for (const [i, [message, name, amount, date]] of ([
+      ['paguei 60 da luz que venceu dia 10 e faltam 60', 'Luz', 60, today],
+      ['paguei metade da luz', 'Luz', 60, today],
+      ['paguei 60 de 120 da água', 'Água', 60, today],
+      ['ontem paguei 62,35 da luz que venceu dia 10, o resto pago dia 20', 'Luz', 62.35, '2026-11-15'],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-09T00:00:00'
+      state.recurring = [{ id: 'bill', name, amount: 120, kind: 'expense', category: 'casa',
+        frequency: 'monthly', dueDay: 10, startDate: due, active: true }]
+      const options = { today, remoteEnabled: false }
+      const now = { date: today, time: '15:00' }
+      const { response } = await orchestrate({ ...options, state, message })
+      const saved = applyBatchPure(state, response.actions, { now })
+      const [part] = saved.state.transactions
+      const { response: later } = await orchestrate({ ...options, state: saved.state, message: 'o resto pago dia 20' })
+      const { response: last } = await orchestrate({ ...options, state: saved.state, message: 'paguei o resto da ' + name })
+      const [final] = last.actions.map(x => x.action)
+      const closed = applyBatchPure(saved.state, last.actions, { now })
+      const remaining = (12000 - Math.round(amount * 100)) / 100
+      out.push(result('NOL-parte-da-conta-fixa-' + i, { message, response, part, later, last },
+        'Despesa parcial, vencimento em aberto, promessa sem ação e baixa final pelo restante',
+        currentBalance(state, today) === 500 && !state.transactions.length && response.actions.length === 1
+        && !response.unresolved.length && saved.applied && part?.type === 'expense' && part.description === 'Parte de ' + name
+        && part.amount === amount && part.date === date && currentBalance(saved.state, today) === 500 - amount
+        && pendingRecurrings(saved.state, today).some(p => p.rec.id === 'bill' && p.dueDate === due)
+        && !later.actions.length && /\bpendente\b/i.test(later.reply)
+        && last.actions.length === 1 && final?.kind === 'recurring-confirm' && final.recurringId === 'bill'
+        && final.occurrenceDate === due && final.amount === remaining && closed.applied
+        && !pendingRecurrings(closed.state, today).some(p => p.rec.id === 'bill') && currentBalance(closed.state, today) === 380))
+    }
+  }
+
+  {
+    const today = '2026-11-16'
+    const due = '2026-11-10'
+    const now = { date: today, time: '15:00' }
+    const state = buildState({ profile: 'autonomo', balance: 500 })
+    state.settings.balanceAsOf = '2026-11-09T00:00:00'
+    state.recurring = [{ id: 'split-light', name: 'Luz', amount: 120, kind: 'expense', category: 'casa',
+      frequency: 'monthly', dueDay: 10, startDate: due, active: true }]
+    const send = async (data: AppState, message: string) => (await orchestrate({ state: data, today, message, remoteEnabled: false })).response
+    const first = await send(state, 'paguei 40,15 de 120 da luz')
+    const a = applyBatchPure(state, first.actions, { now })
+    const second = await send(a.state, 'paguei 30,05 da luz')
+    const b = applyBatchPure(a.state, second.actions, { now })
+    const third = await send(b.state, 'paguei a luz')
+    const final = applyBatchPure(b.state, third.actions, { now })
+    out.push(result('NOL-conta-fixa-em-tres-partes', { first, second, third, paid: final.state.transactions },
+      'Duas despesas parciais e baixa de R$ 49,80 no mesmo vencimento',
+      a.applied && b.applied && final.applied && pendingRecurrings(b.state, today).length === 1
+      && second.actions[0]?.action.kind === 'expense' && third.actions[0]?.action.kind === 'recurring-confirm'
+      && third.actions[0].action.amount === 49.8 && currentBalance(final.state, today) === 380
+      && !pendingRecurrings(final.state, today).length))
+  }
+
+  // NOM: o crédito entra na data real e quita o mês futuro indicado.
+  {
+    const today = '2026-12-02'
+    for (const [i, [message, origin, amount, date]] of ([
+      ['o inquilino da Casa 1 já pagou o aluguel do mês que vem', 'Casa 1', 1550, today],
+      ['recebi 1800 adiantado da Casa 2', 'Casa 2', 1800, today],
+      ['ontem recebi 1200 adiantado do Apartamento', 'Apartamento', 1200, '2026-12-01'],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-30T00:00:00'
+      state.recurring = [{ id: 'rent', name: 'Aluguel ' + origin, origin, amount, kind: 'income', category: 'aluguel',
+        frequency: 'monthly', dueDay: 10, startDate: '2026-11-10', active: true }]
+      const send = async (data: AppState) => (await orchestrate({ state: data, today, message, remoteEnabled: false })).response
+      const response = await send(state)
+      const [action] = response.actions.map(x => x.action)
+      const applied = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const transactions = applied.state.transactions
+      const future = monthlyProjections(applied.state, 2, today)
+      const repeat = await send(applied.state)
+      out.push(result('NOM-aluguel-adiantado-' + i, { message, response, transactions, future, repeat },
+        'Confirma janeiro, deixa dezembro previsto e credita o aluguel na data real uma vez',
+        !state.transactions.length && currentBalance(state, today) === 500 && response.actions.length === 1
+        && action?.kind === 'recurring-confirm' && action.recurringId === 'rent' && action.occurrenceDate === '2027-01-10'
+        && action.amount === amount && applied.applied && transactions.length === 1 && transactions[0].date === date
+        && transactions[0].occurrenceDate === '2027-01-10' && currentBalance(applied.state, today) === 500 + amount
+        && future[0].incomes === amount && future[1].incomes === 0
+        && repeat.actions.length === 0 && /já/i.test(repeat.reply)))
+    }
+  }
+
+  // NON: relato de promessa serve para responder a pendência e preservar fatos separados.
+  {
+    const today = '2026-11-16'
+    for (const [i, [message, label, scheduled, withRent, expense]] of ([
+      ['a Casa 2 disse que paga sexta', 'Casa 2', '20/11/2026', false, 0],
+      ['ficou de pagar o resto dia 15', '', '15/12/2026', true, 0],
+      ['o Bruno da Casa 2 enrolou, falou que paga terça', 'Casa 2', '17/11/2026', true, 0],
+      ['a Casa 2 ficou de pagar o resto dia 15', 'Casa 2', '15/12/2026', true, 0],
+      ['a Casa 2 disse que paga sexta e comprei 90 de areia', 'Casa 2', '20/11/2026', true, 90],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-15T00:00:00'
+      if (withRent) state.recurring = [{ id: 'house2', name: 'Aluguel Casa 2', origin: 'Casa 2', amount: 1800,
+        kind: 'income', category: 'aluguel', frequency: 'monthly', dueDay: 10, startDate: '2026-11-10' }]
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      out.push(result('NON-promessa-fala-real-' + i, { message, response }, 'Mantém o aluguel pendente, interpreta a data prometida e preserva a despesa separada',
+        response.engine === 'local' && !response.unresolved.length && /pendente/i.test(response.reply)
+        && response.reply.includes(scheduled) && (!label || response.reply.includes(label))
+        && response.actions.length === Number(!!expense) && currentBalance(state, today) === 500
+        && (expense ? saved.applied && saved.state.transactions[0]?.type === 'expense'
+          && currentBalance(saved.state, today) === 500 - expense : response.mode === 'answer')))
+    }
+  }
+
+  // NOO: “primeira parcela dia ...” qualifica o vencimento no cartão.
+  {
+    const today = hoje
+    const due = addDays(today, 6)
+    const day = Number(due.slice(-2))
+    const formatted = due.split('-').reverse().join('/')
+    for (const [i, [message, amount, date]] of ([
+      ['comprei 452,90 em 3x no cartão do Léo, primeira parcela dia ' + day, 452.9, today],
+      ['ontem comprei uma furadeira de 362,37 em 3x no cartão do Léo, primeira parcela dia ' + formatted, 362.37, addDays(today, -1)],
+      ['passei 1.250,75 em 3 vezes no cartão do Léo com primeira parcela no dia ' + day, 1250.75, today],
+      ['comprei no Mercado Central 93,90 em 3x no cartão do Léo, 1ª parcela dia ' + formatted, 93.9, today],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500, cards: [{ name: 'Cartão do Léo' }] })
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const [action] = response.actions.map(x => x.action)
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const plan = saved.state.installmentPlans[0]
+      const installments = saved.state.installments
+      out.push(result('NOO-primeira-parcela-dita-' + i, { message, response, plan, installments },
+        'Guarda a data da compra e o primeiro vencimento separadamente e conserva os centavos',
+        response.actions.length === 1 && action?.kind === 'card-purchase'
+        && action.firstDueDate === due && action.total === amount && action.installments === 3 && saved.applied
+        && plan?.purchaseDate === date && plan.firstDueDate === due && plan.cardId === state.cards[0].id
+        && installments.length === 3 && installments[0].dueDate === due
+        && installments.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) === Math.round(amount * 100)
+        && !state.installmentPlans.length && currentBalance(saved.state, today) === 500))
+    }
+  }
+
+  // NOP: “quitei” deve vincular o pagamento ao IPTU ou ao condomínio certo.
+  {
+    const today = '2026-11-16'
+    const due = '2026-11-10'
+    for (const [i, [message, id, total, date, repair]] of ([
+      ['quitei 420,50 de condominio do apartamento que venceu dia 10', 'condo', 420.5, today, 0],
+      ['ontem quitei 118,50 de luz que venceu no dia 10', 'light', 118.5, '2026-11-15', 0],
+      ['paguei 64,35 na obra da Casa 2 e quitei 390,25 de IPTU da Casa 2', 'tax2', 390.25, today, 64.35],
+      ['quitei 410,55 de iptu da casa 1', 'tax1', 410.55, today, 0],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 2000 })
+      state.settings.balanceAsOf = '2026-11-09T00:00:00'
+      state.recurring = [
+        { id: 'tax1', name: 'IPTU', origin: 'Casa 1', amount: 410.55, frequency: 'yearly' },
+        { id: 'tax2', name: 'IPTU', origin: 'Casa 2', amount: 390.25, frequency: 'yearly' },
+        { id: 'condo', name: 'Condomínio', origin: 'Apartamento', amount: 420.5, frequency: 'monthly' },
+        { id: 'light', name: 'Luz', amount: 120, frequency: 'monthly' },
+      ].map(r => ({ ...r, kind: 'expense', category: 'casa', dueDay: 10, startDate: due } as AppState['recurring'][number]))
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const payment = saved.state.transactions.find(t => t.recurringId === id)
+      out.push(result('NOP-quitei-conta-do-imovel-' + i, { message, response, payment }, 'Baixa a conta correta e conserva só a despesa separada de obra',
+        response.actions.length === 1 + Number(!!repair) && saved.applied && payment?.amount === total
+        && payment.date === date && payment.occurrenceDate === due
+        && (!repair || saved.state.transactions.some(t => t.type === 'expense' && t.category === 'obra' && t.amount === repair))
+        && Math.round(currentBalance(saved.state, today) * 100) === 200000 - Math.round(total * 100) - Math.round(repair * 100)
+        && pendingRecurrings(saved.state, today).length === 3))
+    }
+  }
+
+  // NOQ: o total por imóvel usa aluguéis realizados e o ano pedido.
+  {
+    const today = hoje
+    const year = today.slice(0, 4)
+    const prior = String(Number(year) - 1)
+    const state = buildState({ profile: 'autonomo' })
+    const tx = (id: string, date: string, origin: string, amount: number, category = 'aluguel') =>
+      ({ id, date, origin, amount, category, type: 'income' as const })
+    state.transactions = [
+      tx('rollup-one', year + '-01-01', 'Casa 1', 1550),
+      tx('rollup-two', year + '-01-01', 'Casa 2', 1450.50),
+      tx('rollup-apt', year + '-01-01', 'Apartamento', 500.25),
+      tx('rollup-job', year + '-01-01', 'Reforma do escritório', 4200, 'outros-in'),
+      tx('rollup-past', prior + '-12-01', 'Casa 1', 730.15),
+      tx('rollup-past-job', prior + '-12-01', 'Cliente Paulo', 1900, 'outros-in'),
+    ]
+    state.recurring = [{ id: 'forecast-only', name: 'Aluguel da casa 3', amount: 3200, origin: 'Casa 3',
+      startDate: year + '-01-01', dueDay: 1, frequency: 'monthly', kind: 'income', category: 'aluguel' }]
+    for (const [i, [message, amount, labels]] of ([
+      ['qnto rendeu cada casa esse ano', 3500.75, ['Casa 1', 'Casa 2', 'Apartamento']],
+      ['quanto que cada casa rendeu este ano?', 3500.75, ['Casa 1', 'Casa 2', 'Apartamento']],
+      ['quanto rendeu cada imovel esse ano?', 3500.75, ['Casa 1', 'Casa 2', 'Apartamento']],
+      ['quanto q cada imovel rendeu ano passado', 730.15, ['Casa 1']],
+    ] as const).entries()) {
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      out.push(result('NOQ-rendimento-cada-imovel-' + i, { message, response }, 'Agrupa a receita de aluguel por imóvel, sem incluir serviços ou previsão',
+        response.mode === 'answer' && !response.actions.length && response.reply.split('\n')[0].includes(fmtBRL(amount))
+        && /alug[ué]/i.test(response.reply) && labels.every(label => response.reply.includes(label))
+        && !/Reforma do escritório|Cliente Paulo|Casa 3/i.test(response.reply)))
+    }
+  }
+
+  // NOR: lista falada de compras separa valores e conserva a categoria de material.
+  {
+    const today = hoje
+    for (const [i, [message, expenses]] of ([
+      ['comprei cola 48,75 descartaveis 21,90 e fios 89,40', [48.75, 21.9, 89.4]],
+      ['paguei 40,20 de cola e 18,50 de pincas', [40.2, 18.5]],
+      ['comprei 48,75 de cola, 21,90 de descartaveis e 89,40 de fios', [48.75, 21.9, 89.4]],
+      ['paguei fios 89 e pinça 30,50', [89, 30.5]],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'negocio', balance: 500 })
+      state.settings.balanceAsOf = addDays(today, -1) + 'T00:00:00'
+      const send = async (data: AppState, message: string) => (await orchestrate({ state: data, today, message, remoteEnabled: false })).response
+      const response = await send(state, message)
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const total = expenses.reduce((sum, x) => sum + Math.round(x * 100), 0) / 100
+      const query = await send(saved.state, 'qnto gastei de material hoje?')
+      const actual = saved.state.transactions.map(t => t.amount).sort((a, b) => a - b)
+      out.push(result('NOR-lista-de-material-do-salao-' + i, { message, response, query }, 'Conserva cada despesa de material, os centavos e o total consultado',
+        !state.transactions.length && response.actions.length === expenses.length && saved.applied
+        && saved.state.transactions.every(t => t.type === 'expense' && t.category === 'material-produtos')
+        && JSON.stringify(actual) === JSON.stringify([...expenses].sort((a, b) => a - b))
+        && query.mode === 'answer' && !query.actions.length && query.reply.includes(fmtBRL(total))
+        && Math.round(currentBalance(saved.state, today) * 100) === 50000 - Math.round(total * 100)))
+    }
+  }
+
+  // NOS: as manutenções são quantidade do pacote de serviços.
+  {
+    const today = hoje
+    for (const [i, [message, amount, origin, paidOn]] of ([
+      ['vendi um pacote de 3 manutencoes de cilios por 450', 450, undefined, today],
+      ['a Bia me pagou 450 por 3 manutenções de cílios', 450, 'Bia', today],
+      ['ontem a Júlia me pagou 260,70 pelo pacote de 2 manutenções de unhas', 260.7, 'Júlia', addDays(today, -1)],
+      ['cliente fechou pacote de tres manutencoes de 400 pra pagar sexta', 0, undefined, today],
+      ['vendi o pacote de 3 manutenções de cílios por 450, ela me paga sexta', 0, undefined, today],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'negocio', balance: 500 })
+      state.settings.balanceAsOf = addDays(today, -2) + 'T00:00:00'
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const [t] = saved.state.transactions
+      out.push(result('NOS-pacote-de-servicos-' + i, { message, response, transaction: t }, 'Só uma receita pelo pacote pago e nenhuma entrada pela promessa',
+        !response.unresolved.length && !state.transactions.length && response.actions.length === Number(!!amount)
+        && (amount ? saved.applied && saved.state.transactions.length === 1 && t?.type === 'income'
+          && t.category === 'atendimentos' && t.amount === amount && t.origin === origin && t.date === paidOn
+          && currentBalance(saved.state, today) === 500 + amount
+          : response.mode === 'answer' && /pendente/i.test(response.reply) && currentBalance(saved.state, today) === 500)))
+    }
+  }
+
+  // NOT: as perguntas do salão usam as receitas e despesas realizadas do negócio.
+  {
+    const today = hoje
+    const previous = addDays(today.slice(0, 7) + '-01', -1)
+    const state = buildState({ profile: 'negocio' })
+    const row = (id: string, date: string, type: 'income' | 'expense', amount: number, category: string, origin?: string) =>
+      ({ id, date, type, amount, category, origin, profileAtCreation: 'negocio' as const })
+    state.transactions = [
+      row('a-service', today, 'income', 180.5, 'atendimentos', 'Ana'),
+      row('a-sale', today, 'income', 53.25, 'venda-produtos', 'Ana'),
+      row('b-service', today, 'income', 130.3, 'atendimentos', 'Bia'),
+      row('c-own', today, 'income', 1000, 'outros-in', 'Claudia'),
+      row('stock', today, 'expense', 97.05, 'material-produtos'),
+      row('space', today, 'expense', 32, 'despesas-salao'),
+      row('family', today, 'expense', 300, 'alimentacao'),
+      row('prior-b', previous, 'income', 144.75, 'atendimentos', 'Bia'),
+      row('prior-a', previous, 'income', 90, 'atendimentos', 'Ana'),
+      row('prior-stock', previous, 'expense', 21.5, 'material-produtos'),
+      row('prior-other', previous, 'income', 800, 'outros-in', 'Claudia'),
+    ]
+    for (const [i, [message, amount, label]] of ([
+      ['qual cliente mais gastou?', 233.75, 'Ana'],
+      ['ql cliente gastou mais esse mes', 233.75, 'Ana'],
+      ['quem gastou mais no salao no mes passado?', 144.75, 'Bia'],
+      ['qnto lucrei esse mes?', 235, 'Lucro do salão'],
+      ['quanto lucrei mês passado', 213.25, 'Lucro do salão'],
+    ] as const).entries()) {
+      const before = currentBalance(state, today)
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const lead = response.reply.split('\n')[0]
+      out.push(result('NOT-quem-mais-gastou-e-lucro-' + i, { message, response }, 'Consulta só o salão e usa o período certo',
+        response.engine === 'local' && response.mode === 'answer' && !response.actions.length
+        && lead.includes(label) && lead.includes(fmtBRL(amount)) && !/Claudia/i.test(response.reply)
+        && currentBalance(state, today) === before))
+    }
+  }
+
+  // NOU: o ditado costuma colar a promessa ao pagamento sem pontuação.
+  {
+    const today = '2026-11-16'
+    const due = '2026-11-10'
+    for (const [i, [message, name, amount]] of ([
+      ['paguei 60 da luz que venceu dia 10 o resto pago dia 20', 'Luz', 60],
+      ['paguei metade do condominio o resto pago dia 20', 'Condomínio', 60],
+      ['paguei 65 de 120 da luz o resto eu pago dia 20', 'Luz', 65],
+      ['paguei 43 de 120 da agua e o restante vou pagar dia 20', 'Água', 43],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-09T00:00:00'
+      state.recurring = [{ id: 'bill', name, amount: 120, kind: 'expense', category: 'casa',
+        frequency: 'monthly', dueDay: 10, startDate: due }]
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const [part] = saved.state.transactions
+      out.push(result('NOU-parte-e-resto-em-ditado-' + i, { message, response, part }, 'Só o desembolso real na data de hoje, com vencimento em aberto',
+        saved.applied && response.actions.length === 1 && part?.date === today && part.amount === amount
+        && part.description === 'Parte de ' + name && currentBalance(saved.state, today) === 500 - amount
+        && pendingRecurrings(saved.state, today)[0]?.dueDate === due && response.reply.includes(fmtBRL(120 - amount))))
+    }
+  }
+
+  // NOV: cadastros antigos podem identificar o imóvel só pelo nome da recorrência.
+  {
+    const today = '2026-12-02'
+    for (const [i, [message, property, amount, registered]] of ([
+      ['recebi 1800 adiantado da Casa 2', 'Casa 2', 1800, true],
+      ['o inquilino da Casa 2 já pagou o aluguel do mês que vem', 'Casa 2', 1800, true],
+      ['recebi 1800 adiantado da Casa 2', 'Casa 2', 1800, false],
+      ['recebi 1200 adiantado do Apartamento', 'Apartamento', 1200, false],
+    ] as const).entries()) {
+      const state = buildState({ profile: 'autonomo', balance: 500 })
+      state.settings.balanceAsOf = '2026-11-30T00:00:00'
+      if (registered) state.recurring = [{ id: 'legacy-rent', name: 'Aluguel ' + property, amount,
+        kind: 'income', category: 'aluguel', frequency: 'monthly', dueDay: 10, startDate: '2026-11-10' }]
+      const { response } = await orchestrate({ state, today, message, remoteEnabled: false })
+      const saved = applyBatchPure(state, response.actions, { now: { date: today, time: '15:00' } })
+      const [action] = response.actions.map(x => x.action)
+      out.push(result('NOV-adiantado-cadastro-legado-' + i, { message, response }, 'Usa o imóvel nomeado e só fecha quando o vencimento futuro existe',
+        currentBalance(state, today) === 500 && response.actions.length === Number(registered)
+        && (registered ? action?.kind === 'recurring-confirm' && action.occurrenceDate === '2027-01-10'
+          && action.recurringId === 'legacy-rent' && saved.applied && currentBalance(saved.state, today) === 500 + amount
+          : /mês que vem|previsão/i.test(response.reply) && currentBalance(saved.state, today) === 500)))
+    }
+  }
+
+  // SD- — sinal dito no chat: nome curto é cliente; relato de agenda não vira nome.
+  {
+    const hoje = todayISO()
+    const st: any = { ...buildState({ profile: 'negocio', balance: 500 }), businessClients: [{ id: 'c-ana', name: 'Ana' }, { id: 'c-ap', name: 'Ana Paula Silva' }] }
+    const fala = async (m: string) => (await orchestrate({ state: st, message: m, today: hoje, remoteEnabled: false })).response.actions.map(x => x.action as any)
+    const [a1, a2, a3] = await Promise.all(['a Ana me pagou 50 de sinal', 'a Ana deixou 90 de sinal', 'a Ana Paula Silva pagou 60 de sinal'].map(fala))
+    out.push(result('SD-sinal-com-nome-curto', { a1, a2, a3 }, 'Ana (com "me" antes do verbo), Ana e Ana Paula Silva: entrada de sinal com a cliente certa',
+      a1[0]?.kind === 'income' && a1[0].amount === 50 && a1[0].origin === 'Ana'
+      && a2[0]?.amount === 90 && a2[0].origin === 'Ana' && a3[0]?.amount === 60 && a3[0].origin === 'Ana Paula Silva'))
+  }
+
   return out
 }
 

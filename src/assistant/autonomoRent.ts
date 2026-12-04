@@ -1,11 +1,11 @@
 import type { AppState, ParsedAction } from '../models/types'
-import { occurrencesBetween } from '../services/calc'
+import { occurrencesBetween, recurringOccurrenceState } from '../services/calc'
 import { addDays, dateForDayOfMonth, fmtBRL, fromISO, parseMoney, toISO } from '../utils/format'
 import { normalizeName, sentenceCase } from '../utils/text'
 import { brDate, findDate } from './dates'
 import type { IncompleteIntent } from './drafts'
 import { normalizeNumberWords } from './numbers'
-import { parsePeriod } from './query/period'
+import { monthPeriod, parsePeriod } from './query/period'
 
 const PROPERTY = String.raw`(?:casa|kitnet|apartamento|apto|apart|loja|sala|quarto)\s+\d{1,4}(?![\d.,]\d)`
 const MONEY = String.raw`(?:r\$\s*)?(\d+(?:[.,]\d+)*)(?:\s+reais)?(?![\d.,]\d)`
@@ -320,6 +320,40 @@ function rentPayer(state: AppState, text: string): { origin?: string } | undefin
   return { origin: named || (tenant?.[1] ? sentenceCase(tenant[1]) : undefined) }
 }
 
+const ADVANCE_PAID = /^(?<origin>.+?)\s+(?:ja\s+)?(?:me\s+)?pagou\s+(?:o\s+)?aluguel\s+d[eo]\s+(?:mes\s+que\s+vem|proximo\s+mes)(?<when>\s+(?:hoje|ontem|anteontem))?$/u
+const ADVANCE_RECEIVED = new RegExp(String.raw`^(?:(?<when>hoje|ontem|anteontem)\s+)?recebi\s+(?<amount>${MONEY})\s+adiantad[oa]\s+d[ao]\s+(?<origin>${RENT_NAME})$`, 'u')
+
+export function readAdvancedRent(state: AppState, text: string, today: string) {
+  if (text.includes('?')) return undefined
+  const said = normalizeName(normalizeNumberWords(text).text).replace(/[.!]+$/, '')
+  const advance = (said.match(ADVANCE_PAID) || said.match(ADVANCE_RECEIVED))?.groups
+  if (!advance) return undefined
+  const named = rentPayer(state, advance.origin)
+  const literalProperty = RENTAL_PROPERTY.test(advance.origin) || /^(?:apartamento|apto|kitnet)$/.test(advance.origin)
+  const label = named?.origin || (literalProperty ? sentenceCase(advance.origin) : undefined)
+  if (!label) return undefined
+  const next = monthPeriod(today, -1, today)
+  const property = normalizeName(label)
+  const rent = state.recurring.filter(r => {
+    if (r.kind !== 'income' || r.category !== 'aluguel') return false
+    const registered = normalizeName(r.origin) || normalizeName(r.name).replace(/^aluguel\s+(?:d[aoe]\s+)?/, '')
+    return registered === property
+  })
+    .flatMap(rec => occurrencesBetween(rec, next.from, next.to, today).map(due => ({ rec, due })))
+  if (rent.length !== 1) return { note: 'Qual é o vencimento do aluguel do mês que vem? Confira a previsão no Planejamento.' }
+  const [{ rec, due }] = rent
+  const status = recurringOccurrenceState(state, rec, due, today)
+  if (status.futurePaymentDate) return { note: 'Esse vencimento já tem um recebimento com data futura. Confira em Movimentações.' }
+  if (status.resolved) return { note: `O aluguel de ${label} com vencimento em ${brDate(due)} já tem baixa.` }
+  const amount = advance.amount ? parseMoney(advance.amount) : rec.amount
+  if (amount !== rec.amount || !(amount > 0)) return { note: `O aluguel de ${label} que vence em ${brDate(due)} está cadastrado em ${fmtBRL(rec.amount)}. Quanto entrou para esse vencimento?` }
+  const paid = advance.when ? findDate(advance.when.trim(), today) : undefined
+  const date = paid?.kind === 'date' ? paid.date : today
+  const action = { kind: 'recurring-confirm' as const, recurringId: rec.id, occurrenceDate: due, amount, date,
+    description: rec.name, advancedRent: true }
+  return { action }
+}
+
 const PROMISED_AMOUNT = new RegExp(String.raw`^${MONEY}\s+(.+)$`, 'iu')
 const PAID_AMOUNT = new RegExp(String.raw`^${MONEY}$`, 'iu')
 const PAID_AFTER_DELAY = /^(.+?)\s+(?:enrolou(?:\s+(?:hoje|ontem|anteontem))?|ficou\s+de\s+pagar\s+[^?;]+?)(?:\s*[,;]\s*(?:mas\s+)?|\s+mas\s+)(?:so\s+)?(?:caiu|entrou|pagou)\s+(.+)$/u
@@ -341,6 +375,8 @@ export function normalizeReceiptAfterDelay(state: AppState, text: string, today:
 }
 
 const EXPECTED_RENT = new RegExp(String.raw`^(?:o\s+)?aluguel\s+d[ao]\s+(${RENT_NAME})\s+(?:deve|vai)\s+(?:cair|entrar)\s+(.+)$`, 'u')
+const PROMISED_REMAINDER = /^(?:ficou\s+de\s+pagar|prometeu\s+pagar)\s+o\s+(?:resto|restante)(?:\s+(.+))?$/
+const PROPERTY_IN_PROMISE = new RegExp(String.raw`(?:^(?:a\s+|o\s+)?|\s+d[ao]\s+)(${PROPERTY})$`, 'u')
 const WAITING_FOR_RENT = new RegExp(String.raw`^(?:(?:to|estou)\s+)?aguardando\s+(?:os?\s+)?${MONEY}\s+d[eo]\s+aluguel\s+d[ao]\s+(.+)$`, 'u')
 
 function pendingRentNote(label: string | undefined, when: string | undefined, today: string, expected = false): string {
@@ -360,6 +396,12 @@ function pendingRentNote(label: string | undefined, when: string | undefined, to
 export function answerTenantPromise(state: AppState, text: string, today: string): string | undefined {
   if (text.includes('?')) return undefined
   const said = normalizeName(normalizeNumberWords(text).text).replace(/[.!]+$/, '')
+  const remainder = said.match(PROMISED_REMAINDER)
+  if (remainder) {
+    const date = remainder[1] && promisedDate(remainder[1], today)
+    return date ? `O restante ficou pendente, com pagamento prometido para ${brDate(date)}.`
+      : 'O restante ficou pendente. Qual foi a data combinada?'
+  }
   const expected = said.match(EXPECTED_RENT)
   if (expected) return pendingRentNote(sentenceCase(expected[1]), expected[2], today, true)
   const waiting = said.match(WAITING_FOR_RENT)
@@ -374,11 +416,13 @@ export function answerTenantPromise(state: AppState, text: string, today: string
   const report = delay || said.match(TENANT_PROMISE)
   if (!report) return undefined
   const tenant = rentPayer(state, report[1])
-  if (!tenant) return undefined
-  const { origin: label } = tenant
+  const property = report[1].match(PROPERTY_IN_PROMISE)?.[1]
+  if (!tenant && !property) return undefined
+  const label = property ? sentenceCase(property) : tenant?.origin
   const promise = report[2]?.match(PAYMENT_PROMISE) || report[2]?.match(RESCHEDULED_PAYMENT)
   if (!promise && (!delay || report[2])) return undefined
-  return pendingRentNote(label, promise?.[1], today)
+  const when = promise?.[1]?.replace(/^o\s+(?:resto|restante)(?:\s+|$)/, '')
+  return pendingRentNote(label, when, today)
 }
 
 export function incompleteRentArrival(text: string, today: string): IncompleteIntent | undefined {

@@ -24,6 +24,7 @@ import { answerSimpleArithmetic } from './arithmetic'
 import { answerFuelForDistance } from './fuelTrip'
 import { editBlockReason, findGoalByExactName } from './execute'
 import { matchInvoiceChoice, prepareInvoicePayments } from './invoicePayment'
+import { BILL_REMAINDER_PROMISE, fixedBillPartAction, fixedBillRemaining, readFixedBillPart } from './fixedBillParts'
 import type {
   AssistantCandidateAction, AssistantCapabilities, AssistantClarification,
   AssistantDiagnostics, AssistantErrorCode, AssistantResponse, AssistantUnresolvedClause, PendingRideOffer,
@@ -48,7 +49,7 @@ import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOf
 import { reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
-import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
+import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAdvancedRent, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
 import { respostaDeChegada } from './arrival'
 import { cardLimits } from '../services/cards'
 import { readCardTalk } from './cardTalk'
@@ -1301,6 +1302,19 @@ function respostaLocal(
 }
 
 const DAILY_MONEY_CHECK = /^(?:sera\s+(?:que|q)\s+)?(?:(?<before>hoje|hj|ontem|anteontem)\s+)?(?:eu\s+)?(?<verb>fiz|ganhei|faturei|recebi|gastei|paguei)\s+(?:(?<comparison>mais de|menos de|pelo menos|no maximo)\s+)?(?:r\$\s*)?(?<value>\d+(?:[.,]\d+)*)(?:\s+reais?)?(?:\s+(?<scope>(?:de|do|da|em|no|na|com|pela|pelo)\s+[\p{L}\d' -]{1,60}?))?(?:\s+(?<after>hoje|hj|ontem|anteontem))?\s*\?+$/u
+const SPOKEN_BILL_COVERAGE = /^(?:(?:e|eu)\s+)*(?:(?:tenho|tem)\s+saldo(?:\s+suficiente)?\s+(?:para|pra|pras)|(?:meu|o)\s+saldo\s+da\s+(?:para|pra|pras))\s+(?:pagar\s+)?(?:as\s+)?(?:proximas|prox)\s+contas[.!?]*$/
+const STATED_INSTALLMENTS = /^(?:quanto\s+(?:falta|sai|da|vou\s+pagar)\s+se\s+(?:faltam?|restam?|sao)|(?:se\s+)?(?:ainda\s+)?(?:faltam?|restam?))\s+(?<count>\d{1,3}|uma?)(?<installments>\s+parcelas?)?\s+de\s+(?:r\$\s*)?(?<amount>\d+(?:[.,]\d+)*)(?:\s+reais?)?(?<card>\s+(?:no|do)\s+(?:meu\s+)?cartao(?:\s+d[aoe]\s+[\p{L}'’-]+(?:\s+[\p{L}'’-]+){0,2})?)?(?:,?\s+quanto\s+(?:falta|da|sai)(?:\s+ao\s+todo)?)?[.!?]*$/u
+
+function statedInstallmentsReply(text: string): string | undefined {
+  if (!/\b(?:faltam?|restam?|parcelas?)\b/i.test(text)) return undefined
+  const reading = normalizeName(normalizeNumberWords(text).text).match(STATED_INSTALLMENTS)?.groups
+  if (!reading || (!reading.installments && !reading.card)) return undefined
+  const count = /^um/.test(reading.count) ? 1 : Number(reading.count)
+  const cents = Math.round(parseMoney(reading.amount) * 100)
+  const total = count * cents
+  if (count <= 0 || cents <= 0 || !Number.isSafeInteger(total)) return undefined
+  return `Pelos valores que você informou, faltam ${fmtBRL(total / 100)} (${count} ${count === 1 ? 'parcela' : 'parcelas'} de ${fmtBRL(cents / 100)}).`
+}
 
 function answerDailyMoneyCheck(state: AppState, message: string, today: string): string | undefined {
   if (!isDriver(state.settings)) return undefined
@@ -1767,6 +1781,50 @@ async function preparePaymentWithRemainder(input: OrchestratorInput, caps: Assis
     return { ...result, response: { ...result.response, reply: `${remaining}\n\n${result.response.reply}` } }
   }
   return undefined
+}
+
+function prepareFixedBillPart(input: OrchestratorInput, caps: AssistantCapabilities, today: string): OrchestratorOutput | undefined {
+  if (BILL_REMAINDER_PROMISE.test(normalizeName(normalizeNumberWords(input.message).text))) {
+    return { draft: null, focus: input.focus, keepPending: true, response: {
+      version: ASSISTANT_CONTRACT_VERSION, engine: 'local', mode: 'answer',
+      actions: [], unresolved: [], reply: 'O restante continua pendente até você informar que pagou.',
+    } }
+  }
+  const part = readFixedBillPart(input.message, today)
+  if (!part) return undefined
+  const due = part.due?.kind === 'date' ? part.due.date : undefined
+  const matches = matchRecurringPayment(input.state, { kind: 'expense', description: part.description }, today, due)
+  if (!matches) return undefined
+  if ((part.due && !due) || matches.pending.length !== 1 || matches.alreadyPaid) {
+    return keepPendingClarification(input, { question: 'Qual vencimento dessa conta fixa você pagou? Informe o dia e o mês.' })
+  }
+  if (part.multipleDates || (part.date && part.date.kind !== 'date')) {
+    return keepPendingClarification(input, { question: 'Em que dia esse valor saiu da conta?' })
+  }
+  const [{ rec, dueDate, futurePaymentDate }] = matches.pending
+  if (futurePaymentDate) return keepPendingClarification(input, {
+    question: 'Encontrei um pagamento vinculado com data futura. Confira a data em Movimentações.',
+  })
+  const remaining = fixedBillRemaining(input.state, rec, dueDate, today)
+  const amount = part.remainder ? remaining : part.half ? Math.round(rec.amount * 100) / 200 : part.amount
+  if (part.remainder && remaining >= rec.amount) {
+    return keepPendingClarification(input, { question: 'Quanto você pagou do restante dessa conta?' })
+  }
+  if (!(amount > 0) || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.001
+    || (!part.remainder && amount >= remaining) || (part.total !== undefined && part.total !== rec.amount)
+    || (part.outstanding !== undefined && Math.round((remaining - amount) * 100) !== Math.round(part.outstanding * 100))) {
+    return keepPendingClarification(input, { question: `Ainda faltam ${fmtBRL(remaining)} de ${sentenceCase(rec.name)}. Quanto você pagou desta vez?` })
+  }
+  const date = part.date?.kind === 'date' ? part.date.date : today
+  if (part.remainder) {
+    const action: Extract<ParsedAction, { kind: 'recurring-confirm' }> = {
+      kind: 'recurring-confirm', recurringId: rec.id, occurrenceDate: dueDate, description: rec.name, amount, date,
+    }
+    return proposeDatedActions(input, [action], caps, today)
+  }
+  const proposed = proposeDatedActions(input, [fixedBillPartAction(rec, dueDate, amount, date)], caps, today)
+  const note = `Depois de confirmar esta parte, ainda faltam ${fmtBRL(remaining - amount)} de ${sentenceCase(rec.name)}, com vencimento em ${brDate(dueDate)}.`
+  return { ...proposed, response: { ...proposed.response, reply: proposed.response.actions.length ? `${note}\n\n${proposed.response.reply}` : proposed.response.reply } }
 }
 
 function answerFinancialEvent(input: OrchestratorInput, question: AssistantClarification, caps: AssistantCapabilities, today: string): OrchestratorOutput | null {
@@ -3615,8 +3673,8 @@ function resolveRecurringStatement(
   // daria baixa no vencimento inteiro, inclusive no saldo ainda a pagar.
   if (/^parte\s+d[aeo]s?\b/i.test(payment.description || '')) return null
   const reference = text.match(/(?:[,;]\s*|\s+(?:com\s+)?)vencimento\s+(?:d[eo]\s+)?(.+)$/i)
-  const bill = !reference && caps.isDriver && payment.kind === 'expense'
-    ? readPaidBillReference(normalizeNumberWords(text).text, today) : undefined
+  const bill = !reference && payment.kind === 'expense'
+    ? readPaidBillReference(normalizeNumberWords(text).text, today, { dueOnly: !caps.isDriver }) : undefined
   const due = reference ? findDate(reference[1], today) : bill?.due
   const occurrenceDate = due && (due.kind === 'date' || due.kind === 'future') ? due.date : undefined
   const description = reference ? payment.description?.replace(/\s+(?:com\s+)?vencimento.*$/i, '') : payment.description
@@ -3646,12 +3704,18 @@ function resolveRecurringStatement(
 
   const paid = reference ? findDate(text.slice(0, reference.index), today) : null
   const date = reference ? (paid?.kind === 'date' ? paid.date : undefined) : payment.date
+  const remaining = (p: typeof matches.pending[number]) => !caps.isDriver && payment.kind === 'expense'
+    ? fixedBillRemaining(state, p.rec, p.dueDate, today) : occurrenceAmount(state, p.rec, p.dueDate, today)
   const actions = matches.pending.flatMap(p => {
+    const left = remaining(p)
+    const moreParts = payment.kind === 'expense' && left < p.rec.amount && payment.amount !== undefined && payment.amount < left
     const validation = validateAction({
-      kind: 'recurring-confirm', recurringId: p.rec.id, occurrenceDate: p.dueDate,
-      amount: payment.amount ?? occurrenceAmount(state, p.rec, p.dueDate, today), description: p.rec.name, ...(date ? { date } : {}),
+      ...(moreParts ? fixedBillPartAction(p.rec, p.dueDate, payment.amount, date) : {
+        kind: 'recurring-confirm', recurringId: p.rec.id, occurrenceDate: p.dueDate,
+        amount: payment.amount ?? left, description: p.rec.name, ...(date ? { date } : {}),
+      }),
     }, caps, today)
-    return isValidationFailure(validation) ? [] : [{ action: validation.action, pending: p }]
+    return isValidationFailure(validation) ? [] : [{ action: validation.action, pending: p, left, moreParts }]
   })
   if (actions.length !== matches.pending.length) {
     return { note: 'Uma conta fixa encontrada tem dados inválidos. Confira o cadastro no Planejamento antes de confirmar.' }
@@ -3660,21 +3724,24 @@ function resolveRecurringStatement(
     clarification: {
       question: `Encontrei mais de um vencimento para "${sentenceCase(description || matches.pending[0].rec.name)}". Qual ocorrência foi ${payment.kind === 'income' ? 'recebida' : 'paga'}?`,
       field: 'recurring-occurrence',
-      options: actions.map(({ action, pending: p }, i) => ({
+      options: actions.map(({ action, pending: p, left }, i) => ({
         value: String(i + 1),
-        label: `${i + 1}. ${sentenceCase(p.rec.name)}${p.rec.origin ? ` · ${p.rec.origin}` : ''} · ${brDate(p.dueDate)} · ${fmtBRL(occurrenceAmount(state, p.rec, p.dueDate, today))}`,
+        label: `${i + 1}. ${sentenceCase(p.rec.name)}${p.rec.origin ? ` · ${p.rec.origin}` : ''} · ${brDate(p.dueDate)} · ${fmtBRL(left)}`,
         actions: [action],
       })),
     },
   }
-  const [{ action, pending: p }] = actions
+  const [{ action, pending: p, left: restante, moreParts }] = actions
+  if (moreParts) return { action, note: `Depois de confirmar esta parte, ainda faltam ${fmtBRL(restante - payment.amount)} de ${sentenceCase(p.rec.name)}.` }
+  if (payment.kind === 'expense' && restante < p.rec.amount && payment.amount > restante) {
+    return { note: `Faltam ${fmtBRL(restante)} de ${sentenceCase(p.rec.name)}, e você informou ${fmtBRL(payment.amount)}. Confira os pagamentos dessa conta no Planejamento.` }
+  }
   const parcial = payment.kind === 'income' ? aluguelParcial(state, payment, action, p, caps, today, date, mensagem) : undefined
   if (parcial) return parcial
   const link = action.kind === 'recurring-confirm' && recurringLinkChoice(state, action, today, { amount: payment.amount, date })
   if (link) return { clarification: link }
-  const restante = occurrenceAmount(state, p.rec, p.dueDate, today)
   const valueNote = payment.amount === undefined && restante < p.rec.amount
-    ? ` com o que faltava, ${fmtBRL(restante)}: ${fmtBRL(p.rec.amount - restante)} de ${fmtBRL(p.rec.amount)} já tinham entrado em parte`
+    ? ` com o que faltava, ${fmtBRL(restante)}: ${fmtBRL(p.rec.amount - restante)} de ${fmtBRL(p.rec.amount)} ${payment.kind === 'income' ? 'já tinham entrado em parte' : 'já tinham sido pagos'}`
     : payment.amount === undefined ? ` com o valor cadastrado (${fmtBRL(p.rec.amount)})`
     : Math.abs(payment.amount - p.rec.amount) > 0.009
       ? ` com ${fmtBRL(payment.amount)} (cadastrado: ${fmtBRL(p.rec.amount)})`
@@ -3862,6 +3929,17 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     .replace(/(\d)(?:\.{2,}|,{2,})/g, '$1').replace(/\.{3,}|,{2,}/g, ' ')
     .replace(/(?<![\p{L}\d])ont(?=\s)/giu, 'ontem')
   if (semVdd !== input.message) input = { ...input, message: semVdd }
+  if (!isDriver(input.state.settings) && !input.pendingClarification && !input.draft) {
+    const installments = statedInstallmentsReply(input.message)
+    if (installments) {
+      return { draft: null, focus: input.focus, keepPending: !!input.pending?.length, response: {
+        version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: installments,
+      } }
+    }
+    if (SPOKEN_BILL_COVERAGE.test(normalizeName(input.message))) {
+      input = { ...input, message: 'O saldo vai cobrir as próximas contas?' }
+    }
+  }
   if (isDriver(input.state.settings)) {
     const shorthand = normalizeDriverShorthand(input.message)
     if (shorthand !== input.message) input = { ...input, message: shorthand }
@@ -4201,6 +4279,19 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   if (caps.profile === 'autonomo' && !input.draft && !input.pendingClarification) {
     // A resposta de chegada (regra 69) já sabe de pagamento parcial; a do
     // aluguel por origem fica para o que ela não cobre.
+    const advanced = readAdvancedRent(input.state, input.message, today)
+    if (advanced?.action) {
+      const link = recurringLinkChoice(input.state, advanced.action, today)
+      if (link) {
+        const options = link.options?.map(option => ({ ...option,
+          actions: option.actions?.map(action => ({ ...action, advancedRent: true })),
+        }))
+        return keepPendingClarification(input, { ...link, options })
+      }
+      return proposeDatedActions(input, [advanced.action], caps, today)
+    }
+    if (advanced?.note) return { draft: null, keepPending: true, focus: input.focus,
+      response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: advanced.note } }
     const read = (state: AppState) => respostaDeChegada(state, input.message, today) || answerAutonomoRent(state, input.message, today)
       || answerRemainingRent(state, input.message, today) || answerNamedCardDue(state, input.message, today)
     const answer = read(input.state)
@@ -4209,6 +4300,14 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     }, today, read)
     const actualReceipt = normalizeReceiptAfterDelay(input.state, input.message, today)
     if (actualReceipt) return orchestrate({ ...input, message: actualReceipt })
+    const [opening, following] = segment(input.message, today)
+    if (following && looksPast(following.text)) {
+      const openingPromise = answerTenantPromise(input.state, opening.text.replace(/[\s,;]+$/, '').replace(/\s+e$/i, ''), today)
+      if (openingPromise) {
+        const result = await orchestrate({ ...input, message: input.message.slice(following.start) })
+        return { ...result, response: { ...result.response, reply: openingPromise + '\n\n' + result.response.reply } }
+      }
+    }
     const promise = answerTenantPromise(input.state, input.message, today)
     if (promise) return { draft: null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: promise } }
@@ -4260,6 +4359,8 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     }
   }
   if (!caps.isDriver && !input.draft && !input.pendingClarification) {
+    const fixedBillPart = prepareFixedBillPart(input, caps, today)
+    if (fixedBillPart) return fixedBillPart
     const partialPayment = await preparePaymentWithRemainder(input, caps, today)
     if (partialPayment) return partialPayment
   }
@@ -6050,7 +6151,7 @@ Confirmar?`,
   candidates = resolveInvoicePayments(resolveFixedBills(candidates))
 
   if (!candidates.length && !clarification) {
-    const bill = caps.isDriver ? readPaidBillReference(normalizeNumberWords(mensagem).text, today) : undefined
+    const bill = readPaidBillReference(normalizeNumberWords(mensagem).text, today, { dueOnly: !caps.isDriver })
     const payment = recurringStatementWithoutAmount(bill?.paymentText ?? mensagem, today)
     const fixed = payment && resolveRecurringStatement(input.state, payment, mensagem, caps, today)
     if (fixed) {

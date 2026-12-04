@@ -430,9 +430,13 @@ export function findDate(text: string, today = todayISO()): DateResolution | nul
 const PAYMENT_WITH_BILL_DATE = /\b(?:paguei|quitei)\s+[^?;]+?(?<reference>\s+que\s+(?<event>chegou|venceu|vence)\s+(?:(?:em|no|na)\s+)?)/i
 
 /** Separa a data da conta da data em que o dinheiro saiu. */
-export function readPaidBillReference(text: string, today: string): { paymentText: string; due?: DateResolution } | undefined {
+export function readPaidBillReference(
+  text: string, today: string, options?: { dueOnly: boolean },
+): { paymentText: string; due?: DateResolution } | undefined {
   const mention = PAYMENT_WITH_BILL_DATE.exec(text)
   if (!mention?.groups) return undefined
+  const arrival = mention.groups.event.toLowerCase() === 'chegou'
+  if (arrival && options?.dueOnly) return undefined
   const afterVerb = mention.index + mention[0].length
   const start = afterVerb - mention.groups.reference.length
   const date = findDate(text.slice(afterVerb), today)
@@ -443,7 +447,7 @@ export function readPaidBillReference(text: string, today: string): { paymentTex
   if (/^\s+ou\b/i.test(remaining)) return undefined
   return {
     paymentText: (account + ' ' + remaining.trimStart()).replace(/\s+([,;.!?])/g, '$1').trim(),
-    due: mention.groups.event.toLowerCase() === 'chegou' ? undefined : date,
+    due: arrival ? undefined : date,
   }
 }
 

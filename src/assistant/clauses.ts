@@ -11,7 +11,7 @@ import type { ParsedAction } from '../models/types'
 import type { AssistantConfidence, AssistantIntent, FinancialEvent } from './contracts'
 import { BUSINESS_CATEGORIES } from '../services/profile'
 import { guessCategory } from '../data/categories'
-import { alternateBalances, businessPaymentRecipient, isSalonCount, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, readIncomePlatformPrefix, looksRecurring, parseBusinessEntry, parseBusinessNetReceipt, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
+import { alternateBalances, businessPaymentRecipient, isSalonCount, isSalonMaterial, isSalonPackage, cleanDescription, contagemDeItens, marcoDaRevisao, tanqueCheio, valorPorCorrida, abastecimentosRepetidos, totalComDoisPontos, partesDoDia, DECIMO_TERCEIRO, GIRIA_DE_COMBUSTIVEL, PAGO_NO_DEBITO, somaEscrita, vendaPorUnidade, voltaSemUnidade, DISTANCE_ON_FOOT, financedCardMentions, gruposDeCorrida, readIncomePlatformPrefix, looksRecurring, parseBusinessEntry, parseSalonDeposit, parseBusinessNetReceipt, parseBusinessServiceUnit, parseNaturalFull, NEXT_RIDE_DISTANCE, RIDE_COMPARISON_REQUEST, RIDE_CONDITIONAL, RIDE_EVALUATION_REQUEST, RIDE_OFFER_NOTICE, UMA_CORRIDA_NOMEADA, UNIT_PURCHASE_DEPOSIT_UNCLEAR, UNIT_PURCHASE_PENDING, UNIT_SALE_PENDING, withoutPaymentBalanceContext } from '../services/nlp'
 import { findAllDates, findDate, findUnresolvedTemporalHint, dateLabel, readPaidBillReference } from './dates'
 import type { DateResolution } from './dates'
 import { findNumberWords, normalizeNumberWords } from './numbers'
@@ -68,6 +68,7 @@ export interface AnalyzedClause {
   unpaidRideAmount?: number
   /** Taxa já descontada do recebimento que o salão descreveu. */
   withheldBusinessFee?: number
+  businessDepositNumbers?: number[]
 }
 
 export interface TemporalSignal {
@@ -209,6 +210,17 @@ const RECIPIENT_OF_PAYMENT = new RegExp(String.raw`\b(?:me|nos)\s+(?:pagou|pagar
 const PAYMENT_NOT_RECEIVED = /^(?:(?:o\s+)?(?:pix|dinheiro|pagamento)\s+)?(?:ainda\s+)?(?:n[ãa]o|nem|[nñ])\s+(?:caiu|entrou|foi\s+creditado)\b/i
 const SALON_PAYMENT_CLAIM = /^(?:(?:hoje|hj|ontem|anteontem|ja|tipo|eh)\s+)*(?:(?:a|o)\s+)?(?:cliente\s+)?[\p{L}][\p{L}'’ -]{1,50}?\s+(?<denied>(?:ainda\s+)?(?:nao|n|nem)\s+)?(?:me\s+)?pagou\b[^.;!?]*\b(?:manutencao|atendimentos?|extensao\s+de\s+cilios|alongamento\s+de\s+cilios|design\s+de\s+sobrancelhas?)\b/u
 const SALON_CREDIT_MISSING = /^(?:eu\s+)?(?:ainda\s+)?(?:n[ãa]o|n|nem)\s+(?:recebi|vi\s+na\s+conta|apareceu\s+no\s+caixa)\b/i
+const SALON_PAY_LATER = /\b(?:(?:ela|ele|a\s+cliente|o\s+cliente)\s+(?:me\s+paga|vai\s+me\s+pagar|ficou\s+de\s+(?:me\s+)?pagar)|(?:o\s+)?pagamento\s+fic(?:a|ou)\s+(?:pra|para)|(?:pra|para)\s+pagar)\b/
+
+function salonServiceAwaitingPayment(text: string): boolean {
+  const normalized = normalizeName(text)
+  const promise = normalized.match(SALON_PAY_LATER)
+  if (!promise) return false
+  const performed = normalized.slice(0, promise.index)
+  if (/\b(?:recebi|entrou|caiu|pagou|adiantou)\b/.test(performed)) return false
+  if (isSalonPackage(performed)) return true
+  return performed.split(/\b(?:fiz|atendi)\s+(?:(?:uma?|o|a)\s+)?/).slice(1).some(isSalonCount)
+}
 const NAMED_PAYMENT_PENDING = /\b(?:pix|dinheiro|pagamento)\s+(?:ainda\s+)?n[ãa]o\s+(?:caiu|entrou|foi\s+creditado)\b/i
 // "A casa 3 ainda não pagou", "o cliente João não pagou": a fonte do usuário
 // ainda deve. Caía no menu de ajuda.
@@ -216,11 +228,11 @@ const SOURCE_NOT_PAID = /^\s*(?:(?:a|o)\s+)?(?:casa|kitnet|apartamento|apto|loja
 // Fiado: "a Carla ficou me devendo 60", "o inquilino tá me devendo 200". O
 // dinheiro NÃO entrou — e lido como frase comum virava DESPESA de R$ 60.
 const RESTO_DEPOIS = String.raw`(?:e\s+|mas\s+)?(?:o\s+)?(?:resto|restante|que\s+falta)\s+(?:(?:ele|ela|eles|elas|o\s+inquilino|a\s+inquilina|o\s+cliente|a\s+cliente)\s+)?(?:(?:me\s+)?(?:paga|vai\s+pagar|v[aã]o\s+pagar|deposita|manda|passa)|fic(?:a|ou)\s+(?:pra|para)|vem|entra|cai)\b[^.;!?]*`
-const RESTO_DEPOIS_APOS_VIRGULA = new RegExp(String.raw`\s*[,;]\s*(${RESTO_DEPOIS})`, 'iu')
+const RESTO_DEPOIS_NO_RELATO = new RegExp(String.raw`(?:\s*[,;]\s*|\s+(?:e|mas)\s+)(${RESTO_DEPOIS})`, 'iu')
 /** Sem busca para trás de tamanho variável: ela ficava cúbica em texto longo. */
 function separaRestoDepois(text: string): string {
   if (!/(?<![\p{L}])(?:resto|restante|que\s+falta)(?![\p{L}])/iu.test(text)) return text
-  const m = text.match(RESTO_DEPOIS_APOS_VIRGULA)
+  const m = text.match(RESTO_DEPOIS_NO_RELATO)
   if (!m || m.index === undefined) return text
   const antes = text.slice(0, m.index)
   const frase = antes.slice(Math.max(antes.search(/[^.;!?]*$/), 0))
@@ -231,6 +243,9 @@ const RESTO_DEPOIS_SOZINHO = new RegExp(String.raw`^\s*${RESTO_DEPOIS}\s*[.!]?\s
 const OWED_TO_ME = /(?<![\p{L}\p{M}])(?:(?:ficou|fic[oa]u|t[áa]|est[áa]|continua|vai\s+ficar)\s+(?:me\s+)?devendo|me\s+deve|pendurou|deixou\s+(?:pendurado|fiado)|fiado)(?![\p{L}\p{M}])/iu
 // "Fiquei devendo 60 pro mecânico": também não saiu dinheiro nenhum ainda.
 const I_OWE = /(?<![\p{L}\p{M}])(?:fiquei|t[ôo]|estou|vou\s+ficar)\s+devendo(?![\p{L}\p{M}])/iu
+const PAID_INVOICE_PART = new RegExp(String.raw`\b(?:paguei|quitei)\s+(?:s[oó]\s+)?${CASH_PAIR_VALUE}\s+(?:d[ae]|na)\s+(?:minha\s+)?fatura\b`, 'i')
+const RENTAL_DEPOSIT = new RegExp(String.raw`\b(?:recebi|entrou|caiu|deixou|depositou|me\s+deu)\s+(?:${CASH_PAIR_VALUE}\s+(?:d[ae]|como)\s+cau[çc][ãa]o\b|(?:a\s+)?cau[çc][ãa]o\s+de\s+${CASH_PAIR_VALUE})`, 'i')
+const RENTAL_DEPOSIT_CONTEXT = /\b(?:inquilin[oa]|locat[áa]ri[oa]|apartamento|apto|kitnet|im[óo]vel|casa|alugu[eé]l)\b/i
 const PAYMENT_DENIED = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:n[ãa]o|nem|[nñ]|ningu[eé]m)\s+(?:me|nos)\s+(?:pagou|pagaram|${PIX_INCOMING}|${GAVE_TO_ME})\b`, 'iu')
 const OWN_ACCOUNTS = /\bentre\s+(?:as\s+)?(?:(?:minhas|nossas)\s+(?:duas\s+)?contas|contas\s+pr[óo]prias)\b|\b(?:da|de)\s+(?:minha|nossa)\s+conta\b[^.;!?]{0,55}\b(?:para|pra)\s+(?:a\s+)?(?:minha|nossa)\s+conta\b|\bde\s+uma\s+conta\s+(?:minha|nossa)\s+(?:pra|para)\s+(?:a\s+)?outra\b/i
 const TO_OWN_ACCOUNT = new RegExp(String.raw`^(?:(?:eu|hoje|hj|ontem|anteontem|j[áa])\s+){0,4}(?:(?:transferi|mandei|enviei)\s+(?:(?:um\s+)?pix(?:\s+de)?\s+)?|fiz\s+(?:um\s+)?pix(?:\s+de)?\s+)${RECORD_NUMBER}(?:\s+d[aeo]\s+(?:nubank|inter|ita[uú]|bradesco|santander|caixa|picpay|banco\s+do\s+brasil|(?:meu|minha)\s+[\p{L}][\p{L}\s]{1,25}?))?\s+(?:pra|para)\s+(?:mim(?:\s+mesm[oa])?|(?:a\s+)?(?:minha|nossa)\s+(?:(?:outra|pr[óo]pria)\s+)?conta(?:\s+d[aeo]\s+[\p{L}][\p{L}\s]{1,25}?)?)(?!\s+(?:e|ou)\s+(?:pra|para)\b)(?=\s*(?:[,;.!]|$|e\s*$|(?:hoje|ontem|anteontem)\b))`, 'iu')
@@ -798,6 +813,16 @@ export function segment(text: string, today = todayISO(), driver?: boolean): { t
   // próprias. A modalidade de uma não pode contaminar a outra.
   for (const m of text.matchAll(/[,;]\s*(?=(?:(?:minha|meu|a|o)\s+\w+\s+)?(?:pediu|pediram|tocou|furando|furou|furei)\b)/gi)) {
     push((m.index || 0) + m[0].length)
+  }
+  if (!driver) {
+    for (const m of text.matchAll(/(?:[,;]\s*(?:e\s+)?|\s+(?:e|mas)\s+)(?=(?:ainda\s+)?fiquei\s+devendo\b)/gi)) {
+      const after = m.index + m[0].length
+      const start = Math.max(...[...cuts].filter(cut => cut <= m.index))
+      const paid = text.slice(start, m.index)
+      const debt = text.slice(after).split(/[.!;]\s+/)[0]
+      if (!looksLikeQuestion(paid) && !looksNegated(paid) && !debt.includes('?')
+        && PAID_INVOICE_PART.test(normalizeNumberWords(paid).text)) push(after)
+    }
   }
   for (const m of text.matchAll(/\s+e\s+(?=(?:(?:minha|meu|a|o)\s+\w+\s+)?(?:pediu|pediram|tocou|furando|furou|furei)\b)/gi)) {
     push((m.index || 0) + m[0].length)
@@ -1679,7 +1704,7 @@ function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolea
   const clock = spokenClock(clause.text)
   const shiftPause = driver && clock.span ? readShiftPause(clock.remaining) : undefined
   const text = normalizeNumberWords(shiftPause?.remaining ?? clock.remaining).text.replace(/\s+e\s*$/i, '')
-  const bill = driver ? readPaidBillReference(text, today) : undefined
+  const bill = readPaidBillReference(text, today, { dueOnly: !driver })
   const withoutClock = bill?.paymentText ?? text
   const distance = clause.actions.some(a => a.kind === 'work' && a.km) ? explicitDriverDistance(withoutClock) : withoutClock
   const spoken = workDuration(distance).remaining
@@ -1713,6 +1738,7 @@ function unaccountedMoney(clause: AnalyzedClause, today: string, driver?: boolea
   }).filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
   if (clause.unpaidRideAmount !== undefined) represented.push(clause.unpaidRideAmount)
   if (clause.withheldBusinessFee !== undefined) represented.push(clause.withheldBusinessFee)
+  if (clause.businessDepositNumbers) represented.push(...clause.businessDepositNumbers)
   // "3 corridas de 40 e uma de 25": quantidade e valor de cada grupo estão no
   // produto registrado (R$ 120,00 e R$ 25,00); não são valores soltos.
   const grupos = gruposDeCorrida(normalized).filter(g => represented.some(v => Math.abs(v - g.n * g.v) < 0.005))
@@ -1937,17 +1963,31 @@ function spokenBusinessPrice(text: string): string {
 }
 
 const BUSINESS_SCHEDULE_COMMAND = /^(?:(?:e|eu|eh|tipo|por favor)\s+)*(?:agenda|agende|agendar|marca|marque|marcar|remarca|remarque|remarcar|desmarca|desmarque|desmarcar|cancela|cancele|cancelar)\s+/
+const BUSINESS_SCHEDULE_REPORT = /^(?:(?:hoje|hj|ontem|j[áa]|eu)\s+)*(?:(?:marquei|remarquei|agendei|desmarquei|cancelei)|(?:(?:a|o)\s+)?(?:cliente\s+)?(?<client>[\p{L}\p{M}][\p{L}\p{M}'’ -]{0,55}?)\s+(?:marcou|remarcou|agendou|desmarcou|cancelou))\s+/iu
+const BUSINESS_SCHEDULE_SUBJECT = /\b(?:agenda|horario|atendimentos?|clientes?|cilios|sobrancelhas?|unhas?|manicures?|pedicures?)\b/
+const BUSINESS_BOOKING_DEPOSIT = new RegExp(String.raw`^(?<booking>[^?;!]+?)\s+e\s+me\s+(?:pagou|deu)\s+(?<value>${CASH_PAIR_VALUE})\s+de\s+sinal(?<date>\s+(?:hoje|ontem|anteontem))?[.!]*$`, 'iu')
+
+function separateBusinessBookingDeposit(text: string): string {
+  const parts = text.match(BUSINESS_BOOKING_DEPOSIT)?.groups
+  if (!parts || !businessScheduleCommand(parts.booking) || looksNegated(parts.booking)) return text
+  const client = parts.booking.match(BUSINESS_SCHEDULE_REPORT)?.groups?.client
+  const payer = spokenPayerName(client)
+  return payer ? parts.booking + '. ' + payer + ' me pagou ' + parts.value + ' pelo atendimento' + (parts.date || '') : text
+}
 
 function businessScheduleCommand(text: string): boolean {
   const normalized = normalizeName(text)
-  if (!BUSINESS_SCHEDULE_COMMAND.test(normalized)) return false
-  return /\b(?:agenda|horario|atendimento|cliente|cilios|sobrancelhas)\b/.test(normalized.replace(BUSINESS_SCHEDULE_COMMAND, ''))
-    || /\b(?:hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)\s+as\s+/.test(normalized)
+  const report = normalized.match(BUSINESS_SCHEDULE_REPORT)
+  if (report) return BUSINESS_SCHEDULE_SUBJECT.test(normalized.slice(report[0].length))
+  const command = normalized.match(BUSINESS_SCHEDULE_COMMAND)
+  return !!command && (BUSINESS_SCHEDULE_SUBJECT.test(normalized.slice(command[0].length))
+    || /\b(?:hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)\s+as\s+/.test(normalized))
 }
 
 const BILL_DAY = String.raw`(?:hoje|hj|ontem|anteontem|amanh[ãa])`
-const BILL_NAME = String.raw`(?:internet|telefone|celular|energia|luz|[áa]gua|aluguel|condom[íi]nio)(?![\wÀ-ÿ])`
+const BILL_NAME = String.raw`(?:internet|telefone|celular|energia|luz|[áa]gua|aluguel|iptu|condom[íi]nio)(?![\wÀ-ÿ])`
 const BILL_AMOUNT_AND_NAME = String.raw`${CASH_PAIR_VALUE}\s+(?:d[aeo]|n[ao])\s+(?:(?:conta|boleto)\s+d[aeo]\s+)?${BILL_NAME}`
+const SETTLED_BILL = new RegExp(String.raw`\bquitei(?=\s+${BILL_AMOUNT_AND_NAME})`, 'gi')
 const NAMED_BILL_PAID = new RegExp(String.raw`^(?:(?:eu|j[áa]|tipo|[ée]h?)\s+)*(?:paguei|quitei)\s+(?:(?:o|a|meu|minha)\s+)?(?:(?:conta|boleto)\s+d[aeo]\s+)?(${BILL_NAME})(?:\s+no\s+valor\s+de)?\s+(${CASH_PAIR_VALUE})(?:\s+(?:no|via|por|pelo|com|em)\s+(?:pix|d[ée]bito|dinheiro|esp[ée]cie))?(?:\s+n[ée])?\s*[.!]*$`, 'i')
 const DATED_BILL_ITEM = String.raw`(?:${BILL_DAY}\s+${BILL_AMOUNT_AND_NAME}|${BILL_AMOUNT_AND_NAME}\s+${BILL_DAY}(?![\wÀ-ÿ]))`
 const FIRST_DATED_BILL = new RegExp(String.raw`^((?:(?:eu|j[áa]|tipo|[ée]h?)\s+)*)(?:(${BILL_DAY})\s+(?:paguei|quitei)\s+(${BILL_AMOUNT_AND_NAME})|(?:paguei|quitei)\s+(${DATED_BILL_ITEM}))`, 'i')
@@ -2023,12 +2063,13 @@ export function analyzeMessage(
 ): MessageAnalysis {
   const today = opts?.today || todayISO()
   if (opts?.business) input = countedBusinessItem(spokenBusinessPrice(input))
-  if (!opts?.driver) input = repeatDatedBillPayment(input.trim())
+  if (!opts?.driver) input = repeatDatedBillPayment(input.trim().replace(SETTLED_BILL, 'paguei'))
   // "Meu 13º caiu 1600": o 13 é o NOME do salário extra, não R$ 13,00.
   // "Recebi 1000 da Casa 1, O RESTO ELE PAGA SEMANA QUE VEM": o resto é outra
   // frase, sobre dinheiro que não entrou. Junto, a data futura dele fazia o app
   // perguntar se "semana que vem" já tinha acontecido — e a entrada se perdia.
-  const comResto = (opts?.driver ? input.trim() : separaRestoDepois(input.trim()))
+  const bookingSeparated = opts?.business ? separateBusinessBookingDeposit(input.trim()) : input.trim()
+  const comResto = (opts?.driver ? bookingSeparated : separaRestoDepois(bookingSeparated))
     // "A Casa 2 pagou SÓ 1000": o advérbio entre o verbo e o valor quebrava a
     // leitura, e a frase caía na ajuda.
     .replace(opts?.driver ? /(?!)/ : /\b((?:me\s+)?(?:pagou|pagaram|depositou|depositaram|transferiu|mandou))\s+(?:s[oó]|apenas|somente)\s+(?=(?:r\$\s*)?\d)/gi, '$1 ')
@@ -2129,6 +2170,7 @@ export function analyzeMessage(
     const needsCardSettlement = salonRecipient === 'self'
       && /\b(?:credito|parcelas?|cartao(?!\s+(?:de\s+)?debito))\b/.test(normalizeName(part.text))
     const paymentPending = deniedSpokenPix || standalonePending || PAYMENT_DENIED.test(part.text) || SOURCE_NOT_PAID.test(part.text)
+      || (opts?.business && !isQuestion && !negated && salonServiceAwaitingPayment(part.text))
       || salonCreditPending || (receiptMention && (NAMED_PAYMENT_PENDING.test(part.text)
         || (contradictsReceipt && PAYMENT_NOT_RECEIVED.test(following))))
     // "To devendo quanto" é pergunta mesmo sem o ponto de interrogação.
@@ -2140,7 +2182,11 @@ export function analyzeMessage(
       && /\b(?:(?:via|por|no|pelo)\s+pix|em\s+dinheiro)\b/i.test(part.text)
     const businessCount = opts?.business && !isQuestion && !negated
       && BUSINESS_COUNT_ONLY.test(normalizeName(normalizeNumberWords(part.text).text))
-    const localExplanation = specializedInflow || (internalTransfer ? INTERNAL_TRANSFER_REPLY
+    const rentalDeposit = !opts?.driver && !isQuestion && !negated
+      && RENTAL_DEPOSIT_CONTEXT.test(part.text) && RENTAL_DEPOSIT.test(normalizeNumberWords(part.text).text)
+    const localExplanation = rentalDeposit
+      ? 'A caução do imóvel é um depósito que pode precisar ser devolvido. Nenhum lançamento de aluguel foi preparado para esse valor.'
+      : specializedInflow || (internalTransfer ? INTERNAL_TRANSFER_REPLY
       : quotedOrExample(part.text) || (!isQuestion && !negated && NEGATIVE_MONEY_STATEMENT.test(part.text)
         ? 'O valor informado é negativo. Diga se foi uma taxa, uma devolução ou outro débito e qual foi o valor.'
         : declinedRide && !part.text.includes('?') ? 'A corrida não aconteceu. Nenhum lançamento foi preparado.'
@@ -2171,6 +2217,8 @@ export function analyzeMessage(
       // Motorista fora (regra 2): a corrida fiada já vira só a viagem.
       : fiado && OWED_TO_ME.test(following) && !/\d/.test(following) && /\d/.test(part.text) ? owedReply(`${part.text} ${following}`)
       : fiado && OWED_TO_ME.test(part.text) ? owedReply(!/\d/.test(part.text) && previousClause && /\d/.test(previousClause.text) ? `${previousClause.text} ${part.text}` : part.text)
+      : fiado && I_OWE.test(part.text) && previousClause?.actions.some(a => a.kind === 'card-payment')
+        ? 'O que ficou devendo continua pendente. Só a parte já paga sai do saldo após confirmar.'
       : fiado && I_OWE.test(part.text) && /\d/.test(part.text) ? 'Não registrei nada: ficar devendo não tira dinheiro da conta. Quando você pagar, diga quanto pagou que eu lanço.'
       : opts?.driver && !isQuestion && !negated && DISTANCE_ON_FOOT.test(normalizeNumberWords(part.text).text)
         ? 'A quilometragem do veículo conta os trechos dirigidos.'
@@ -2194,8 +2242,8 @@ export function analyzeMessage(
     const originalMoney = spokenMoney(expandWeekdayAlternatives(clock.remaining))
     const normalizedForParser = clock.remaining !== part.text ? normalizeNumberWords(clock.remaining).text : aligned ? normalizedParts[i].text : normalized
     const forParserRaw = spokenMoney(expandWeekdayAlternatives(normalizedForParser))
-    const textoDoPagamento = (text: string) => opts?.driver && canShareContext
-      ? readPaidBillReference(text, today)?.paymentText ?? text : text
+    const textoDoPagamento = (text: string) => canShareContext
+      ? readPaidBillReference(text, today, { dueOnly: !opts?.driver })?.paymentText ?? text : text
     const invoiceOriginal = readInvoiceReference(textoDoPagamento(originalMoney), today)
     const invoiceParser = forParserRaw === originalMoney ? invoiceOriginal : readInvoiceReference(textoDoPagamento(forParserRaw), today)
     const forParser = invoiceParser.paymentText
@@ -2317,20 +2365,28 @@ export function analyzeMessage(
       : canShareContext ? cashPairCommand(expenseFirst, linkedPair ? inheritedKind : undefined) : expenseFirst
     const businessContext = opts?.business && canShareContext && !looksRecurring(part.text) && !declaresIntention(part.text)
     const netReceipt = businessContext ? parseBusinessNetReceipt(comandoPrincipal) : undefined
-    const businessAction = netReceipt?.action || (businessContext ? parseBusinessEntry(comandoPrincipal, spokenPayerName) : undefined)
+    const deposit = businessContext ? parseSalonDeposit(comandoPrincipal, spokenPayerName) : undefined
+    const paidDeposit = deposit && 'action' in deposit ? deposit : undefined
+    const businessAction = paidDeposit?.action || netReceipt?.action
+      || (businessContext && !deposit ? parseBusinessEntry(comandoPrincipal, spokenPayerName) : undefined)
     const payrollReceipt = payrollClaim && canShareContext ? readOwnPayrollReceipt(fala) : undefined
     const specializedAction = businessAction || payrollReceipt
     const heldSalonReceipt = askSalonRecipient && canShareContext && !businessAction
       ? parseBusinessEntry(comandoPrincipal, spokenPayerName, { receiptNeedsConfirmation: true }) : undefined
     const cubicGnv = opts?.driver ? readCubicGnv(comandoPrincipal) : undefined
-    const parsed: ReturnType<typeof parseNaturalFull> = cubicGnv ? { actions: canShareContext && cubicGnv.expense ? [cubicGnv.expense] : [] }
+    // "Paguei 130 da fatura?" é consulta. O leitor genérico aceitava o
+    // valor como despesa avulsa quando a leitura de pagar a fatura recusava.
+    const invoiceVerification = !opts?.driver && isQuestion && PAID_INVOICE_PART.test(comandoPrincipal)
+    const parsed: ReturnType<typeof parseNaturalFull> = invoiceVerification ? { actions: [] }
+      : cubicGnv ? { actions: canShareContext && cubicGnv.expense ? [cubicGnv.expense] : [] }
+      : deposit && 'question' in deposit ? { actions: [], ambiguity: { question: deposit.question, options: [] } }
       : specializedAction ? { actions: [specializedAction] } : (unclearDirection || askSalonRecipient) ? { actions: [], ambiguity: undefined }
       : parseNaturalFull(comando, { driver: opts?.driver, dayHint, inheritedKind })
     if (sentAmount > 0) {
       parsed.actions = financialEventActions('pix', sentAmount, !!opts?.driver)
       parsed.ambiguity = undefined
     }
-    if (receivedPayment && !specializedAction) {
+    if (receivedPayment && !specializedAction && !deposit) {
       parsed.actions = receivedPayment.uncertain || receivedPayment.creditSource ? [] : [receivedPayment.action]
       parsed.ambiguity = undefined
     }
@@ -2366,10 +2422,13 @@ export function analyzeMessage(
       : reembolso && !direcaoIncerta ? primeiroReembolso ? [reembolso] : [...parsed.actions, reembolso]
         : /\bcashback\b/i.test(fala) && caixaDoReembolso ? parsed.actions.map(action =>
           action.kind === 'income' ? { ...action, category: 'outros-in', description: 'Cashback' } : action) : parsed.actions
-    const netAmounts = readActions.some(a => a.kind === 'income')
+    const categorized = businessContext ? readActions.map(a =>
+      a.kind === 'expense' && (!a.category || a.category === 'outros-out') && a.description && isSalonMaterial(a.description)
+        ? { ...a, category: BUSINESS_CATEGORIES.materials } : a) : readActions
+    const netAmounts = categorized.some(a => a.kind === 'income')
       ? [...comando.matchAll(STATED_NET_CASH)].map(m => parseMoney(m.groups?.before || m.groups?.after)) : []
-    const actions0 = netAmounts.length ? readActions.map(action =>
-      action.kind === 'income' && netAmounts.includes(action.amount) ? { ...action, reportedNet: true } : action) : readActions
+    const actions0 = netAmounts.length ? categorized.map(action =>
+      action.kind === 'income' && netAmounts.includes(action.amount) ? { ...action, reportedNet: true } : action) : categorized
     const possibleBalances = canShareContext ? alternateBalances(comando) : undefined
     let ambiguity: AnalyzedClause['ambiguity'] = possibleBalances ? {
       field: 'amount-choice',
@@ -2974,6 +3033,7 @@ export function analyzeMessage(
       unrealized: unrealized || undefined,
       localExplanation,
       withheldBusinessFee: netReceipt?.withheldFee,
+      businessDepositNumbers: paidDeposit?.contextualNumbers,
       approximateAmount: actions.length > 0 && APPROXIMATE_AMOUNT.test(semData) || undefined,
       suspicious: suspeitas.size ? [...suspeitas] : undefined,
     })
