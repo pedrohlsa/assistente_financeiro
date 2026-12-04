@@ -1060,11 +1060,16 @@ export function normalizePropertyNumber(state: AppState, text: string): string {
   })
 }
 
-const PENDING_RENT_QUERY = /^(?:e\s+)?(?:(?:qual|quais|que)(?:\s+d(?:os|e))?\s+)?alugue(?:l|is)\s+(?:(?:esta|estao|ta|tao|ficou|ficaram)\s+)?(?:(?<expected>a\s+receber|faltam?\s+(?:receber|entrar))|pendentes?|em\s+aberto|(?:ainda\s+)?nao\s+(?:recebi|recebemos|caiu|cairam|entrou|entraram))\b/
+const RENT_LIST_LEAD = String.raw`(?:qual|quais|que)(?:\s+(?:o|os|dos|de))?|(?:ainda\s+)?(?:tem|ha|existe[m]?)(?:\s+algu(?:m|ns))?`
+const RENT_LIST_SUBJECT = String.raw`alugue(?:l|is)\s+(?:que\s+)?(?:(?:esta|estao|ta|tao|ficou|ficaram)\s+)?`
+const RENT_NOT_RECEIVED = String.raw`(?:ainda\s+)?(?:nao|n)\s+(?:recebi|recebemos|caiu|cairam|entrou|entraram)(?:\s+ainda)?`
+const PENDING_RENT_QUERY = new RegExp(String.raw`^(?:e\s+)?(?:(?:${RENT_LIST_LEAD})\s+)?${RENT_LIST_SUBJECT}(?:(?<expected>a\s+receber|(?:ainda\s+)?faltam?(?:\s+(?:receber|entrar|cair))?)|pendentes?|em\s+aberto|${RENT_NOT_RECEIVED})\b`)
 
-const OVERDUE_RENT_QUERY = /^(?:e\s+)?(?:(?:qual|quais|que)(?:\s+d(?:os|e))?\s+|quanto\s+(?:tem|ha|tenho)\s+de\s+|qual\s+(?:o\s+)?valor\s+d(?:o|os|e)\s+)?alugue(?:l|is)\s+(?:(?:esta|estao|ta|tao|ficou|ficaram)\s+)?(?:atrasados?|em\s+atraso|vencidos?(?:\s+sem\s+receber)?|pass(?:ou|aram)\s+do\s+vencimento|vence(?:u|ram)\s+e\s+(?:ainda\s+)?nao\s+(?:recebi|recebemos|caiu|cairam|entrou|entraram))\b/
+const OVERDUE_RENT_QUERY = new RegExp(String.raw`^(?:e\s+)?(?:(?:${RENT_LIST_LEAD}|quanto\s+(?:tem|ha|tenho)\s+de|qual\s+(?:o\s+)?valor\s+d(?:o|os|e))\s+)?${RENT_LIST_SUBJECT}(?:atrasados?|em\s+atraso|vencidos?(?:\s+(?:sem\s+receber|que\s+${RENT_NOT_RECEIVED}))?|pass(?:ou|aram)\s+do\s+vencimento|vence(?:u|ram)\s+e\s+${RENT_NOT_RECEIVED})\b`)
 
-function planPendingRent(text: string, today: string): PlannedQuery | undefined {
+export function planPendingRent(input: string, today: string): PlannedQuery | undefined {
+  if (!/\balugu(?:el|[eé]is)\b/i.test(input)) return undefined
+  const text = normalizeQuery(input)
   const overdue = text.match(OVERDUE_RENT_QUERY)
   const pending = overdue || text.match(PENDING_RENT_QUERY)
   if (!pending) return undefined
@@ -1081,7 +1086,7 @@ function planPendingRent(text: string, today: string): PlannedQuery | undefined 
   return {
     plan: {
       version: QUERY_DSL_VERSION, source: 'recurring', field: 'amount', period: window,
-      filter: { txType: ['income'], categories: ['aluguel'], plannedOnly: true, ...(overdue ? { status: ['overdue'] } : {}) },
+      filter: { txType: ['income'], categories: ['aluguel'], plannedOnly: true, minAmount: 0.01, ...(overdue ? { status: ['overdue'] } : {}) },
       metric: 'sum', group: 'origin', limit: 8,
       label: overdue ? 'Aluguéis em atraso' : expected ? 'Aluguéis a receber' : 'Aluguéis pendentes',
     },
@@ -1100,8 +1105,8 @@ export function planQuery(state: AppState, input: string, ctx: PlanContext = {})
 
 function planQueryInner(state: AppState, input: string, ctx: PlanContext = {}): PlannedQuery | null {
   const hoje = ctx.today || todayISO()
-  if (state.settings.profile === 'autonomo' && /\balugu(?:el|[eé]is)\b/i.test(input)) {
-    const pendingRent = planPendingRent(normalizeQuery(input), hoje)
+  if (state.settings.profile === 'autonomo') {
+    const pendingRent = planPendingRent(input, hoje)
     if (pendingRent) return pendingRent
   }
   const businessText = isBusiness(state.settings) ? normalizeQuery(input) : undefined

@@ -1,10 +1,11 @@
 import type { AppState, ParsedAction } from '../models/types'
-import { occurrencesBetween, recurringOccurrenceState } from '../services/calc'
+import { occurrencesBetween, partialReceipts, recurringOccurrenceState } from '../services/calc'
 import { addDays, dateForDayOfMonth, fmtBRL, fromISO, parseMoney, toISO } from '../utils/format'
 import { normalizeName, sentenceCase } from '../utils/text'
-import { brDate, findDate } from './dates'
+import { brDate, findAllDates, findDate } from './dates'
 import type { IncompleteIntent } from './drafts'
-import { normalizeNumberWords } from './numbers'
+import { normalizeNumberWords, wordsToNumber } from './numbers'
+import { normalizeQuery } from './query/parse'
 import { monthPeriod, parsePeriod } from './query/period'
 
 const PROPERTY = String.raw`(?:casa|kitnet|apartamento|apto|apart|loja|sala|quarto)\s+\d{1,4}(?![\d.,]\d)`
@@ -13,7 +14,9 @@ const SUBJECT = String.raw`(?:(?:o|a)\s+)?(?:inquilin[oa]\s+d[ao]\s+)?(${PROPERT
 const RECEIPT = new RegExp(String.raw`^((?:(?:hoje|hj|ontem|anteontem|amanh[ãa])\s+)?)${SUBJECT}(?:j[áa]\s+)?(?:me\s+)?(?:pagou|depositou|transferiu|mandou|adiantou|antecipou)\s+(?:(?:s[óo]|apenas)\s+)?${MONEY}\s*(.*)$`, 'iu')
 const UNPAID = new RegExp(String.raw`^${SUBJECT}(?:(?:ainda\s+)?(?:deve|n[ãa]o\s+(?:me\s+)?pagou)|ficou\s+devendo)\s+(?:os?\s+)?${MONEY}\s+`, 'iu')
 const PARTIAL = new RegExp(String.raw`^(?:(?:de|dos)\s+${MONEY}|,?\s*(?:e\s+)?(?:ainda\s+)?(?:deve|ficou\s+devendo|faltam?)\s+${MONEY})\s+`, 'iu')
-const RENT = /(?<![\p{L}])(?:d[eo]\s+)?aluguel(?:\s+d[eo]\s+(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro))?(?![\p{L}])/iu
+const MONTH = String.raw`(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)`
+const RENT = new RegExp(String.raw`(?<![\p{L}])(?:d[eo]\s+)?aluguel(?:\s+d[eo]\s+${MONTH})?(?![\p{L}])`, 'iu')
+const RENT_MONTH = new RegExp(String.raw`\baluguel\s+d[eo]\s+${MONTH}\b`, 'iu')
 const PAYMENT_METHOD = /(?<![\p{L}])(?:no\s+pix|via\s+pix|em\s+dinheiro)(?![\p{L}])/giu
 
 function receiptDateText(detail: string, today: string): string | undefined {
@@ -107,35 +110,108 @@ function readRentFractionOrDifference(state: AppState, text: string, today: stri
   return { kind: 'receipt', message: `${prefix}recebi ${value} de aluguel do ${origin}${suffix}` }
 }
 
-const RENT_PAIR_RECEIVED = new RegExp(String.raw`^(?:eu\s+)?recebi\s+${MONEY}\s+d[ao]\s+(${RENT_NAME})$`, 'iu')
+const RENT_RECEIVE_VERB = String.raw`(?:eu\s+)?(?:recebi|entrou|caiu|pingou)`
+const RENT_PAIR_RECEIVED = new RegExp(String.raw`^${RENT_RECEIVE_VERB}\s+${MONEY}\s+d[ao]\s+(${RENT_NAME})$`, 'iu')
+const RENT_PAIR_SHARED = new RegExp(String.raw`^${RENT_RECEIVE_VERB}\s+${MONEY}$`, 'iu')
 const RENT_PAIR_PAID = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:me\s+)?pagou\s+${MONEY}$`, 'iu')
 const RENT_PAIR_PROPERTY = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${PROPERTY})\s+${MONEY}$`, 'iu')
 const RENT_PAIR_AMOUNT = new RegExp(String.raw`^${MONEY}(?:\s+d[ao]\s+(${RENT_NAME}))?$`, 'iu')
+const APARTMENT = /^(?:apartamento|apto|ape|apart)$/u
+const OTHER_RECEIPT = new RegExp(String.raw`^(?:s[óo]\s+)?${RENT_RECEIVE_VERB}\s+${MONEY}\s+d[eo]\s+(freela(?:nce)?|sal[áa]rio)$`, 'iu')
+const MIXED_RENT_CONNECTOR = /(?:(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?:mais\s+)?|\s+(?=(?:r\$\s*)?\d))/giu
+const MIXED_RENT_EXPENSE = /(?:[,;]\s*(?:e\s+)?|\s+e\s+)(?=(?:paguei|gastei|comprei)\s)/iu
 
-function datedRentFragment(state: AppState, text: string, today: string, inherited?: string) {
+type DatedRentReceipt = Extract<ParsedAction, { kind: 'income' }> & { amount: number; date: string; origin: string }
+
+function exactRentPlan(state: AppState, who: string) {
+  const key = normalizeName(who)
+  const { planned } = rentalPlans(state, key)
+  const matches = !planned.length && key !== 'apartamento' && APARTMENT.test(key) ? rentalPlans(state, 'apartamento').planned : planned
+  const active = matches.filter(item => item.active !== false)
+  return active.length === 1 ? active[0] : undefined
+}
+
+function datedRentFragment(state: AppState, text: string, today: string, inherited?: string, knownOnly = false): DatedRentReceipt | undefined {
   const day = findDate(text, today)
   if (day?.kind !== 'date' || day.date > today) return undefined
   const said = (text.slice(0, day.start) + ' ' + text.slice(day.end)).replace(RENT, ' ')
     .replace(PAYMENT_METHOD, ' ').replace(/\s+/g, ' ').trim()
   const received = said.match(RENT_PAIR_RECEIVED)
   const paid = said.match(RENT_PAIR_PAID) || (inherited && said.match(RENT_PAIR_PROPERTY))
-  const hinted = inherited && said.match(RENT_PAIR_AMOUNT)
+  const shared = !knownOnly && inherited && said.match(RENT_PAIR_SHARED)
+  const hinted = !knownOnly && inherited && said.match(RENT_PAIR_AMOUNT)
   const who = received?.[2] || (paid ? paid[1] : undefined) || (hinted ? hinted[2] : undefined)
-  const amount = parseMoney(received?.[1] || (paid ? paid[2] : '') || (hinted ? hinted[1] : '') || '')
-  const origin = who && (RENTAL_PROPERTY.test(who) ? sentenceCase(who) : rentPayer(state, normalizeName(who))?.origin)
-    || (!who && hinted ? inherited : undefined)
+  const amount = parseMoney(received?.[1] || (paid ? paid[2] : '') || (hinted ? hinted[1] : '') || (shared ? shared[1] : '') || '')
+  const plan = who ? exactRentPlan(state, who) : undefined
+  if (knownOnly && !plan) return undefined
+  const origin = (who && RENTAL_PROPERTY.test(who) ? sentenceCase(who) : undefined)
+    || (plan && (plan.origin || plan.name.replace(/^aluguel\s+(?:d[ao]\s+)?/i, '')))
+    || (who && rentPayer(state, normalizeName(who))?.origin)
+    || (who && APARTMENT.test(normalizeName(who)) ? 'Apartamento' : undefined)
+    || (!who && (hinted || shared) ? inherited : undefined)
   return amount > 0 && origin ? { kind: 'income' as const, amount, category: 'aluguel', date: day.date, origin } : undefined
 }
 
-export function readDatedRentPair(state: AppState, text: string, today: string): ParsedAction[] | undefined {
+export function readDatedRentPair(state: AppState, text: string, today: string): DatedRentReceipt[] | undefined {
   if (text.includes('?') || !RENT.test(text)) return undefined
   const said = normalizeNumberWords(text.trim()).text.replace(/[.!]+$/, '')
   const parts = said.match(/^(.+?)\s+e\s+(?:mais\s+)?(.+)$/i)
   if (!parts) return undefined
   const first = datedRentFragment(state, parts[1], today)
-  if (!first) return undefined
-  const second = datedRentFragment(state, parts[2], today, first.origin)
-  return second ? [first, second] : undefined
+  if (first) {
+    const second = datedRentFragment(state, parts[2], today, first.origin)
+    return second ? [first, second] : undefined
+  }
+  // O nome pode vir depois do último valor. Só se estende ao primeiro
+  // quando aquele já tem verbo de recebimento e nenhum outro assunto.
+  if (!RENT.test(parts[2]) || RENT_MONTH.test(parts[2]) || !/\brecebi\b/i.test(parts[1])) return undefined
+  const second = datedRentFragment(state, `recebi ${parts[2]}`, today)
+  const shared = second && datedRentFragment(state, parts[1], today, second.origin)
+  return shared && second ? [shared, second] : undefined
+}
+
+export function readKnownDatedRentReceipt(state: AppState, text: string, today: string): DatedRentReceipt | undefined {
+  if (!/\b(?:recebi|entrou|caiu|pingou|pagou)\b/i.test(text) || /[?;]/.test(text) || RENT_MONTH.test(text)) return undefined
+  return datedRentFragment(state, normalizeNumberWords(text.trim()).text.replace(/[.!]+$/, ''), today, undefined, true)
+}
+
+/** O segundo valor herda o recebimento quando tem uma origem e data próprias. */
+export function readMixedDatedRent(state: AppState, text: string, today: string): {
+  cash: Extract<ParsedAction, { kind: 'income' }> & { amount: number; date: string }
+  rent: DatedRentReceipt
+  expense?: string
+} | undefined {
+  if (!RENT.test(text) || !/\b(?:freela(?:nce)?|sal[áa]rio)\b/iu.test(text) || text.includes('?')) return undefined
+  const said = normalizeNumberWords(text.trim()).text.replace(/[.!]+$/, '')
+  for (const join of said.matchAll(MIXED_RENT_CONNECTOR)) {
+    const index = join.index ?? 0
+    const first = said.slice(0, index).trim()
+    const dates = findAllDates(first, today)
+    const [when] = dates
+    if (dates.length !== 1 || when.kind !== 'date' || when.date > today) continue
+    const lead = (first.slice(0, when.start) + ' ' + first.slice(when.end)).replace(/\s+/g, ' ').trim().match(OTHER_RECEIPT)
+    if (!lead) continue
+    const amount = parseMoney(lead[1])
+    if (!(amount > 0)) continue
+    const rest = said.slice(index + join[0].length)
+    const split = rest.match(MIXED_RENT_EXPENSE)
+    const rental = rest.slice(0, split?.index ?? rest.length)
+    if (!RENT.test(rental) || RENT_MONTH.test(rental) || findAllDates(rental, today).length !== 1) continue
+    const words = rental.replace(/(\bcasa\s+)(um|uma|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove)(?=$|\s+(?:hoje|hj|ontem|anteontem|no|via)\b)/giu,
+      (match, name: string, number: string) => {
+        const value = wordsToNumber([number])
+        return value === null ? match : name + value
+      })
+      .replace(/\b(me\s+)?(?:depositou|transferiu)\s+(?=(?:r\$\s*)?\d)/iu, '$1pagou ')
+    const rent = datedRentFragment(state, words, today) || datedRentFragment(state, `recebi ${words}`, today)
+    if (!rent) continue
+    return {
+      cash: { kind: 'income', amount, date: when.date, category: /^freela/iu.test(lead[2]) ? 'freelance' : 'salario' },
+      rent,
+      expense: split && rest.slice((split.index ?? 0) + split[0].length),
+    }
+  }
+  return undefined
 }
 
 const RENT_AMOUNT_ARRIVAL = new RegExp(String.raw`^(?:o\s+)?aluguel\s+de\s+${MONEY}\s+d[ao]\s+(${RENT_NAME})\s+(?:ja\s+)?(?:caiu|entrou|pingou)(?:\s+(.*))?$`, 'u')
@@ -156,7 +232,7 @@ function namedRentAmountQuestion(text: string): RentAmountQuestion | undefined {
 function rentalPlans(state: AppState, property: string) {
   const rentals = state.recurring.filter(item => item.kind === 'income' && item.category === 'aluguel')
   const planned = rentals.filter(item => normalizeName(item.origin) === property
-    || normalizeName(item.name).replace(/^aluguel\s+d[ao]\s+/, '') === property)
+    || normalizeName(item.name).replace(/^aluguel\s+(?:d[ao]\s+)?/, '') === property)
   return { rentals, planned }
 }
 
@@ -179,46 +255,74 @@ export function answerRentAmountQuestion(state: AppState, rent: RentAmountQuesti
   if (rent.dateText && !date && !period) return 'Qual dia você quer conferir no histórico de aluguel?'
   const matched = recordedRent(state, normalizeName(rent.property)).some(tx => tx.amount === rent.amount && tx.date <= today
     && (date ? tx.date === date : period ? tx.date >= period.from && tx.date <= period.to : tx.date.slice(0, 7) === today.slice(0, 7)))
-  const when = date ? 'nessa data' : period ? period.label : 'este mês'
+  const when = date ? `em ${brDate(date)}` : period ? period.label : 'este mês'
   const label = sentenceCase(rent.property)
   return matched ? `Está registrado o recebimento de ${fmtBRL(rent.amount)} de ${label} ${when}.`
     : `Não encontrei recebimento de ${fmtBRL(rent.amount)} de ${label} ${when}.`
 }
 
-const RENT_BALANCE_QUERY = new RegExp(String.raw`^quanto\s+(?:ainda\s+)?falta\s+(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:me\s+)?pagar\s+(?:(?:d[eo]|o)\s+)?aluguel(?:\s+(?:n?este|n?esse)\s+mes)?$`, 'u')
+const RENT_BALANCE_HEAD = /^(?:e\s+)?(?:quanto\s+(?:que\s+)?(?:ainda\s+)?falta|faltam?\s+quantos\s+reais|falta\s+quanto)\s+/u
+const RENT_BALANCE_MONTH = /\s+([nd]?(?:este|esse)\s+mes|(?:no\s+)?mes\s+(?:passado|anterior))$/u
+const RENT_BALANCE_PAYER = new RegExp(String.raw`^(?:(?:o|a)\s+)?(${RENT_NAME})\s+(?:me\s+)?pagar\s+(?:(?:d[eo]|o)\s+)?aluguel$`, 'u')
+const RENT_BALANCE_FROM_PROPERTY = new RegExp(String.raw`^(?:receber\s+)?d[ao]\s+(${RENT_NAME})\s+de\s+aluguel$`, 'u')
+const RENT_BALANCE_VALUE = new RegExp(String.raw`^(receber\s+)?(?:d[eo]s?\s+)?(?:aluguel|alugueis)(?:\s+d[ao]\s+(${RENT_NAME}))?$`, 'u')
 
-/** A diferença é em relação ao planejado; um valor menor pode refletir ajuste. */
-export function answerRemainingRent(state: AppState, text: string, today: string): string | undefined {
-  const match = normalizeName(text).replace(/[?!.]+$/, '').match(RENT_BALANCE_QUERY)
-  if (!match) return undefined
-  const property = match[1]
-  const label = sentenceCase(property)
-  const monthStart = today.slice(0, 7) + '-01'
-  const current = fromISO(today)
-  const monthEnd = toISO(new Date(current.getFullYear(), current.getMonth() + 1, 0))
-  const { planned } = rentalPlans(state, property)
-  const active = planned.filter(item => item.active !== false)
+/** Separa o valor que segue em aberto dos ajustes nas ocorrências já baixadas. */
+export function answerRemainingRent(state: AppState, text: string, today: string, propertyInProposal?: string): string | undefined {
+  if (!/^\s*(?:e\s+)?(?:(?:me\s+)?(?:lembra|diz|fala|conta|mostra)\s+)?(?:quanto|qnt[oa]?|qto|faltam?)\b/i.test(text)) return undefined
+  const normalized = normalizeQuery(text)
+  if (!RENT_BALANCE_HEAD.test(normalized)) return undefined
+  const said = normalized.replace(/[?!.]+$/, '').replace(RENT_BALANCE_HEAD, '')
+  const month = said.match(RENT_BALANCE_MONTH)
+  const subject = month ? said.slice(0, month.index).trim() : said
+  const value = subject.match(RENT_BALANCE_VALUE)
+  const property = subject.match(RENT_BALANCE_PAYER)?.[1] || subject.match(RENT_BALANCE_FROM_PROPERTY)?.[1]
+    || value?.[2] || (value && !value[1] ? normalizeName(propertyInProposal) : undefined)
+  if (!property && !value) return undefined
+  // «Cair» e «vencer» perguntam sobre tempo. O nome do imóvel não inclui esses verbos.
+  if (property && /\b(?:cair|vencer|entrar|chegar|pagar)\b/.test(property)) return undefined
+  if (!property && !value?.[1]) return 'É o aluguel a receber ou a pagar? Se for de um imóvel específico, diga qual.'
+
+  const period = parsePeriod(month?.[1] || 'este mes', today)?.period
+  if (!period) return undefined
+  const reference = fromISO(period.from)
+  const monthEnd = toISO(new Date(reference.getFullYear(), reference.getMonth() + 1, 0))
+  const exact = rentalPlans(state, property || '')
+  const spoken = property?.match(/^(casa|apartamento|apto|kitnet|kitinete|imovel|loja|sala|quarto)\s+(?:numero\s+)?(.+)$/u)
+  const number = spoken && wordsToNumber(spoken[2].split(/\s+/))
+  const key = spoken && number && !exact.planned.length ? `${spoken[1]} ${number}` : property
+  const active = (key && key !== property ? rentalPlans(state, key).planned : property ? exact.planned : exact.rentals)
+    .filter(item => item.active !== false)
+  const label = key ? sentenceCase(key) : 'Aluguéis a receber'
+  const when = period.label.replace(/^este mês$/, 'neste mês')
   if (!active.length) return `Não tenho previsão cadastrada para ${label}.`
-  const expected = active.flatMap(item => occurrencesBetween(item, monthStart, monthEnd).flatMap(date => {
-    const occurrence = item.occurrences?.find(entry => entry.date === date)
-    return occurrence?.status === 'skipped' ? [] : [{ item, date, occurrence }]
+  const expected = active.flatMap(item => occurrencesBetween(item, period.from, monthEnd, today).flatMap(date => {
+    const occurrence = recurringOccurrenceState(state, item, date, today)
+    return occurrence.record?.status === 'skipped' ? [] : [{ item, date, occurrence }]
   }))
-  if (!expected.length) return `${label} está sem vencimento previsto neste mês.`
+  if (!expected.length) return `${label} · sem vencimento previsto ${when}.`
 
   let forecast = 0
   let received = 0
+  let remaining = 0
   for (const { item, date, occurrence } of expected) {
-    forecast += Math.round(item.amount * 100)
-    const payments = state.transactions.filter(tx => tx.type === 'income' && tx.category === 'aluguel'
-      && (tx.id === occurrence?.txId || (tx.recurringId === item.id && tx.occurrenceDate === date)))
-    received += payments.reduce((sum, tx) => tx.date <= today ? sum + Math.round(tx.amount * 100) : sum, 0)
-    if (!payments.length && occurrence?.status === 'confirmed' && occurrence.amount !== undefined && date <= today) {
-      received += Math.round(occurrence.amount * 100)
+    const plannedAmount = Math.round(item.amount * 100)
+    const parts = partialReceipts(state, item, date, today).reduce((sum, tx) => sum + Math.round(tx.amount * 100), 0)
+    forecast += plannedAmount
+    received += parts
+    if (occurrence.resolved) {
+      const payment = occurrence.transaction
+      if (payment?.type === 'income' && payment.date <= today) received += Math.round(payment.amount * 100)
+      else if (!payment && date <= today) received += Math.round((occurrence.record?.amount || 0) * 100)
+    } else {
+      remaining += Math.max(0, plannedAmount - parts)
     }
   }
-  const summary = `${label} neste mês. Previsto: ${fmtBRL(forecast / 100)}. Recebimentos vinculados: ${fmtBRL(received / 100)}.`
+  const summary = `${label} ${when}. Previsto: ${fmtBRL(forecast / 100)}. Recebido: ${fmtBRL(received / 100)}.`
+  if (remaining > 0) return summary + ` Falta receber ${fmtBRL(remaining / 100)} pela previsão cadastrada.`
   if (received >= forecast) return summary + ' O valor recebido cobre a previsão.'
-  return summary + ` Diferença para a previsão: ${fmtBRL((forecast - received) / 100)}. Esse é o valor pela previsão cadastrada.`
+  const difference = received > 0 ? ` A diferença para a previsão foi de ${fmtBRL((forecast - received) / 100)}.` : ''
+  return summary + ' Sem valor em aberto no Planejamento.' + difference
 }
 
 /** Consulta só a origem identificada, usando a data do próprio turno. */

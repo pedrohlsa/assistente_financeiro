@@ -59,6 +59,125 @@ const MACHINE_FEE = /\b(?:taxa|aluguel|mensalidade)\s+d[ae]\s+maquininha\b/
 const BUSINESS_BUY = /^(?:paguei|comprei|gastei|quitei)\b/
 const BUSINESS_UNCERTAIN = /\b(?:nao|nunca|nem|se|vou|vai|iria|custa|custaria|orcamento|cotacao|prometeu|marcou|agendou|parcel[ae]\w*|fatura|credito|cartao|cada)\b/
 const BUSINESS_AMOUNT = new RegExp(String.raw`(?<![\p{L}\d.,-])(?:R\$\s*)?${NUM}(?:\s+${MOEDA}\b)?(?![\d.,]\d)`, 'giu')
+const SALON_DEPOSIT_VALUE = String.raw`(?:r\$\s*)?${NUM}(?:\s+${MOEDA}\b)?`
+const SALON_DEPOSIT_NAME = String.raw`[\p{L}][\p{L}\p{M}'’-]*(?:\s+[\p{L}][\p{L}\p{M}'’-]*){0,2}?`
+const SALON_DEPOSIT_DAY = String.raw`(?:hoje|hj|ontem|anteontem)`
+const SALON_DEPOSIT_CANONICAL = new RegExp(String.raw`^recebi\s+${SALON_DEPOSIT_VALUE}\s+de\s+sinal\s+(de\s+atendimento|do\s+combinado)(?:\s+da\s+(${SALON_DEPOSIT_NAME}))?$`, 'iu')
+const SALON_DEPOSIT_PRICE = new RegExp(String.raw`^(.*?)\s+(?:por|de|deu|foi(?:\s+de)?|custou|ficou\s+em)\s+${SALON_DEPOSIT_VALUE}(?![\d.,]\d)\s*(?:[,;]\s*)?(?:(?:e|mas|por[ée]m|s[oó]\s+que)\s+)?(\S.*)$`, 'iu')
+const SALON_DEPOSIT_HEAD = new RegExp(String.raw`^(?:(?:tipo|ent[ãa]o|[ée]|eh|eu)\s+)*(?:recebi|entrou|caiu|(?:(?:a|o)\s+)?(${SALON_DEPOSIT_NAME})\s+(?:j[áa]\s+)?(?:(?:me|nos)\s+)?(?:pagou|deu|deixou))\s+(?:(?:s[oó]|somente|apenas)\s+)?`, 'iu')
+const SALON_DEPOSIT_PAID = new RegExp(String.raw`^${SALON_DEPOSIT_VALUE}(?![\d.,]\d)(?:\s+(${SALON_DEPOSIT_DAY}))?\s+d[eo]\s+(?:sinal|entrada)\b\s*(.*)$`, 'iu')
+const SALON_DEPOSIT_CLIENT = new RegExp(String.raw`\s+d[ao]\s+(${SALON_DEPOSIT_NAME})$`, 'iu')
+const SALON_DEPOSIT_NEXT = /(?:[,;.!]\s*(?:e\s+)?|\s+e\s+)(?=(?:paguei|gastei|comprei|vendi|recebi|quanto|qnto|qto|qual|quais|mais)\b)/iu
+const SALON_DEPOSIT_ADDED_SALE = new RegExp(String.raw`^mais\s+${SALON_DEPOSIT_VALUE}\s+(?:da|de)\s+venda\s+d[aeo]s?\s+([\p{L}][\p{L}\p{M} '\u2019-]{0,49}?)(?:\s+(${SALON_DEPOSIT_DAY}))?[.!]*$`, 'iu')
+const SALON_DEPOSIT_RATIO = String.raw`(?:(?<percent>\d{1,3}(?:[.,]\d{1,2})?)\s*(?:%|por\s*cento)|(?<half>metade))`
+const SALON_RATIO_FIRST = new RegExp(String.raw`^${SALON_DEPOSIT_RATIO}(?:\s+d[eo]s?\s+(?<initialBase>${SALON_DEPOSIT_VALUE}))?\s+d[eo]\s+(?:sinal|entrada)\b\s*(?<detail>.*)$`, 'iu')
+const SALON_RATIO_LAST = new RegExp(String.raw`^(?:(?:um|o|a|uma)\s+)?(?:sinal|entrada)\s+de\s+${SALON_DEPOSIT_RATIO}\s*(?<detail>.*)$`, 'iu')
+const SALON_RATIO_BASE_FIRST = new RegExp(String.raw`^d[eo]s?\s+(?:valor\s+de\s+)?${SALON_DEPOSIT_VALUE}(?=$|\s)\s*(.*)$`, 'iu')
+const SALON_RATIO_BASE_LAST = new RegExp(String.raw`^(.+?)(?:\s+d[eo]|\s+avaliad[ao]\s+em|[,;]?\s+valor\s+combinado(?:\s+de)?)\s+${SALON_DEPOSIT_VALUE}(?=$|\s)(.*)$`, 'iu')
+const SALON_RATIO_BASE_COSTS = new RegExp(String.raw`\s+que\s+(?:vai\s+custar|custa|custou)\s+(?:r\$\s*)?(${NUM})(?:\s+${MOEDA}\b)?\s*$`, 'iu')
+const SALON_DEPOSIT_DATES = new RegExp(String.raw`\b(?:${SALON_DEPOSIT_DAY}|(?:(?:na|no)\s+)?(?:segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)(?:-feira)?(?:\s+(?:passad[ao]|que\s+vem))?)\b`, 'giu')
+
+function spokenDepositRatio(fact: string) {
+  const match = fact.match(SALON_RATIO_FIRST) || fact.match(SALON_RATIO_LAST)
+  if (!match?.groups) return undefined
+  const { percent, half, detail, initialBase } = match.groups
+  const before = detail.match(SALON_RATIO_BASE_FIRST)
+  const after = before ? null : detail.match(SALON_RATIO_BASE_LAST)
+  // "50% de sinal da manutenção QUE CUSTA 159,90": o preço dito no fim é a base.
+  const costs = before || after ? null : detail.match(SALON_RATIO_BASE_COSTS)
+  return {
+    rate: half ? 50 : parseMoney(percent),
+    base: initialBase ? parseMoney(initialBase) : before ? parseMoney(before[1]) : after ? parseMoney(after[2]) : costs ? parseMoney(costs[1]) : undefined,
+    detail: before ? before[2] : after ? `${after[1]} ${after[3]}`.trim() : costs ? detail.slice(0, costs.index).trim() : detail,
+  }
+}
+
+type BusinessDepositAmountMissing = {
+  partial: Omit<Extract<ParsedAction, { kind: 'income' }>, 'amount'>
+  dateText: string
+  rest: string
+}
+
+type BusinessDepositReading = BusinessDepositAmountMissing & { amount?: number }
+
+/** O combinado identifica o serviço e o preço. Só a parcela recebida entra na proposta. */
+export function readBusinessDeposit(input: string, readPayer: (source: string) => string | undefined): BusinessDepositReading | undefined {
+  const deposit = input.match(/\b(?:sinal|entrada|metade)\b/i)
+  if (!deposit || /^\s*(?:se|caso|supondo)\b/i.test(input)) return undefined
+  const tailStart = (deposit.index || 0) + deposit[0].length
+  const connector = input.slice(tailStart).match(SALON_DEPOSIT_NEXT)
+  const end = connector ? tailStart + (connector.index || 0) : input.length
+  let rest = connector ? input.slice(end + connector[0].length).trim() : ''
+  if (/^mais\s+/i.test(rest)) {
+    const sale = normalizeNumberWords(rest).text.match(SALON_DEPOSIT_ADDED_SALE)
+    if (!sale) return undefined
+    rest = `vendi ${sale[2]} por ${sale[1]}${sale[3] ? ` ${sale[3]}` : ''}`
+  }
+  const normalized = normalizeNumberWords(input.slice(0, end).trim()).text
+  const price = normalized.match(SALON_DEPOSIT_PRICE)
+  const context = price?.[1].replace(/^(?:eu|a|o)\s+/i, '') || ''
+  const serviceInContext = BUSINESS_SERVICE.test(normalizeName(context))
+  const agreed = /^combinado\s+d[ao]\b/i.test(context)
+  const knownPrice = !!price && (serviceInContext || agreed)
+  // "Ontem a Bia me deu…": o dia no começo é a data do sinal, não parte do nome.
+  const leading = (knownPrice ? price[3] : normalized).match(/^(hoje|hj|ontem|anteontem)\s+/i)
+  const receipt = (knownPrice ? price[3] : normalized).slice(leading ? leading[0].length : 0)
+  const head = receipt.match(SALON_DEPOSIT_HEAD)
+  if (!head) return undefined
+  const fact = receipt.slice(head[0].length).trim()
+    .replace(/[.!]+$/, '').replace(/\s+n[ée]$/i, '').trim()
+  if (fact.includes('?') || /\b(?:(?:nao|nem)\s+(?:entrou|caiu|recebi|pagou)|cartao|maquininha|na\s+conta\s+d[ao])\b/.test(normalizeName(fact))) return undefined
+
+  const paid = fact.match(SALON_DEPOSIT_PAID)
+  const half = knownPrice && fact.match(/^metade(?:\s+(hoje|hj|ontem|anteontem))?$/i)
+  const ratio = spokenDepositRatio(fact)
+  if (!paid && !half && !ratio) return undefined
+  const priceCents = knownPrice ? Math.round(parseMoney(price[2]) * 100) : 0
+  const baseCents = ratio?.base === undefined ? priceCents : Math.round(ratio.base * 100)
+  const computed = ratio && ratio.rate > 0 && ratio.rate <= 100 && baseCents > 0 && (!priceCents || priceCents === baseCents)
+    ? baseCents * Math.round(ratio.rate * 100) / 10000 : 0
+  const exact = Number.isSafeInteger(computed) && computed > 0
+  const amount = paid ? parseMoney(paid[1]) : ratio ? (exact ? computed / 100 : 0) : priceCents / 200
+  if (!ratio && (!(amount > 0) || (half && priceCents % 2 !== 0) || (knownPrice && amount * 100 > priceCents + 0.001))) return undefined
+
+  const detail = (paid?.[3] || ratio?.detail || '').replace(/(?:^|\s+)(?:(?:e|mas)\s+)?(?:o\s+resto\b|ficou\s+de\s+pagar\s+o\s+resto\b).*$/i, '')
+    .replace(/\s+que\s+(?:vai\s+custar|custa)\s+(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais)?$/i, '')
+    .replace(/\b(?:no|via)\s+pix\b|\bem\s+dinheiro\b/gi, '').trim()
+  if (/\b(?:amanha|semana\s+que\s+vem|daqui\s+a)\b/.test(normalizeName(detail))) return undefined
+  const dates = [...detail.matchAll(SALON_DEPOSIT_DATES)]
+  const date = paid?.[2] || (half ? half[1] : '') || dates[0]?.[0] || leading?.[1] || ''
+  if (dates.length > 1 || (paid?.[2] && dates[0] && normalizeName(paid[2]) !== normalizeName(dates[0][0]))
+    || (leading && (dates[0] || paid?.[2]) && normalizeName(leading[1]) !== normalizeName(dates[0]?.[0] || paid?.[2] || ''))) return undefined
+  const subject = detail.replace(SALON_DEPOSIT_DATES, '').trim()
+  // Outra quantia ou data fora da gramática não pode desaparecer da proposta.
+  if (/\d/.test(subject)) return undefined
+  const service = subject && normalizeName(subject).replace(/^(?:d[aeo]s?|pra|para|pel[ao])\s+(?:(?:a|o|uma?)\s+)?/, '')
+  const serviceInReceipt = !!service && (BUSINESS_SERVICE.test(service) || /^atendimentos?\b/.test(service) || (!!ratio && isSalonCount(service)))
+  const detailName = subject.match(SALON_DEPOSIT_CLIENT)?.[1] || subject.match(new RegExp(String.raw`^d[ao]\s+(${SALON_DEPOSIT_NAME})$`, 'iu'))?.[1]
+  const nameInDetail = detailName && !isSalonCount(detailName) ? detailName : undefined
+  if (subject && !serviceInReceipt && !((knownPrice || ratio) && subject === `da ${nameInDetail}`)) return undefined
+  if (!knownPrice && !serviceInReceipt && !ratio) return undefined
+  const nameInContext = knownPrice ? context.match(SALON_DEPOSIT_CLIENT)?.[1] : undefined
+  const names = [head[1], nameInDetail, nameInContext].flatMap(value => value ? readPayer(value) || [] : [])
+  if (new Set(names.map(normalizeName)).size > 1) return undefined
+  return {
+    partial: { kind: 'income', category: serviceInContext || serviceInReceipt ? BUSINESS_CATEGORIES.service : 'outros-in', description: 'Sinal', origin: names[0] },
+    amount: ratio && !exact ? undefined : amount,
+    dateText: date, rest,
+  }
+}
+
+export function normalizeBusinessDeposit(input: string, readPayer: (source: string) => string | undefined): string | BusinessDepositAmountMissing {
+  const read = readBusinessDeposit(input, readPayer)
+  if (!read) return input
+  const { partial, dateText, rest, amount } = read
+  if (amount === undefined) return { partial, dateText, rest }
+  const kind = partial.category === BUSINESS_CATEGORIES.service ? 'de atendimento' : 'do combinado'
+  const rewritten = [dateText, 'recebi', String(amount).replace('.', ','), 'de sinal', kind,
+    partial.origin ? 'da ' + partial.origin : ''].filter(Boolean).join(' ')
+  return rest ? rewritten + '; ' + rest : rewritten
+}
+
 const BUSINESS_PAYER = /^\s*(?:(?:hoje|ontem|anteontem|j[áa])\s+)*(?:(?:a|o)\s+)?(?:cliente\s+)?([\p{L}\p{M}][\p{L}\p{M}'’ -]*?)\s+(?:(?<self>me)\s+)?pagou\s+(?<payment>.+)$/iu
 const OWN_BUSINESS_RECEIPT = /\b(?:na\s+minha\s+conta|na\s+nossa\s+conta|no\s+meu\s+caixa|no\s+nosso\s+caixa|no\s+pix\s+d[eo]\s+meu\s+salao|(?:pra|para)\s+mim)\b/
 const OTHER_BUSINESS_RECIPIENT = /\b(?:(?:n[oa]\s+(?:pix|conta)\s+d[ao]|pra|para)\s+outr[oa]\s+(?:profissional|pessoa|salao)|(?:pra|para)\s+[ao]\s+(?!(?:manutencao|extensao|alongamento|aplicacao|atendimento|design|retorno|remocao)\b)\p{L}{2,})\b/u
@@ -116,8 +235,8 @@ export function parseBusinessNetReceipt(input: string): { action: Extract<Parsed
 
 const SALON_DEPOSIT_RECEIPT = new RegExp(String.raw`^(?:(?:eu\s+)?(?<received>recebi)|(?:(?:a|o)\s+)?(?:cliente\s+)?(?<payer>[\p{L}\p{M}][\p{L}\p{M}'’ -]{0,55}?)\s+(?:(?<own>me)\s+)?(?:pagou|deu))\s+(?:(?<before>(?:(?:o|um)\s+)?sinal\s+de)\s+)?(?:r\$\s*)?(?<value>${NUM})\s*(?<percent>%|por\s+cento)?\s*(?:reais?\s+)?(?:(?<after>(?:de\s+)?sinal)\s+)?(?:d[aeo]|pra|para)\s+(?:(?:a|o|uma?)\s+)?(?<subject>.+)$`, 'iu')
 const SALON_DEPOSIT_SERVICE = new RegExp(String.raw`^${SALAO_SERVICO}(?![a-z])`)
-const SALON_DEPOSIT_PRICE = new RegExp(String.raw`\s+(?:de|por|que\s+custa|no\s+valor\s+de)\s+(?:r\$\s*)?${NUM}(?:\s+reais?)?$`, 'i')
-const SALON_DEPOSIT_CLIENT = /^(?<service>.+?)\s+d[ao]\s+(?<client>[\p{L}\p{M}][\p{L}\p{M}'’ -]{0,55})$/iu
+const SALON_RECEIPT_PRICE = new RegExp(String.raw`\s+(?:de|por|que\s+custa|no\s+valor\s+de)\s+(?:r\$\s*)?${NUM}(?:\s+reais?)?$`, 'i')
+const SALON_RECEIPT_CLIENT = /^(?<service>.+?)\s+d[ao]\s+(?<client>[\p{L}\p{M}][\p{L}\p{M}'’ -]{0,55})$/iu
 
 /** Separa o sinal que entrou do preço combinado para todo o atendimento. */
 export function parseSalonDeposit(input: string, readPayer: (name: string) => string | undefined):
@@ -129,10 +248,10 @@ export function parseSalonDeposit(input: string, readPayer: (name: string) => st
   if (!match.received && !match.own) {
     return { question: 'O sinal entrou no seu caixa? Se entrou, diga quanto você recebeu em reais.' }
   }
-  const price = match.subject.match(SALON_DEPOSIT_PRICE)
+  const price = match.subject.match(SALON_RECEIPT_PRICE)
   const total = price ? parseMoney(price[1]) : undefined
   const subject = price ? match.subject.slice(0, price.index).trimEnd() : match.subject
-  const client = subject.match(SALON_DEPOSIT_CLIENT)?.groups
+  const client = subject.match(SALON_RECEIPT_CLIENT)?.groups
   const serviceIs = (name: string) => normalizeName(name).match(SALON_DEPOSIT_SERVICE)?.[0] === normalizeName(name)
   const namedClient = client && (match.received ? readPayer(client.client) : undefined)
   const service = serviceIs(subject) ? subject : client && namedClient && serviceIs(client.service) ? client.service : undefined
@@ -151,7 +270,7 @@ export function parseSalonDeposit(input: string, readPayer: (name: string) => st
 
 export function parseBusinessEntry(input: string, readPayer: (name: string) => string | undefined, opts?: { receiptNeedsConfirmation?: boolean }): ParsedAction | undefined {
   const bruto = input.trim()
-    .replace(/^(?:(?:e|eu|é|eh|tipo)\s+)+(?=(?:vendi|comprei|paguei|gastei|fiz|atendi)\b)/i, '')
+    .replace(/^(?:(?:e|eu|é|eh|tipo|j[áa])\s+)+(?=(?:vendi|comprei|paguei|gastei|fiz|atendi)\b)/i, '')
     .replace(/\s+n[ée][,.!]*$/i, '')
   const cada = normalizeNumberWords(bruto).text.match(SALAO_CADA)
   if (cada && SALAO_CONTAGEM.test(normalizeName(cada[3]).replace(/\s+(?:hoje|ontem|anteontem)$/, ''))) {
@@ -165,6 +284,12 @@ export function parseBusinessEntry(input: string, readPayer: (name: string) => s
     }
   }
   const text = bruto.replace(SALAO_FORMA_DE_PAGAMENTO, '')
+  const deposit = text.replace(/[.,;!]+$/, '').replace(/\s+e\s*$/i, '').trim().match(SALON_DEPOSIT_CANONICAL)
+  if (deposit) {
+    const amount = parseMoney(deposit[1])
+    if (amount > 0) return { kind: 'income', amount, description: 'Sinal', origin: deposit[3] ? readPayer(deposit[3]) : undefined,
+      category: /^de\b/i.test(deposit[2]) ? BUSINESS_CATEGORIES.service : 'outros-in' }
+  }
   const normalized = normalizeName(text)
   const service = parseBusinessServiceUnit(normalized)
   if (service) return service

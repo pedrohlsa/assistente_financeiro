@@ -12,6 +12,7 @@ import { brDate, dateInAnswer, dateLabel, findDate } from './dates'
 import { explicitSpokenPayer, extractOrigins, looksLikeQuestion, revisedAction } from './clauses'
 import { normalizeName } from '../utils/text'
 import { guessCategory } from '../data/categories'
+import { describeAction } from '../services/nlp'
 import { COMPOUND_DURATION, elapsedMinutes, spokenClock } from './semantic/clock'
 
 const NUMBER = String.raw`(\d+(?:[.,]\d+)*)(?!\d|[.,]\d)`
@@ -213,6 +214,7 @@ function reviseContrast(action: ParsedAction, text: string, caps: AssistantCapab
   const date = findDate(affirmed, today)
   if (date?.kind === 'date' && affirmed.slice(date.end).trim() === ''
     && /^(?:(?:no|na|em)\s+)?$/i.test(affirmed.slice(0, date.start))) {
+    if (caps.profile === 'autonomo' && action.kind === 'card-payment') return { ...action, date: date.date }
     return revisedAction(action, date.text, today)
   }
 
@@ -1072,18 +1074,43 @@ function parseCorrectionWithMarker(
 
   // Data: "era ontem, não hoje"
   const d = findDate(message, today)
-  if (d && d.kind === 'date' && /\b(?:era|foi|na verdade|corrige|troca|muda)\b/.test(t)) {
-    const target = resolveTarget(t, remaining)
-    const ids = target && 'id' in target ? [target.id] : remaining.map(p => p.id)
-    for (const id of ids) {
-      const p = remaining.find(x => x.id === id)
-      if (!p) continue
-      const was = (p.action as any).date
-      if (was === d.date) continue
-      plan.edits.push({ id, field: 'date', value: d.date, was })
-      touched = true
+  if (d?.kind === 'date') {
+    const hasCardPayment = caps.profile === 'autonomo' && remaining.some(item => item.action.kind === 'card-payment')
+    const before = hasCardPayment ? normalizeName(message.slice(0, d.start)) : ''
+    const after = hasCardPayment ? normalizeName(message.slice(d.end)).replace(/[.!?]+$/, '').trim() : ''
+    const named = hasCardPayment && !after && before.match(/^(?:(?:e|mas)\s+)?(?:o\s+)?pagamento(?:\s+da\s+fatura)?\s+d[aoe]\s+(.+?)\s+(?:era|foi)(?:\s+(?:em|n[ao]))?$/)?.[1]
+    const shortCard = hasCardPayment && /^(?:foi|era)?$/.test(before)
+      && caps.cardNames.find(name => normalizeName(name) === after.replace(/^(?:o|a|do|da)\s+/, ''))
+    const paymentCard = named || (shortCard && normalizeName(shortCard))
+    const bareDate = hasCardPayment && !after && /^(?:foi|era)$/.test(before)
+    if ((paymentCard || bareDate) && message.includes('?')) return null
+    const paymentItems = paymentCard ? remaining.filter(({ action }) =>
+      action.kind === 'card-payment' && normalizeName(action.cardName) === paymentCard) : undefined
+    if (paymentItems && paymentItems.length !== 1) {
+      plan.ambiguous = { question: 'Qual pagamento de fatura da proposta você quer corrigir? Diga o cartão e o mês do vencimento.' }
+      return plan
     }
-    if (touched) plan.summary.push(`Ajustei a data para ${d.label}.`)
+    const dated = bareDate ? remaining.filter(({ action }) => 'date' in action) : []
+    if (dated.length > 1) {
+      plan.ambiguous = { field: 'pending-correction', question: 'Qual item da proposta aconteceu ' + d.label + '?',
+        options: dated.map((item, index) => ({ value: String(index + 1), label: (index + 1) + '. ' + describeAction(item.action),
+          actions: remaining.map(other => other.id === item.id ? { ...other.action, date: d.date } as ParsedAction : other.action) })),
+      }
+      return plan
+    }
+    if (paymentCard || /\b(?:era|foi|na verdade|corrige|troca|muda)\b/.test(t)) {
+      const target = paymentItems?.[0] || dated[0] || resolveTarget(t, remaining)
+      const ids = target && 'id' in target ? [target.id] : remaining.map(p => p.id)
+      for (const id of ids) {
+        const p = remaining.find(x => x.id === id)
+        if (!p) continue
+        const was = (p.action as any).date
+        if (was === d.date) continue
+        plan.edits.push({ id, field: 'date', value: d.date, was })
+        touched = true
+      }
+      if (touched) plan.summary.push(`Ajustei a data para ${d.label}.`)
+    }
   }
 
   // Categoria: "muda pra lazer", "coloca em lazer", "a categoria é lazer", "era

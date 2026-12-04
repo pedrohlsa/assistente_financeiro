@@ -15,6 +15,8 @@ import type { EditableTxField } from './editSaved'
 import { readWorkHoursEdit, readWorkMeasureEdit } from './editWorkHours'
 import { answerBillDueStatement, answerFutureDailyGoal, answerPerDayProjection, answerPerDayTarget, answerStatedDailyGoal } from './perDayTarget'
 import { answerRentVsOwn } from './rentVsOwnQuestion'
+import { readBusinessQuote, readBusinessSignalEstimate } from './businessQuote'
+import { answerBusinessReceiptCheck } from './businessReceiptQuery'
 import { answerGoalFitQuestion, goalNamedIn, resolveGoalReference } from './goalFitQuestion'
 import { goalInFocus, rememberGoal } from './conversation/focus'
 import { goalDeadlineFromMonths, goalFeasibility, goalPaceMessage, monthYearLabel } from '../services/goalFeasibility'
@@ -23,14 +25,14 @@ import { answerWorldFact } from './worldFacts'
 import { answerSimpleArithmetic } from './arithmetic'
 import { answerFuelForDistance } from './fuelTrip'
 import { editBlockReason, findGoalByExactName } from './execute'
-import { matchInvoiceChoice, prepareInvoicePayments } from './invoicePayment'
+import { matchInvoiceChoice, prepareInvoicePayments, readQuotedInvoicePayment } from './invoicePayment'
 import { BILL_REMAINDER_PROMISE, fixedBillPartAction, fixedBillRemaining, readFixedBillPart } from './fixedBillParts'
 import type {
   AssistantCandidateAction, AssistantCapabilities, AssistantClarification,
   AssistantDiagnostics, AssistantErrorCode, AssistantResponse, AssistantUnresolvedClause, PendingRideOffer,
 } from './contracts'
 import { ASSISTANT_CONTRACT_VERSION, MAX_ACTIONS_PER_BATCH, actionSpec, errorMessage, isValidationFailure, validateAction } from './contracts'
-import { PEDE_APAGAR, analyzeMessage, appAntesDoValor, contestsProposal, datesMentioned, declaresIntention, financialEventActions, isRefundInflow, looksLikeQuestion, looksLikeRetraction, looksNegated, looksPast, looksRecurring, normalizeAmountContrast, segment, speechForCommands, weekdayChoiceWord } from './clauses'
+import { PEDE_APAGAR, analyzeMessage, appAntesDoValor, contestsProposal, datesMentioned, declaresIntention, financialEventActions, isRefundInflow, looksLikeQuestion, looksLikeRetraction, looksNegated, looksPast, looksRecurring, normalizeAmountContrast, readSettledSalonService, segment, speechForCommands, spokenPayerName, weekdayChoiceWord } from './clauses'
 import { categoryDilemma, outOfPatternWarning, withLearnedCategory, withLearnedSpelling } from './learning'
 import { explainRequest } from './explain'
 import { answerConversation, gastoEntreDois, isFocusFresh, looksLikeFollowUp } from './conversation'
@@ -46,11 +48,11 @@ import { parseTypedPairs } from './semantic/pairs'
 import { clampMessage, describeRepairs, normalizeDriverShorthand, repairStructuralTypos, stripFillers } from './semantic/normalize'
 import { elapsedMinutes, readDatedShiftWork, readShiftPause, spokenClock } from './semantic/clock'
 import { continueRideOffer, interpretRideOffer, reviseRideOffer } from './rideOffer'
-import { reconcileSpokenTotals } from './spokenTotals'
+import { readQuotedUtilityPayment, reconcileSpokenTotals } from './spokenTotals'
 import { hasRideSettlementVerb, partialRidePayoutChoice, readExpectedRidePayout, readPartialRidePayout, readPayoutDatePart, readPlatformPayout, readRideDebt, readRideDebtAfterActivity, readRidePayoutApp, readReceiptOfExpectedTotal, readRideReportThenReceipt, readRideSettlement, readRideWallet, readShiftWithUnpaidPayout, ridePayoutPlatformName } from './platformPayout'
 import { answerNamedCardDue, isCardDeclineFollowUp, normalizeGrocerySpend, normalizeInstallmentSpend, normalizeShortInstallments, normalizeTelegraphicCardSpend, normalizeTelegraphicGroceryCard, readNumberedMarketExpense, readUnexecutedCardSpend, separateMarketCashFromCredit, spokenMarketName, spokenPurchaseCardName } from './autonomoPurchases'
-import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAdvancedRent, readAutonomoRentStatement, readDatedRentPair, readRefundableRentDeposit } from './autonomoRent'
-import { respostaDeChegada } from './arrival'
+import { answerAutonomoRent, answerRemainingRent, answerRentAmountQuestion, answerTenantPromise, answerUnreceivedRent, incompleteRentArrival, normalizeReceiptAfterDelay, readAdvancedRent, readAutonomoRentStatement, readDatedRentPair, readKnownDatedRentReceipt, readMixedDatedRent, readRefundableRentDeposit } from './autonomoRent'
+import { respostaDeChegada, respostaDeChegadaDeAluguel } from './arrival'
 import { cardLimits } from '../services/cards'
 import { readCardTalk } from './cardTalk'
 import { readSalonDeposit } from './salonDeposit'
@@ -61,7 +63,7 @@ import { classifyLocalDecision } from './semantic/confidence'
 import { modalidadeExplicita, planoContradizModalidade } from './semantic/modality'
 import { semAlegacaoDeExecucao } from './claims'
 import { composeAnswer, explainQueryResult, isQueryFailure, runPlannedQuery, runQuery, validateQueryPlan } from './query'
-import { looksLikeDataQuestion, normalizeQuery, PAYER_PRONOUN_QUERY, planQuery } from './query/parse'
+import { looksLikeDataQuestion, normalizeQuery, PAYER_PRONOUN_QUERY, planPendingRent, planQuery } from './query/parse'
 import { namedCalendarWeek, parsePeriod, weekdayInCalendarWeek } from './query/period'
 import { rememberQuery } from './conversation'
 import type { RepairedText } from './semantic/normalize'
@@ -75,7 +77,7 @@ import { findGoalByName, planAssistantActions } from './execute'
 import { answerPastDriverBalance, askAssistant, ehDiaParado, listaDeLancamentos, normalizeQuestion, respostaDeCorridasAMais, respostaDeMetaCitada } from '../services/ai'
 import { contaDeclarada, perguntaDeFatura, perguntaNominal } from './cashQuestions'
 import { buildCapabilities } from './capabilities'
-import { describeAction, META_OUTRA, NEXT_RIDE_DISTANCE, SAQUE, partesDoDia, totalComDoisPontos } from '../services/nlp'
+import { describeAction, META_OUTRA, NEXT_RIDE_DISTANCE, SAQUE, normalizeBusinessDeposit, partesDoDia, totalComDoisPontos } from '../services/nlp'
 import { isBusiness, isDriver, findPossibleDuplicate, defaultIncomeCategory } from '../services/profile'
 import { catById, guessCategory, usableCategories } from '../data/categories'
 import { addDays, fmtBRL, fmtHours, fmtNum, fromISO, MESES_PT_BR, nowPaymentTime, nowTime, parseMoney, todayISO, toISO, uid } from '../utils/format'
@@ -877,6 +879,13 @@ function answerQuestions(
   const answered: AnalyzedClause[] = []
   let focus: ConversationFocus | undefined
   let rideClarification: AssistantClarification | undefined
+  const rentalOrigins = new Set(state.settings.profile === 'autonomo' ? candidates.flatMap(({ action }) => {
+    if (action.kind === 'income' && action.category === 'aluguel' && action.origin) return [action.origin]
+    if (action.kind !== 'recurring-confirm') return []
+    const rent = state.recurring.find(item => item.id === action.recurringId && item.kind === 'income' && item.category === 'aluguel')
+    return rent ? [rent.origin || rent.name.replace(/^aluguel\s+(?:d[ao]\s+)?/i, '')] : []
+  }) : [])
+  const rentalOrigin = rentalOrigins.size === 1 ? [...rentalOrigins][0] : undefined
   for (const q of questions) {
     const nextRide = candidates.some(c => c.action.kind === 'income' && c.action.description === 'Corrida')
       ? q.text.replace(NEXT_RIDE_DISTANCE, 'outra corrida') : q.text
@@ -922,8 +931,8 @@ function answerQuestions(
     // registro, quem responde é o turno normal, que lê a mensagem toda; e um
     // fragmento ("minha reserva tá em | quanto") virava "Total gasto este mês".
     const usaConsulta = candidates.length > 0 && pergunta.trim().split(/\s+/).length >= 3
-    const real = respostaLocal(state, pergunta, today, usaConsulta, message)
-    const comRegistro = candidates.length ? respostaLocal(projected, pergunta, today, usaConsulta, message) : real
+    const real = respostaLocal(state, pergunta, today, usaConsulta, message, rentalOrigin)
+    const comRegistro = candidates.length ? respostaLocal(projected, pergunta, today, usaConsulta, message, rentalOrigin) : real
     if (!comRegistro) continue
     // Regra 27: o número que conta com o registro ainda não confirmado é
     // hipotético. "Qual meu saldo" mostrava o saldo já descontado como se fosse
@@ -1283,8 +1292,12 @@ function answerPairedHistory(state: AppState, question: string, today: string): 
  * sobrou esse mês?" respondia só "se você confirmar, saem R$ 50".
  */
 function respostaLocal(
-  state: AppState, pergunta: string, today: string, usaConsulta: boolean, message = pergunta,
+  state: AppState, pergunta: string, today: string, usaConsulta: boolean, message = pergunta, rentalOrigin?: string,
 ): { text: string; focus?: ConversationFocus } | null {
+  if (state.settings.profile === 'autonomo') {
+    const rent = answerRemainingRent(state, message !== pergunta ? pergunta.replace(/\s+e\s*$/i, '') : pergunta, today, rentalOrigin)
+    if (rent) return { text: rent }
+  }
   const groupedDays = answerListedDays(state, pergunta, today)
   if (groupedDays) return { text: groupedDays }
   const conv = usaConsulta ? answerConversation(state, pergunta, { today }) : null
@@ -1378,6 +1391,56 @@ function pendingWorkAnswer(message: string, pending: OrchestratorInput['pending'
   return values.length ? `Na proposta, você informou ${detail}.` : `${missing} na proposta.`
 }
 
+function pendingInvoiceDetails(input: OrchestratorInput, caps: AssistantCapabilities, today: string): string | undefined {
+  const choice = input.pendingClarification?.field === 'invoice-reference' ? input.pendingClarification : undefined
+  if (input.draft || (input.pendingClarification && !choice)) return undefined
+  const pending = input.pending || []
+  const payments = pending.filter(item => item.action.kind === 'card-payment')
+  const offered = (choice?.options || []).flatMap(option => option.actions || [])
+    .filter((action): action is Extract<ParsedAction, { kind: 'card-payment' }> => action.kind === 'card-payment')
+  if (!payments.length && !offered.length) return undefined
+
+  const text = normalizeQuery(input.message).replace(/^(?:e\s+)?/, '').replace(/[?!.]+$/, '').trim()
+  const named = text.match(/^qual\s+(?:o\s+)?valor\s+d[ao]\s+(.+?)\s+(?:que\s+(?:voce\s+)?propos|na\s+proposta)$/)
+  const card = named && caps.cardNames.find(name => normalizeName(name) === named[1])
+  const simple = text.match(/^(?:qual\s+(?:(?:era|foi|e)\s+)?(?:(?:o|a)\s+)?|que\s+)(valor|data|dia|cartao)(?:\s+(?:esta|ficou|(?:voce\s+)?colocou))?(?:\s+(?:na|nessa|nesta)\s+proposta)?$/)
+  const mentionsPayment = /^(?:quanto\s+da\s+fatura\s+(?:eu\s+)?coloquei|quanto\s+de\s+pagamento\s+ficou\s+pendente\s+de\s+confirmacao|confere\s+o\s+valor\s+do\s+pagamento\s+da\s+fatura)$/.test(text)
+  const field = card || mentionsPayment ? 'valor' : simple?.[1]
+  if (!field) return undefined
+  if (choice && offered.length) {
+    if (field === 'cartao') return 'Ainda falta escolher o cartão e o mês de vencimento.'
+    const options = card ? offered.filter(action => normalizeName(action.cardName) === normalizeName(card)) : offered
+    if (!options.length) return 'Não há opção de pagamento do ' + card + ' nessa lista.'
+    if (field === 'data' || field === 'dia') {
+      const dates = [...new Set(options.map(action => action.date))]
+      return dates.length === 1 && dates[0] ? 'A data informada para o pagamento é ' + brDate(dates[0]) + '.'
+        : 'A data do pagamento ainda precisa ser confirmada.'
+    }
+    const amounts = [...new Set(options.map(action => action.amount ?? action.expectedPending))]
+    return amounts.length === 1 && amounts[0] !== undefined ? 'O valor do pagamento nas opções é ' + fmtBRL(amounts[0]) + '.'
+      : 'O valor do pagamento depende da fatura escolhida.'
+  }
+  const items = card ? payments.filter(({ action }) => action.kind === 'card-payment' && normalizeName(action.cardName) === normalizeName(card))
+    : mentionsPayment || field === 'cartao' ? payments : pending
+  if (!items.length) return 'Não há nenhum pagamento do ' + card + ' na proposta.'
+  if (items.length > 1) {
+    return 'Qual item da proposta quer conferir? ' + items.map(({ action }) => describeAction(action)).join(' ou ') + '?'
+  }
+  const [{ action }] = items
+  if (action.kind !== 'card-payment') return undefined
+  const bill = action.cardName ? 'do ' + action.cardName : 'da fatura'
+  if (field === 'cartao') return action.cardName
+    ? 'O cartão do pagamento na proposta é ' + action.cardName + '. O registro aguarda confirmação.'
+    : 'O cartão do pagamento ainda precisa ser informado na proposta.'
+  if (field === 'dia' || field === 'data') {
+    return 'Na proposta, a data do pagamento ' + bill + ' é ' + brDate(action.date || today) + '. O registro aguarda confirmação.'
+  }
+  const amount = action.amount ?? action.expectedPending
+  return amount !== undefined
+    ? 'Na proposta, o pagamento ' + bill + ' é de ' + fmtBRL(amount) + '. O registro aguarda confirmação.'
+    : 'O valor do pagamento ' + bill + ' ainda precisa ser informado na proposta.'
+}
+
 async function previewPendingQuery(input: OrchestratorInput, today: string): Promise<OrchestratorOutput | undefined> {
   if (input.pendingClarification || input.draft) return undefined
   const answer = (reply: string, focus = input.focus): OrchestratorOutput => ({ draft: null, keepPending: true, focus,
@@ -1443,7 +1506,8 @@ async function previewPendingQuery(input: OrchestratorInput, today: string): Pro
   // e a consulta escolhiam o caminho pela grafia ("quanto" × "qnto foi o
   // gasto") e a mesma pergunta saía com dois textos.
   const read = (state: AppState) => reuse ? composeAnswer(runQuery(state, queryPlan!, today))
-    : compareRideApps(state, scopedQuestion!, today) || (() => {
+    : (state.settings.profile === 'autonomo' ? answerRemainingRent(state, scopedQuestion!, today) : undefined)
+    || compareRideApps(state, scopedQuestion!, today) || (() => {
       const conv = answerConversation(state, scopedQuestion!, { today })
       return conv?.kind === 'query' && !conv.focus?.lastQuery?.empty ? conv.reply : undefined
     })() || respostaLocal(state, scopedQuestion!, today, true)?.text
@@ -2907,6 +2971,50 @@ function keepPendingClarification(input: OrchestratorInput, clarification: Assis
     response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: [], unresolved: [], reply, clarification } }
 }
 
+async function prepareBusinessDepositAmount(input: OrchestratorInput, deposit: Exclude<ReturnType<typeof normalizeBusinessDeposit>, string>): Promise<OrchestratorOutput> {
+  const date = deposit.dateText ? findDate(deposit.dateText, input.today || todayISO()) : null
+  const draft = newDraft({ partial: { ...deposit.partial, date: date?.kind === 'date' ? date.date : undefined },
+    missing: date && date.kind !== 'date' ? ['date', 'amount'] : ['amount'],
+  }, input.message, buildCapabilities(input.state))
+  const [field] = draft.missingFields
+  const question = field.field === 'amount' ? 'Qual foi o valor do sinal que entrou, em reais e centavos?' : field.question
+  const current = deposit.rest ? await orchestrate({ ...input, message: deposit.rest }) : undefined
+  const before = input.pending || []
+  const after = (current?.response.actions || []).filter(c => !before.some(previous => previous.id === c.id))
+  draft.companion = { before: before.map(c => c.id), after: after.map(c => c.id) }
+  if (current?.response.mode === 'clarify') {
+    return { ...current, response: { ...current.response, reply: `${question}\n\n${current.response.reply}` } }
+  }
+  return { draft, focus: current?.focus || input.focus, keepPending: true,
+    response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'clarify', engine: 'local', actions: after.length ? [...before, ...after] : [],
+      unresolved: current?.response.unresolved || [], reply: [current?.response.reply, question].filter(Boolean).join('\n\n'),
+      clarification: { field: field.field, question, options: field.options } } }
+}
+
+async function utilityPaymentReply(input: OrchestratorInput, payment: NonNullable<ReturnType<typeof readQuotedUtilityPayment>>): Promise<OrchestratorOutput> {
+  const current = payment.text ? await orchestrate({ ...input, message: payment.text }) : undefined
+  const reply = [payment.note || payment.question, current?.response.reply].filter(Boolean).join('\n\n')
+  const draft = current ? current.draft : (input.draft && isDraftFresh(input.draft) ? input.draft : null)
+  if (current?.response.mode === 'clarify') return { ...current, response: { ...current.response, reply } }
+  const clarification = input.pendingClarification || (payment.question ? {
+    field: payment.questionField || 'amount', question: payment.question, pendingPaymentText: payment.pendingPaymentText,
+  } : undefined)
+  if (clarification) {
+    return { draft, focus: current?.focus || input.focus, keepPending: true,
+      response: { version: ASSISTANT_CONTRACT_VERSION, engine: 'local', mode: 'clarify', clarification,
+        reply: input.pendingClarification ? `${reply}\n\n${clarification.question}` : reply,
+        actions: current?.response.actions || [], unresolved: current?.response.unresolved || [] } }
+  }
+  if (current) {
+    if (payment.answeredBalance && current.response.mode === 'propose_actions') {
+      return { ...current, response: { ...current.response, mode: 'answer_and_actions', reply } }
+    }
+    return { ...current, response: { ...current.response, reply } }
+  }
+  return { draft, keepPending: true, focus: input.focus,
+    response: { version: ASSISTANT_CONTRACT_VERSION, engine: 'local', mode: 'answer', actions: [], unresolved: [], reply } }
+}
+
 function listedHomes(text: string): string[] {
   const names = text.trim().replace(/^casas\s+/i, '').split(/,\s*(?:e\s+)?|\s+(?:e|mais)\s+/)
     .map(item => item.match(/^(?:(?:da|a)\s+)?(?:casa\s+)?(\d{1,4})$/)?.[1])
@@ -3228,6 +3336,7 @@ function proposeDatedActions(input: OrchestratorInput, actions: ParsedAction[], 
   const dueText = input.pendingClarification?.purchaseDueText
   let dueDraft: AssistantDraft | undefined
   const partesNoRelato = actions.filter(a => a.kind === 'income').length
+  const partesDeAluguel = caps.profile === 'autonomo' ? actions.filter(a => a.kind === 'income' && a.category === 'aluguel').length : 0
   const candidates = actions.flatMap(raw => {
     const validated = validateAction(actionForProfile(raw, caps, input.message), caps, today)
     if (isValidationFailure(validated)) {
@@ -3251,7 +3360,8 @@ function proposeDatedActions(input: OrchestratorInput, actions: ParsedAction[], 
     // Dois recebimentos do mesmo aluguel no mesmo relato ("900 ontem e 30
     // hoje"): cada um é uma parte. Perguntar duas vezes descartava os dois.
     const pergunta = 'clarification' in fixed ? fixed.clarification : undefined
-    const parte = pergunta?.field === 'recurring-partial' && partesNoRelato > 1
+    const partes = partesDeAluguel && action.kind === 'income' && action.category === 'aluguel' ? partesDeAluguel : partesNoRelato
+    const parte = pergunta?.field === 'recurring-partial' && partes > 1
       ? pergunta.options?.find(o => o.value === 'parte')?.actions : undefined
     if (parte?.length) {
       if (!notes.includes(PARTES_NOTA)) notes.push(PARTES_NOTA)
@@ -3880,7 +3990,68 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     .replace(/⛽\uFE0F?/gu, ' gasolina ')
     .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]+/gu, ' ').replace(/\s{2,}/g, ' ').trim()
   if (autoCorrigida && autoCorrigida !== input.message) input = { ...input, message: autoCorrigida }
+  if (isBusiness(input.state.settings)) {
+    const receiptToday = input.today || todayISO()
+    const estimate = readBusinessSignalEstimate(input.message)
+    const readReceipt = (state: AppState) => estimate || answerBusinessReceiptCheck(state, input.message, receiptToday, spokenPayerName)
+    const receiptCheck = readReceipt(input.state)
+    if (receiptCheck?.independent) {
+      const turn = await orchestrate({ ...input, message: receiptCheck.independent })
+      const reply = receiptCheck.reply + '\n\n' + turn.response.reply
+      if (turn.response.mode === 'propose_actions') {
+        return { ...turn, response: { ...turn.response, mode: 'answer_and_actions', reply } }
+      }
+      return { ...turn, response: { ...turn.response, reply } }
+    }
+    if (receiptCheck) {
+      const draft = isDraftFresh(input.draft) ? input.draft : null
+      const clarification = input.pendingClarification
+      if (clarification) {
+        return { ...keepPendingClarification(input, clarification, receiptCheck.reply + '\n\n' + clarification.question), draft }
+      }
+      return withPendingAnswer(input, { draft, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: receiptCheck.reply },
+      }, receiptToday, state => readReceipt(state)?.reply)
+    }
+    const canReadNewReceipt = !input.pendingClarification && !input.draft
+    const settled = canReadNewReceipt ? readSettledSalonService(input.message, input.today || todayISO()) : undefined
+    const message = settled ? (settled.note ? input.message : settled.text || input.message) : canReadNewReceipt
+      ? normalizeBusinessDeposit(input.message, spokenPayerName) : input.message
+    if (typeof message !== 'string') return prepareBusinessDepositAmount(input, message)
+    if (message !== input.message) input = { ...input, message }
+    else {
+      const quote = settled?.note ? { reply: settled.note, independent: settled.text } : readBusinessQuote(input.message)
+      if (quote?.independent) {
+        const turn = await orchestrate({ ...input, message: quote.independent })
+        return { ...turn, response: { ...turn.response, reply: `${quote.reply}\n\n${turn.response.reply}` } }
+      }
+      if (quote) {
+        const draft = input.draft && isDraftFresh(input.draft) ? input.draft : null
+        const clarification = input.pendingClarification
+        if (clarification) return { ...keepPendingClarification(input, clarification, `${quote.reply}\n\n${clarification.question}`), draft }
+        return { draft, keepPending: true, focus: input.focus,
+          response: { version: ASSISTANT_CONTRACT_VERSION, engine: 'local', mode: 'answer', actions: [], unresolved: [], reply: quote.reply } }
+      }
+    }
+  }
   if (input.state.settings.profile === 'autonomo') {
+    const utility = readQuotedUtilityPayment(input.message, input.today || todayISO())
+    if (utility?.text && !utility.note && !utility.question) input = { ...input, message: utility.text }
+    else if (utility) return utilityPaymentReply(input, utility)
+    const payment = readQuotedInvoicePayment(input.state, input.message, input.today || todayISO())
+    if (payment?.note && payment.text) {
+      const turn = await orchestrate({ ...input, message: payment.text })
+      return { ...turn, response: { ...turn.response, reply: payment.note + '\n\n' + turn.response.reply } }
+    }
+    if (payment?.note) {
+      const draft = isDraftFresh(input.draft) ? input.draft : null
+      const clarification = input.pendingClarification
+      if (clarification) return { ...keepPendingClarification(input, clarification, payment.note + '\n\n' + clarification.question), draft }
+      return { draft, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: payment.note },
+      }
+    }
+    if (payment?.text) input = { ...input, message: payment.text }
     // "Casa dois e mil e duzentos" são um identificador e um valor.
     const homes = input.message.replace(/(\bd[ao]\s+casa\s+)(dois|tr[eê]s|quatro|cinco|seis|sete|oito|nove)(?=\s*(?:[.,;!?]|$)|\s+(?:e|hoje|hj|ontem|anteontem|no|via)\b)/gi,
       (match, origin: string, spoken: string) => {
@@ -4215,6 +4386,11 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   const semTotalDito = input.pendingClarification ? input.message : partesDoDia(totalComDoisPontos(input.message))
   if (semTotalDito !== input.message) input = { ...input, message: semTotalDito }
   const caps = buildCapabilities(input.state)
+  if (caps.profile === 'autonomo' && /\balugue(?:l|is)\b/i.test(input.message)) {
+    // Mantém a pergunta abreviada separada do registro que veio junto.
+    const message = input.message.replace(/\b(?:qnt[oa]?|qto)(?=\s+(?:que\s+)?(?:ainda\s+)?falta\b)/gi, 'quanto')
+    if (message !== input.message) input = { ...input, message }
+  }
   if (isBusiness(caps) && !input.pendingClarification && !input.draft) {
     const sinal = readSalonDeposit(input.state, input.message, today)
     if (sinal) {
@@ -4255,6 +4431,46 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
   const declined = caps.profile === 'autonomo' ? handleDeclinedCardFollowUp(input) : undefined
   if (declined) return declined
   if (caps.profile === 'autonomo') {
+    const invoiceDetails = pendingInvoiceDetails(input, caps, today)
+    if (invoiceDetails) {
+      const clarification = input.pendingClarification
+      if (clarification?.field === 'invoice-reference') {
+        return keepPendingClarification(input, clarification, invoiceDetails + '\n\n' + clarification.question)
+      }
+      return { draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: invoiceDetails },
+      }
+    }
+    // Perguntar quais aluguéis ficaram em aberto não responde à escolha de
+    // baixar ou registrar uma parte de um recebimento que está na tela.
+    if (planPendingRent(input.message, today)) {
+      const readList = (state: AppState) => answerConversation(state, input.message, { today })
+      const list = readList(input.state)
+      if (list?.kind === 'query') {
+        const existence = /^(?:e\s+)?(?:ainda\s+)?(?:tem|ha|existe[m]?)\s/.test(normalizeName(input.message))
+        const reply = existence && !list.focus.lastQuery?.empty ? 'Sim. ' + list.reply : list.reply
+        const draft = isDraftFresh(input.draft) ? input.draft : null
+        const clarification = input.pendingClarification
+        if (clarification) {
+          return { ...keepPendingClarification(input, clarification, `${reply}\n\n${clarification.question}`), draft, focus: list.focus }
+        }
+        return withPendingAnswer(input, { draft, focus: list.focus, keepPending: true,
+          response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply },
+        }, today, state => readList(state)?.reply)
+      }
+    }
+    const read = (state: AppState) => answerRemainingRent(state, input.message, today)
+    const remaining = read(input.state)
+    const parts = remaining ? segment(input.message, today) : []
+    // O segmentador pode cortar depois de «falta» em «falta quanto…».
+    if (remaining && (parts.length === 1 || (parts.length === 2 && /^faltam?$/i.test(parts[0].text.trim())))) {
+      const draft = input.draft && isDraftFresh(input.draft) ? input.draft : null
+      const clarification = input.pendingClarification
+      if (clarification) return { ...keepPendingClarification(input, clarification, `${remaining}\n\n${clarification.question}`), draft }
+      return withPendingAnswer(input, { draft, focus: input.focus, keepPending: true,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: remaining },
+      }, today, read)
+    }
     let nonEvent = readUnexecutedCardSpend(input.message, caps.cardNames, today)
     if (!nonEvent && answerUnreceivedRent(input.message)) {
       const [first] = segment(input.message, today)
@@ -4292,12 +4508,20 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     }
     if (advanced?.note) return { draft: null, keepPending: true, focus: input.focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: advanced.note } }
-    const read = (state: AppState) => respostaDeChegada(state, input.message, today) || answerAutonomoRent(state, input.message, today)
-      || answerRemainingRent(state, input.message, today) || answerNamedCardDue(state, input.message, today)
-    const answer = read(input.state)
-    if (answer) return withPendingAnswer(input, { draft: null, focus: input.focus,
+    const retomaAluguel = input.focus?.last === 'rent-arrival' && isFocusFresh(input.focus)
+    const readRent = (state: AppState) => respostaDeChegadaDeAluguel(state, input.message, today, retomaAluguel)
+    const rentArrival = readRent(input.state)
+    const read = rentArrival ? readRent : (state: AppState) => respostaDeChegada(state, input.message, today)
+      || answerAutonomoRent(state, input.message, today)
+      || answerNamedCardDue(state, input.message, today)
+    const answer = rentArrival || read(input.state)
+    const focus: ConversationFocus | undefined = rentArrival || retomaAluguel
+      ? { last: rentArrival ? 'rent-arrival' : undefined, updatedAt: Date.now(), lastGoal: input.focus?.lastGoal }
+      : input.focus
+    if (answer) return withPendingAnswer(input, { draft: null, focus,
       response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: answer },
     }, today, read)
+    if (retomaAluguel) input = { ...input, focus }
     const actualReceipt = normalizeReceiptAfterDelay(input.state, input.message, today)
     if (actualReceipt) return orchestrate({ ...input, message: actualReceipt })
     const [opening, following] = segment(input.message, today)
@@ -4331,8 +4555,34 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
     }
     const market = readNumberedMarketExpense(input.state, input.message, today)
     if (market) return proposeDatedActions(input, [market], caps, today)
-    const rentPair = readDatedRentPair(input.state, input.message, today)
-    if (rentPair) return proposeDatedActions(input, rentPair, caps, today)
+    const rentText = input.message.trimEnd()
+    const rentQuestion = rentText.endsWith('?')
+    const receiptText = rentQuestion ? rentText.replace(/\?+$/, '') : rentText
+    const mixed = readMixedDatedRent(input.state, receiptText, today)
+    if (mixed) {
+      const { cash, rent, expense } = mixed
+      if (rentQuestion && !expense) {
+        const read = (state: AppState) => {
+          const found = state.transactions.some(tx => tx.type === 'income' && tx.category === cash.category && tx.date === cash.date && tx.amount === cash.amount)
+          const source = cash.category === 'freelance' ? 'freela' : 'salário'
+          const cashLine = `${found ? 'Está registrado' : 'Não encontrei'} o recebimento de ${fmtBRL(cash.amount)} de ${source} em ${brDate(cash.date)}.`
+          return `${cashLine}\n\n${answerRentAmountQuestion(state, { kind: 'question', property: rent.origin, amount: rent.amount, dateText: rent.date }, today)}`
+        }
+        return withPendingAnswer(input, { draft: null, keepPending: true, focus: input.focus,
+          response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: read(input.state) },
+        }, today, read)
+      }
+      if (!rentQuestion) {
+        if (!expense) return proposeDatedActions(input, [cash, rent], caps, today)
+        const companion = await orchestrate({ ...input, message: expense, pending: undefined, remoteEnabled: false })
+        if (companion.response.mode === 'propose_actions' && !companion.response.unresolved.length
+          && companion.response.actions.every(item => item.action.kind === 'expense')) {
+          return proposeDatedActions(input, [cash, rent, ...companion.response.actions.map(item => item.action)], caps, today)
+        }
+      }
+    }
+    const rentPair = readDatedRentPair(input.state, receiptText, today)
+    if (rentPair && !rentQuestion) return proposeDatedActions(input, rentPair, caps, today)
     const rent = readAutonomoRentStatement(input.state, input.message, today)
     if (rent?.kind === 'receipt') {
       let output = await orchestrate({ ...input, message: rent.message })
@@ -4356,6 +4606,16 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
       return withPendingAnswer(input, { draft: null, keepPending: true, focus: input.focus,
         response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply } },
       today, readAmount)
+    }
+    const knownReceipt = rentPair ? undefined : readKnownDatedRentReceipt(input.state, receiptText, today)
+    if (knownReceipt && !rentQuestion) return proposeDatedActions(input, [knownReceipt], caps, today)
+    const queriedReceipts = rentQuestion && (rentPair || (knownReceipt ? [knownReceipt] : undefined))
+    if (queriedReceipts) {
+      const read = (state: AppState) => queriedReceipts.map(({ amount, date, origin }) =>
+        answerRentAmountQuestion(state, { kind: 'question', property: origin, amount, dateText: date }, today)).join('\n\n')
+      return withPendingAnswer(input, { draft: null, keepPending: true, focus: input.focus,
+        response: { version: ASSISTANT_CONTRACT_VERSION, mode: 'answer', engine: 'local', actions: [], unresolved: [], reply: read(input.state) },
+      }, today, read)
     }
   }
   if (!caps.isDriver && !input.draft && !input.pendingClarification) {
@@ -5119,7 +5379,9 @@ async function orchestrateCore(entradaBruta: OrchestratorInput): Promise<Orchest
           }
           validated.push(checked.action)
         }
-        const previous = financialEvent || fixedBillChoice || fixedBillLink || invoiceChoice || amountChoice || directionChoice ? input.pending || [] : []
+        const keepsRentalCompanions = caps.profile === 'autonomo' && pc.field === 'recurring-partial'
+        const previous = financialEvent || fixedBillChoice || fixedBillLink || invoiceChoice || amountChoice || directionChoice
+          || keepsRentalCompanions ? input.pending || [] : []
         if (fixedBillChoice && validated.length === 1 && validated[0].kind === 'recurring-confirm') {
           const link = recurringLinkChoice(input.state, validated[0], today)
           if (link) return {

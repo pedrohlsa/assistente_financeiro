@@ -22624,6 +22624,1289 @@ export async function runAdversarialReal(): Promise<AdversarialResult[]> {
       && a2[0]?.amount === 90 && a2[0].origin === 'Ana' && a3[0]?.amount === 60 && a3[0].origin === 'Ana Paula Silva'))
   }
 
+  // PAX — uma venda aprovada no cartão permanece fora do caixa enquanto o repasse não chega.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const say = (message: string, prior?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: prior?.response.actions,
+        pendingClarification: prior?.response.mode === 'clarify' ? prior.response.clarification : undefined,
+        draft: prior?.draft ?? undefined, focus: prior?.focus })
+    const cases = [
+      'vendi 200 de produtos ontem no cartão com taxa de 12 ainda não caiu',
+      'vendi 200 de produtos no cartão ontem com taxa de 12 ainda não caiu',
+      'vendi duzentos de produtos no cartão hj e a maquininha ainda não depositou',
+      'vendi 200 no crédito ontem mas ainda não recebi nada',
+      'vendi 200 no cartão mas ainda não vi o valor na conta',
+      'vendi 200 no cartão mas ainda n caiu na minha conta',
+      'vendi 200 no cartão o valor não entrou',
+      'vendi cento e oitenta e oito e cinquenta de produtos ontem no cartão repasse pendente',
+      'passei 200 de venda na maquininha ontem e o repasse ainda não caiu',
+      'faturei 200 de atendimentos no crédito mas ainda não entrou nada',
+      'a ana pagou 200 no cartão ontem o repasse só cai segunda',
+      'a ana pagou 200 pela extensão de cílios no crédito e a operadora ainda não repassou',
+      'vendi 200 no cartão ontem e ainda não apareceu o valor na conta',
+    ]
+    for (const [i, message] of cases.entries()) {
+      const turn = await say(message)
+      out.push(result(`PAX-cartao-em-repasse-${i}`, { message, turn }, 'Repasse pendente, sem entrada nem saída',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && /repasse.*pendente/i.test(turn.response.reply)
+        && state.transactions.length === 0))
+    }
+    const mixed = [
+      ['vendi 200 no cartão ainda não caiu e gastei 30 com cola', 'expense', 30, 'material-produtos', today],
+      ['vendi 200 no cartão ainda não caiu e recebi 40 por um atendimento no pix', 'income', 40, 'atendimentos', today],
+      ['vendi 200 no cartão ontem ainda não caiu o repasse e paguei 12 de taxa da maquininha à parte', 'expense', 12, 'despesas-salao', yesterday],
+    ] as const
+    for (const [i, [message, kind, amount, category, date]] of mixed.entries()) {
+      const turn = await say(message)
+      const action = turn.response.actions[0]?.action
+      out.push(result(`PAX-cartao-em-repasse-companheiro-${i}`, { message, turn }, { kind, amount, date, category },
+        turn.response.mode === 'propose_actions' && turn.response.actions.length === 1 && /repasse.*pendente/i.test(turn.response.reply)
+        && action?.kind === kind && action.amount === amount && action.category === category && (action.date || today) === date))
+    }
+    const before = await say('comprei 30 de cola ontem')
+    const after = await say(cases[0], before)
+    out.push(result('PAX-cartao-em-repasse-mantem-proposta', { before, after }, 'Preserva a proposta anterior de compra enquanto aguarda o repasse',
+      before.response.actions.length === 1 && after.response.mode === 'answer' && after.response.actions.length === 0
+      && after.keepPending === true && /repasse.*pendente/i.test(after.response.reply)))
+    for (const message of ['vendi 200 no cartão e ainda não recebi o aluguel',
+      'vendi 200 no cartão e ainda não recebi o salário', 'vendi 200 no cartão e não entrou o pix da minha mãe',
+      'vendi 200 no cartão e até agora o pix de outro atendimento não caiu']) {
+      const turn = await say(message)
+      out.push(result(`PAX-cartao-em-repasse-outro-credito-${message}`, turn, 'A falta de outro crédito não afirma que o repasse do cartão está pendente',
+        !/repasse.*pendente/i.test(turn.response.reply)))
+    }
+    const purchase = await say('comprei 200 de material no cartão ontem ainda não caiu a cobrança')
+    out.push(result('PAX-cartao-em-repasse-compra-cartao', purchase, 'Compra no próprio cartão segue para os detalhes de pagamento',
+      purchase.response.mode === 'clarify' && purchase.response.clarification.field === 'installments'
+      && !/repasse.*pendente/i.test(purchase.response.reply)))
+  }
+
+  // NMA — execução do atendimento e promessa de pagar não confirmam a receita.
+  {
+    const today = todayISO()
+    const yesterday = addDays(today, -1)
+    const state = buildState({ profile: 'negocio' })
+    const say = (message: string, pending?: Parameters<typeof orchestrate>[0]['pending']) =>
+      orchestrate({ state, message, today, pending, remoteEnabled: false })
+    const cases = [
+      'fiz uma extensao de cilios por cento e oitenta ontem e a Ana ficou de pagar depois',
+      'fiz os cilios da bia ontem por 180 mas ela ficou de me pagar sexta',
+      'fiz a unha 60 da ana ontem ela disse que vai me pagar amanha',
+      'cliente ana prometeu pagar 180 da extensao de cilios na sexta',
+      'fiz uma manutencao de cilios por 180 e ela so paga sexta',
+      'fiz uma manutenção de cílios por 180 mas o cartão vai repassar sexta',
+      'atendi duas clientes por oitenta reais cada mas elas ficaram de pagar depois',
+      'fiz uma extensão 180 e ela falou que paga amanhã',
+    ]
+    for (const [i, message] of cases.entries()) {
+      const { response } = await say(message)
+      out.push(result(`NMA-ficou-de-pagar-${i}`, { message, response }, 'Atendimento com pagamento pendente, sem ação',
+        response.mode === 'answer' && response.actions.length === 0
+        && /recebimento.*pendente/i.test(response.reply) && state.transactions.length === 0))
+    }
+    const mixed = [
+      ['a ana ficou de me pagar 180 do cilios e paguei quarenta e dois e cinquenta de cola ontem', 'expense', 42.5, 'material-produtos', yesterday],
+      ['fiz uma extensao de cilios de 180 ontem e ela vai pagar depois e ja comprei 30 de cola ontem', 'expense', 30, 'material-produtos', yesterday],
+      ['fiz uma extensao de cilios de 180 mas ela vai pagar depois e recebi 45 de unha no pix hoje', 'income', 45, 'atendimentos', today],
+    ] as const
+    for (const [i, [message, kind, amount, category, date]] of mixed.entries()) {
+      const { response } = await say(message)
+      const action = response.actions[0]?.action
+      out.push(result(`NMA-ficou-de-pagar-e-outro-fato-${i}`, { message, response }, { kind, amount, category, date },
+        response.mode === 'propose_actions' && response.actions.length === 1 && /recebimento.*pendente/i.test(response.reply)
+        && action?.kind === kind && action.amount === amount && action.category === category && action.date === date))
+    }
+    const real = await say('fiz uma extensão de cílios por 180 e ela me pagou ontem')
+    const paid = real.response.actions[0]?.action
+    out.push(result('NMA-atendimento-pago', real, 'O atendimento pago continua sendo uma proposta de R$ 180',
+      real.response.mode === 'propose_actions' && real.response.actions.length === 1 && paid?.kind === 'income'
+      && paid.amount === 180 && paid.category === 'atendimentos' && state.transactions.length === 0))
+    const question = await say('se ela ficou de pagar 180 depois da extensao quanto recebi?')
+    out.push(result('NMA-pergunta-com-preco', question, 'Hipótese não propõe lançamento nem afirma uma pendência real',
+      question.response.actions.length === 0 && !/recebimento.*pendente/i.test(question.response.reply) && state.transactions.length === 0))
+    const purchase = await say('comprei 30 de cola ontem')
+    const continued = await say(cases[0], purchase.response.actions)
+    out.push(result('NMA-preserva-proposta', { purchase, continued }, 'O item que estava na tela continua confirmável',
+      purchase.response.actions.length === 1 && continued.response.actions.length === 0
+      && continued.keepPending === true && /recebimento.*pendente/i.test(continued.response.reply)))
+  }
+
+  // NPA — uma resposta de recebimento pode ser consultada para outro imóvel.
+  {
+    const today = todayISO()
+    const due = today.slice(0, 8) + '01'
+    const priorMonth = addDays(due, -1)
+    const state = buildState({ profile: 'autonomo', transactions: [
+      { type: 'income', amount: 1800, category: 'aluguel', date: due, origin: 'Casa 1',
+        recurringId: 'npa-casa-1', occurrenceDate: due },
+      { type: 'income', amount: 1200, category: 'aluguel', date: priorMonth, origin: 'Casa 2' },
+      { type: 'income', amount: 500, category: 'freelance', date: due, origin: 'Apartamento' },
+    ] })
+    state.recurring = [
+      ['npa-casa-1', 'Casa 1', 1800], ['npa-casa-2', 'Casa 2', 1200], ['npa-apto', 'Apartamento', 930],
+    ].map(([id, origin, amount]) => ({
+      id: String(id), name: `Aluguel ${origin}`, origin: String(origin), amount: Number(amount), category: 'aluguel',
+      kind: 'income', frequency: 'monthly', dueDay: 1, startDate: due, active: true,
+    }))
+    const say = (message: string, before?: Awaited<ReturnType<typeof orchestrate>>) =>
+      orchestrate({ state, message, today, remoteEnabled: false, pending: before?.response.actions,
+        pendingClarification: before?.response.mode === 'clarify' ? before.response.clarification : undefined,
+        draft: before?.draft ?? undefined, focus: before?.focus })
+    const semantic = (turn: Awaited<ReturnType<typeof orchestrate>>, property: string, amount: number, paid: boolean) =>
+      turn.response.mode === 'answer' && turn.response.actions.length === 0 && turn.response.reply.includes(property)
+      && turn.response.reply.includes(fmtBRL(amount)) && (paid ? /^Sim\b/.test(turn.response.reply) : /^Ainda não\b/.test(turn.response.reply))
+    const opening = await say('a Casa 2 ja pagou?')
+    const cases = [
+      ['e o apartamento?', 'Apartamento', 930, false],
+      ['e do apartamento?', 'Apartamento', 930, false],
+      ['e o apartamento esse mês?', 'Apartamento', 930, false],
+      ['e a casa um?', 'Casa 1', 1800, true],
+      ['e da casa 1', 'Casa 1', 1800, true],
+      ['e a casa dois', 'Casa 2', 1200, false],
+    ] as const
+    for (const [i, [message, property, amount, paid]] of cases.entries()) {
+      const turn = await say(message, opening)
+      out.push(result(`NPA-recebimento-outra-origem-${i}`, { message, turn }, { property, amount, paid },
+        semantic(opening, 'Casa 2', 1200, false) && semantic(turn, property, amount, paid)))
+    }
+    for (const message of ['o apartamento ja pagou?', 'o apartamento ja caiu esse mes?']) {
+      const turn = await say(message)
+      out.push(result(`NPA-recebimento-com-previsao-${message}`, turn, 'Previsão de R$ 930 do apartamento, sem misturar serviço',
+        semantic(turn, 'Apartamento', 930, false) && !turn.response.reply.includes(fmtBRL(500))))
+    }
+    const namedRent = await say('o aluguel do apartamento já caiu?')
+    out.push(result('NPA-aluguel-com-artigo', namedRent, 'O aluguel do Apartamento continua em aberto',
+      semantic(namedRent, 'Apartamento', 930, false)))
+    const tenant = await say('o inquilino da casa dois ja pagou?')
+    out.push(result('NPA-inquilino-com-numero-ditado', tenant, 'O inquilino da Casa 2 ainda não pagou',
+      semantic(tenant, 'Casa 2', 1200, false)))
+    const cardTopic = await say('pra que serve cartão?', opening)
+    const afterOther = await say('e o apartamento?', cardTopic)
+    out.push(result('NPA-assunto-mudou', { cardTopic, afterOther }, 'Consulta de cartão encerra o assunto do recebimento',
+      afterOther.response.actions.length === 0 && !afterOther.response.reply.includes(fmtBRL(930))))
+    const spoken = await say('a casa dois ja pagou?')
+    out.push(result('NPA-numero-ditado-no-inicio', spoken, 'Casa 2 continua pendente',
+      semantic(spoken, 'Casa 2', 1200, false)))
+    const second = await say('e o apartamento?', opening)
+    const third = await say('e a casa um?', second)
+    out.push(result('NPA-recebimento-tres-turnos', { second, third }, 'Apartamento ainda não pago e Casa 1 recebida',
+      semantic(second, 'Apartamento', 930, false) && semantic(third, 'Casa 1', 1800, true)))
+    for (const message of ['e o apartamento de 2400 em 12x?', 'e a casa três?']) {
+      const turn = await say(message, opening)
+      out.push(result(`NPA-nao-assume-origem-${message}`, turn, 'Sem consulta inventada ou ação',
+        turn.response.actions.length === 0 && !turn.response.reply.includes(fmtBRL(930)) && !turn.response.reply.includes(fmtBRL(1200))))
+    }
+    const expired = await say('e o apartamento?', { ...opening, focus: opening.focus && { ...opening.focus, updatedAt: 0 } })
+    out.push(result('NPA-assunto-expirado', expired, 'Sem carregar o assunto vencido',
+      !expired.response.reply.includes(fmtBRL(930)) && expired.response.actions.length === 0))
+  }
+
+  // NPB — quanto falta receber de aluguel é uma consulta ao Planejamento.
+  {
+    const today = todayISO()
+    const due = today.slice(0, 8) + '01'
+    const state = buildState({ profile: 'autonomo', transactions: [
+      { type: 'income', amount: 600, category: 'aluguel', date: due, origin: 'Casa 2', description: 'Parte de Aluguel Casa 2' },
+      { type: 'income', amount: 95, category: 'freelance', date: due, origin: 'Apartamento' },
+    ] })
+    state.recurring = [
+      { id: 'npb-casa-1', name: 'Aluguel Casa 1', origin: 'Casa 1', amount: 1800, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: 1, startDate: due, active: true,
+        occurrences: [{ date: due, status: 'confirmed', amount: 1500 }] },
+      { id: 'npb-casa-2', name: 'Aluguel Casa 2', origin: 'Casa 2', amount: 1200, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: 1, startDate: due, active: true },
+      { id: 'npb-apto', name: 'Aluguel Apartamento', origin: 'Apartamento', amount: 930, category: 'aluguel',
+        kind: 'income', frequency: 'monthly', dueDay: 1, startDate: due, active: true },
+      { id: 'npb-servico', name: 'Projeto elétrico', origin: 'Agência', amount: 400, category: 'freelance',
+        kind: 'income', frequency: 'monthly', dueDay: 1, startDate: due, active: true },
+    ]
+    const say = (message: string, snapshot = state) => orchestrate({ state: snapshot, message, today, remoteEnabled: false })
+    const named = [
+      ['quanto falta do aluguel da casa dois?', 'Casa 2', 600],
+      ['qnto que falta da casa 2 de aluguel?', 'Casa 2', 600],
+      ['faltam quantos reais do aluguel da casa 2?', 'Casa 2', 600],
+      ['quanto falta a casa 2 me pagar de aluguel?', 'Casa 2', 600],
+      ['quanto ainda falta receber do aluguel do apartamento?', 'Apartamento', 930],
+    ] as const
+    for (const [i, [message, property, amount]] of named.entries()) {
+      const turn = await say(message)
+      out.push(result(`NPB-falta-receber-imovel-${i}`, { message, turn }, { property, amount },
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && turn.response.reply.includes(property)
+        && turn.response.reply.includes(`Falta receber ${fmtBRL(amount)}`) && !/parcelamentos/i.test(turn.response.reply)))
+    }
+    for (const message of ['quanto falta receber de aluguel esse mes?', 'quanto ainda falta receber dos alugueis neste mês?']) {
+      const turn = await say(message)
+      out.push(result(`NPB-falta-receber-total-${message}`, turn, 'Restam R$ 1.530 de aluguel e o serviço fica fora',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0
+        && turn.response.reply.includes(`Falta receber ${fmtBRL(1530)}`) && !/parcelamentos|janeiro|Projeto elétrico/i.test(turn.response.reply)))
+    }
+    const closed = await say('quanto falta do aluguel da casa um?')
+    out.push(result('NPB-baixado-por-menos', closed, 'Vencimento já fechado pelo valor recebido',
+      closed.response.actions.length === 0 && closed.response.reply.includes('Casa 1')
+      && /sem valor em aberto/i.test(closed.response.reply) && !/falta receber/i.test(closed.response.reply)))
+    const unknown = await say('quanto falta do aluguel da casa 3?')
+    out.push(result('NPB-nao-inventa-previsao', unknown, 'Sem previsão cadastrada para a Casa 3',
+      unknown.response.actions.length === 0 && /não tenho previsão cadastrada para Casa 3/i.test(unknown.response.reply)))
+    const ambiguous = await say('quanto falta do aluguel?')
+    out.push(result('NPB-pede-imovel-e-direcao', ambiguous, 'Pergunta qual aluguel e de que lado',
+      ambiguous.response.actions.length === 0 && /a receber ou a pagar/i.test(ambiguous.response.reply) && !/parcelamentos/i.test(ambiguous.response.reply)))
+    const lastMonth = await say('quanto falta do aluguel da casa 2 no mês passado?')
+    out.push(result('NPB-nao-mistura-meses', lastMonth, 'Sem vencimento no mês passado',
+      lastMonth.response.actions.length === 0 && /sem vencimento previsto no mês passado/i.test(lastMonth.response.reply)
+      && !lastMonth.response.reply.includes(fmtBRL(600))))
+    const next = await say('quanto falta pro aluguel da casa 2 cair?')
+    out.push(result('NPB-pergunta-de-tempo', next, 'Continua sendo uma pergunta sobre quando entra',
+      next.response.actions.length === 0 && /tem previsão para/i.test(next.response.reply)))
+  }
+
+  // NPC — a consulta de aluguel preserva escolhas e distingue a proposta do histórico.
+  {
+    const today = '2026-11-25'
+    const date = '2026-11-01'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring = [{
+      id: 'npc-casa-2', name: 'Aluguel Casa 2', origin: 'Casa 2', amount: 1200, category: 'aluguel',
+      kind: 'income', frequency: 'monthly', dueDay: 1, startDate: date, active: true,
+    }]
+    const say = (message: string, carried: Partial<Parameters<typeof orchestrate>[0]> = {}) =>
+      orchestrate({ state, today, message, remoteEnabled: false, ...carried })
+    const first = await say('recebi 600 da casa 2 hoje')
+    const clarification = first.response.mode === 'clarify' ? first.response.clarification : undefined
+    const carried = { pending: first.response.actions, pendingClarification: clarification,
+      focus: first.focus, draft: first.draft || undefined }
+    const question = 'quanto falta do aluguel da casa 2?'
+    const turn = await say(question, carried)
+    out.push(result('NPC-leitura-preserva-escolha', { first, turn }, 'Histórico R$ 1.200 em aberto e escolha de baixa intacta',
+      turn.response.mode === 'clarify' && turn.response.clarification.field === 'recurring-partial'
+      && turn.response.actions.length === 0 && turn.keepPending === true
+      && turn.response.reply.includes(`Falta receber ${fmtBRL(1200)}`) && !/parcelamentos/i.test(turn.response.reply)))
+    const inverted = await say('falta quanto do aluguel da casa 2?', carried)
+    out.push(result('NPC-pergunta-invertida-nao-escolhe-parte', inverted, 'Pergunta invertida preserva escolha sem propor nada',
+      inverted.response.mode === 'clarify' && inverted.response.clarification.field === 'recurring-partial'
+      && inverted.response.actions.length === 0 && inverted.response.reply.includes(`Falta receber ${fmtBRL(1200)}`)))
+    const selected = await say('parte', { pending: turn.response.actions, focus: turn.focus, draft: turn.draft || undefined,
+      pendingClarification: turn.response.mode === 'clarify' ? turn.response.clarification : undefined })
+    const action = selected.response.actions[0]?.action
+    out.push(result('NPC-escolhe-parte-depois-da-pergunta', selected, 'Proposta de R$ 600 para Casa 2, sem registrar antes de confirmar',
+      selected.response.mode === 'propose_actions' && selected.response.actions.length === 1 && action?.kind === 'income'
+      && action.amount === 600 && action.origin === 'Casa 2' && action.date === today && state.transactions.length === 0))
+    const pending = { pending: selected.response.actions, focus: selected.focus, draft: selected.draft || undefined }
+    const history = await say(question, pending)
+    const preview = await say('contando a proposta quanto falta do aluguel da casa 2?', pending)
+    out.push(result('NPC-historico-e-simulacao', { history, preview }, 'R$ 1.200 no histórico, R$ 600 só se confirmar a parte',
+      history.response.actions.length === 0 && history.keepPending === true && history.response.reply.includes(`Falta receber ${fmtBRL(1200)}`)
+      && /aguarda confirma/i.test(history.response.reply) && preview.response.actions.length === 0 && preview.keepPending === true
+      && /se você confirmar/i.test(preview.response.reply) && preview.response.reply.includes(`Falta receber ${fmtBRL(600)}`)))
+    const applied = applyBatchPure(state, selected.response.actions, { now: { date: today, time: '12:00' } })
+    const after = await say(question, { state: applied.state, focus: history.focus })
+    out.push(result('NPC-historico-so-baixa-apos-confirmar', { results: applied.results, after }, 'Uma receita e R$ 600 em aberto depois de confirmar',
+      applied.applied && applied.state.transactions.length === 1 && after.response.actions.length === 0
+      && after.response.reply.includes(`Falta receber ${fmtBRL(600)}`) && !/se você confirmar/i.test(after.response.reply)))
+    for (const [i, message] of [
+      'recebi 600 da casa 2 hoje e quanto falta do aluguel?',
+      'recebi 600 da casa 2 hoje, quanto falta a casa 2 me pagar de aluguel?',
+      'recebi seiscentos da casa 2 hoje e qnto falta do aluguel da casa 2',
+    ].entries()) {
+      const mixed = await say(message)
+      const a = mixed.response.actions[0]?.action
+      out.push(result('NPC-registro-e-pergunta-' + i, { message, mixed }, 'Só R$ 600 propostos e o restante é condicional',
+        mixed.response.mode === 'answer_and_actions' && mixed.response.actions.length === 1 && a?.kind === 'income'
+        && a.amount === 600 && a.origin === 'Casa 2' && a.date === today && state.transactions.length === 0
+        && /se você confirmar/i.test(mixed.response.reply) && !/parcelamentos/i.test(mixed.response.reply)
+        && mixed.response.reply.includes(`Falta receber ${fmtBRL(600)}`)))
+    }
+    const unrelated = await say('gastei 20 no mercado e quanto falta do aluguel?')
+    out.push(result('NPC-nao-confunde-despesa-com-origem', unrelated, 'Só o mercado é proposto e pergunta qual aluguel',
+      unrelated.response.actions.length === 1 && unrelated.response.actions[0].action.kind === 'expense'
+      && /a receber ou a pagar/i.test(unrelated.response.reply)))
+    const questionFirst = await say('quanto falta do aluguel da casa 2 e gastei 20 no mercado')
+    const expense = questionFirst.response.actions[0]?.action
+    out.push(result('NPC-pergunta-antes-do-registro', questionFirst, 'Consulta Casa 2 e só propõe o gasto separado de R$ 20',
+      questionFirst.response.mode === 'answer_and_actions' && questionFirst.response.actions.length === 1
+      && expense?.kind === 'expense' && expense.amount === 20 && questionFirst.response.reply.includes(`Falta receber ${fmtBRL(1200)}`)))
+  }
+
+
+  // NPD — data e aluguel de uma parte também identificam o repasse que veio antes.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring = [
+      { id: 'npd-apto', name: 'Aluguel Apartamento', origin: 'Apartamento', amount: 930,
+        kind: 'income', category: 'aluguel', frequency: 'monthly', dueDay: 20, startDate: '2026-11-20', active: true },
+      { id: 'npd-casa', name: 'Aluguel Casa 2', origin: 'Casa 2', amount: 1200,
+        kind: 'income', category: 'aluguel', frequency: 'monthly', dueDay: 20, startDate: '2026-11-20', active: true },
+    ]
+    const say = (message: string, snapshot = state) => orchestrate({ state: snapshot, message, today, remoteEnabled: false })
+    const pairs = [
+      ['recebi 900 ontem e 30 hj do aluguel do apartamento', 900, 'Apartamento', 30, 'Apartamento'],
+      ['recebi novecentos ontem e trinta reais hoje de aluguel do apartamento', 900, 'Apartamento', 30, 'Apartamento'],
+      ['recebi novecentos reais e vinte centavos ontem e 29,80 hoje do aluguel do apartamento', 900.2, 'Apartamento', 29.8, 'Apartamento'],
+      ['recebi ontem 900 e hj 30 do aluguel do apartamento', 900, 'Apartamento', 30, 'Apartamento'],
+      ['recebi 900 ontem do apto e 30 hoje do aluguel do apto', 900, 'Apartamento', 30, 'Apartamento'],
+      ['recebi 900 ontem e 30 hoje do aluguel da casa dois', 900, 'Casa 2', 30, 'Casa 2'],
+      ['recebi 900 ontem do aluguel da casa 2 e 30 hj do aluguel do apartamento', 900, 'Casa 2', 30, 'Apartamento'],
+      ['recebi 900 de aluguel do apartamento ontem e 30 hoje', 900, 'Apartamento', 30, 'Apartamento'],
+    ] as const
+    for (const [i, [message, first, firstOrigin, last, lastOrigin]] of pairs.entries()) {
+      const resultTurn = await say(message)
+      const [a, b] = resultTurn.response.actions.map(c => c.action)
+      out.push(result('NPD-dois-recebimentos-' + i, { message, resultTurn }, { first, firstOrigin, last, lastOrigin },
+        resultTurn.response.mode === 'propose_actions' && resultTurn.response.actions.length === 2 && !resultTurn.response.unresolved.length
+        && a?.kind === 'income' && a.amount === first && a.category === 'aluguel' && a.origin === firstOrigin && a.date === yesterday
+        && b?.kind === 'income' && b.amount === last && b.category === 'aluguel' && b.origin === lastOrigin && b.date === today
+        && state.transactions.length === 0))
+    }
+    for (const [i, [message, when]] of [
+      ['recebi 930 do apartamento hoje', today],
+      ['recebi 930 do apartamento ontem', yesterday],
+      ['entrou novecentos e trinta reais do apartamento no pix hoje', today],
+      ['o apê pagou 930 hj', today],
+      ['recebi 930 de aluguel do apartamento ontem', yesterday],
+    ].entries()) {
+      const resultTurn = await say(message)
+      const action = resultTurn.response.actions[0]?.action
+      out.push(result('NPD-aluguel-de-origem-cadastrada-' + i, { message, resultTurn }, when,
+        resultTurn.response.mode === 'propose_actions' && resultTurn.response.actions.length === 1 && action?.kind === 'recurring-confirm'
+        && action.recurringId === 'npd-apto' && action.amount === 930 && action.date === when && state.transactions.length === 0))
+    }
+    const pair = await say(pairs[0][0])
+    const applied = applyBatchPure(state, pair.response.actions, { now: { date: today, time: '12:00' } })
+    const lookup = await say('quanto falta do aluguel do apartamento?', applied.state)
+    out.push(result('NPD-partes-confirmadas-contam-uma-vez', { results: applied.results, lookup }, 'Dois créditos que totalizam R$ 930 de aluguel',
+      applied.applied && applied.state.transactions.length === 2 && lookup.response.actions.length === 0
+      && lookup.response.reply.includes(`Recebido: ${fmtBRL(930)}`) && !/falta receber/i.test(lookup.response.reply)))
+    const question = await say('recebi 900 ontem e 30 hoje do aluguel do apartamento?')
+    out.push(result('NPD-pergunta-nao-propoe-recebimentos', question, 'Consulta os dois valores e datas no histórico, sem proposta',
+      question.response.mode === 'answer' && question.response.actions.length === 0 && /apartamento/i.test(question.response.reply)
+      && question.response.reply.includes(fmtBRL(900)) && question.response.reply.includes(fmtBRL(30))
+      && /24\/11\/2026/.test(question.response.reply) && /25\/11\/2026/.test(question.response.reply)))
+    const empty = buildState({ profile: 'autonomo' })
+    const withoutPlan = await say('recebi 900 ontem e 30 hj do aluguel do apartamento', empty)
+    const emptyQuestion = await say('recebi 900 ontem e 30 hoje do aluguel do apartamento?', empty)
+    const [previous, current] = withoutPlan.response.actions.map(c => c.action)
+    out.push(result('NPD-apartamento-explicito-sem-previsao', { withoutPlan, emptyQuestion }, 'Dois créditos com origem e datas, e nenhuma ação na consulta',
+      withoutPlan.response.mode === 'propose_actions' && withoutPlan.response.actions.length === 2
+      && previous?.kind === 'income' && previous.category === 'aluguel' && previous.origin === 'Apartamento' && previous.amount === 900 && previous.date === yesterday
+      && current?.kind === 'income' && current.category === 'aluguel' && current.origin === 'Apartamento' && current.amount === 30 && current.date === today
+      && emptyQuestion.response.mode === 'answer' && emptyQuestion.response.actions.length === 0 && /apartamento/i.test(emptyQuestion.response.reply)))
+    const noCalendar = await say('recebi 930 do apartamento hoje', buildState({ profile: 'autonomo' }))
+    const different = await say('recebi 950 da reforma do apartamento ontem')
+    const free = await say('recebi 930 do freela no apartamento hoje')
+    out.push(result('NPD-sem-aluguel-explicito-ou-origem-confirmada', { noCalendar, different, free }, 'Mantém outras origens sem vincular ao aluguel',
+      [noCalendar, different, free].every(turn => turn.response.actions.length === 1
+        && turn.response.actions[0].action.kind === 'income' && turn.response.actions[0].action.category !== 'aluguel')))
+  }
+
+
+  // NME — preço combinado e saldo futuro não entram como dinheiro do salão.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'negocio', transactions: [
+      { type: 'expense', category: 'material-produtos', amount: 42.5, description: 'Cola', date: today },
+    ] })
+    const say = (message: string) => orchestrate({ state, message, today, remoteEnabled: false })
+    const contracted = [
+      ['o combinado da Bia foi 180 mas entrou só 90 de sinal e paguei 20 de fio', 90, 'bia', undefined, 20, false],
+      ['o combinado da clara foi cento e oitenta reais mas ela me pagou só cinquenta de sinal ontem', 50, 'clara', yesterday, undefined, false],
+      ['eu fiz uma extensao de cilios de cento e oitenta e a ana pagou so metade hoje', 90, 'ana', today, undefined, true],
+      ['a unha da Bia deu 120 ela deixou 60 de entrada e o resto semana que vem', 60, 'bia', undefined, undefined, true],
+      ['fiz uma manutenção de 150 a Ana me deu 20 de sinal e ficou de pagar o resto', 20, 'ana', undefined, undefined, true],
+      ['fiz unhas da Bia por 180 e recebi 90 de sinal, quanto gastei de produto esse mes?', 90, 'bia', undefined, undefined, true],
+    ] as const
+    for (const [i, [message, amount, name, date, expenseAmount, service]] of contracted.entries()) {
+      const turn = await say(message)
+      const actions = turn.response.actions.map(c => c.action)
+      const income = actions.find(a => a.kind === 'income')
+      const expense = actions.find(a => a.kind === 'expense')
+      out.push(result('NME-contrato-e-sinal-' + i, { message, turn }, { amount, name, date, expenseAmount },
+        [ 'propose_actions', 'answer_and_actions' ].includes(turn.response.mode) && actions.length === (expenseAmount ? 2 : 1)
+        && income?.amount === amount && normalizeName(income.origin) === name && (!service || income.category === 'atendimentos')
+        && (!date || income.date === date) && (!expenseAmount || (expense?.amount === expenseAmount && expense.category === 'material-produtos'))
+        && (i !== 5 || turn.response.reply.includes(fmtBRL(42.5))) && state.transactions.length === 1))
+    }
+    for (const [i, [message, amount, name, date]] of ([
+      ['a cliente ja pagou 60 de sinal pra extensao de cilios', 60, undefined, undefined],
+      ['tipo a bia pagou vinte e cinco reais e trinta centavos do sinal de cilios ontem ne', 25.3, 'bia', yesterday],
+      ['a Ana deu cinquenta de sinal hoje pra extensão de cílios que vai custar 180', 50, 'ana', today],
+      ['caiu só 90 do sinal dos cílios da Bia no pix, paguei doze e oitenta de cola ontem', 90, 'bia', undefined],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const actions = turn.response.actions.map(c => c.action)
+      const income = actions.find(a => a.kind === 'income')
+      const expense = actions.find(a => a.kind === 'expense')
+      out.push(result('NME-sinal-com-servico-' + i, { message, turn }, { amount, name, date },
+        [ 'propose_actions', 'answer_and_actions' ].includes(turn.response.mode) && actions.length === (i === 3 ? 2 : 1)
+        && income?.category === 'atendimentos' && income.amount === amount && (!name || normalizeName(income.origin) === name)
+        && (!date || income.date === date) && (i !== 3 || (expense?.amount === 12.8 && expense.date === yesterday && expense.category === 'material-produtos'))))
+    }
+    // Com 12 em algarismos, o leitor geral mantém a distinção entre um decimal e dois gastos.
+    const mixedNotation = await say('caiu só 90 do sinal dos cílios da Bia no pix, paguei 12 e oitenta de cola ontem')
+    const retained = mixedNotation.response.actions[0]?.action
+    out.push(result('NME-notacao-mista-preserva-sinal', mixedNotation, 'Confirma o significado de 12 e oitenta e mantém só o sinal proposto',
+      mixedNotation.response.mode === 'clarify' && mixedNotation.response.actions.length === 1
+      && retained?.kind === 'income' && retained.amount === 90 && retained.category === 'atendimentos' && normalizeName(retained.origin) === 'bia'
+      && mixedNotation.response.clarification.question.includes(fmtBRL(12.8)) && /dois gastos/i.test(mixedNotation.response.clarification.question)))
+    const more = await say('entrou 90 de sinal de unha hj e mais 20 da venda de esmalte')
+    const [deposit, sale] = more.response.actions.map(c => c.action)
+    out.push(result('NME-sinal-e-venda-separada', more, 'R$ 90 de atendimento e R$ 20 de esmalte em duas receitas',
+      more.response.mode === 'propose_actions' && more.response.actions.length === 2
+      && deposit?.kind === 'income' && deposit.amount === 90 && deposit.category === 'atendimentos' && deposit.date === today
+      && sale?.kind === 'income' && sale.amount === 20 && sale.category === 'venda-produtos' && sale.date === today
+      && /esmalte/i.test(sale.description || '')))
+    const noPayment = await say('o combinado da ana e de cento e oitenta mas não entrou nada')
+    const expected = await say('ela prometeu cinquenta de sinal amanhã e comprei 12 de cola hoje')
+    const financialQuestion = await say('se a Ana mandar 50 de sinal quanto fica faltando de 180?')
+    out.push(result('NME-promessa-e-pergunta-ficam-fora', { noPayment, expected, financialQuestion },
+      'Sem crédito, a compra independente de cola continua na proposta',
+      noPayment.response.actions.length === 0 && financialQuestion.response.actions.length === 0
+      && expected.response.actions.length === 1 && expected.response.actions[0].action.kind === 'expense'
+      && expected.response.actions[0].action.amount === 12))
+  }
+
+  // NPE — o total da fatura não é o valor do pagamento informado depois.
+  {
+    const today = '2026-12-02'
+    const yesterday = '2026-12-01'
+    const state = autonomoRico(today)
+    const current = state.installments.find(part => part.planId === 'p1' && part.dueDate.startsWith('2026-12'))!
+    current.amount = 1000
+    const say = (message: string, snapshot = state) => orchestrate({ state: snapshot, message, today, remoteEnabled: false })
+    for (const [i, [message, card, amount, date, cash]] of ([
+      ['a fatura do nubank de mil paguei quatrocentos ontem', 'Nubank', 400, yesterday, undefined],
+      ['a fatura de mil do nubank eu paguei quatrocentos reais e vinte e cinco centavos ontem', 'Nubank', 400.25, yesterday, undefined],
+      ['fatura do inter de 400 paguei 120 hj', 'Inter', 120, today, undefined],
+      ['fatura de dezembro do inter 400 paguei 120 hj', 'Inter', 120, today, undefined],
+      ['fatura do inter de 400 paguei 120 no pix hj e gastei 30 no mercado', 'Inter', 120, today, 30],
+      ['da fatura do inter de 400 paguei 120 hj e ainda faltam 280', 'Inter', 120, today, undefined],
+      ['paguei apenas 120 da fatura do inter de 400 hoje', 'Inter', 120, today, undefined],
+      ['a fatura do inter de quinhentos paguei cento e vinte e três vírgula cinquenta hoje', 'Inter', 123.5, today, undefined],
+      ['paguei só 120 dos 400 da fatura do inter ontem', 'Inter', 120, yesterday, undefined],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const actions = turn.response.actions.map(c => c.action)
+      const payment = actions.find(a => a.kind === 'card-payment')
+      const extra = actions.find(a => a.kind === 'expense')
+      out.push(result('NPE-fatura-valor-pago-' + i, { message, turn }, { card, amount, date, cash },
+        turn.response.mode === 'propose_actions' && actions.length === (cash ? 2 : 1) && !turn.response.unresolved.length
+        && payment?.cardName === card && payment.amount === amount && payment.date === date
+        && payment.referenceMonth === '2026-12' && (!cash || (extra?.amount === cash && extra.category === 'mercado'))
+        && !state.cardPayments?.length))
+    }
+    const negated = await say('a fatura do nubank de mil n paguei quatrocentos ontem, paguei 25 de agua')
+    const action = negated.response.actions[0]?.action
+    out.push(result('NPE-fatura-negada-e-agua-separada', negated, 'Só a saída real de R$ 25',
+      negated.response.actions.length === 1 && action?.kind === 'expense' && action.amount === 25 && action.category === 'contas'))
+    const unknown = await say('a fatura do banco inventado de 400 paguei 120 hj')
+    const above = await say('fatura do inter de 400 paguei 450 hj')
+    out.push(result('NPE-fatura-desconhecida-ou-valor-em-conflito', { unknown, above }, 'Pede conferência e não propõe despesa avulsa',
+      unknown.response.actions.length === 0 && /cartão|Cartões/.test(unknown.response.reply)
+      && above.response.actions.length === 0 && /supera os.*pendentes/i.test(above.response.reply)))
+    // A consulta de histórico usa o relógio real do aplicativo (regra 35).
+    const asOf = todayISO()
+    const history = autonomoRico(asOf)
+    const nubank = history.cards.find(c => c.name === 'Nubank')!
+    history.installments.find(part => part.planId === 'p1' && part.dueDate.startsWith(asOf.slice(0, 7)))!.amount = 1000
+    const askHistory = (message: string, snapshot = history) => orchestrate({ state: snapshot, message, today: asOf, remoteEnabled: false })
+    const statement = await askHistory('a fatura deste mês do nubank de mil paguei quatrocentos ontem')
+    const saved = applyBatchPure(history, statement.response.actions, { now: { date: asOf, time: '12:00' } })
+    const question = 'a fatura do nubank deu mil paguei quatrocentos ontem?'
+    const absent = await askHistory(question)
+    const present = await askHistory(question, saved.state)
+    const payment = saved.state.cardPayments?.find(p => p.cardId === nubank.id)
+    out.push(result('NPE-pergunta-consulta-pagamento-real', { absent, present, results: saved.results },
+      'Sem ação na pergunta, consulta o pagamento do cartão na data após confirmar',
+      saved.applied && payment?.amount === 400 && payment.paymentDate === addDays(asOf, -1)
+      && absent.response.mode === 'answer' && absent.response.actions.length === 0 && /não (?:tenho|encontrei)/i.test(absent.response.reply)
+      && present.response.mode === 'answer' && present.response.actions.length === 0 && present.response.reply.includes(fmtBRL(400))))
+    const mixed = await say('a fatura do inter de 400 paguei 120 e quanto falta?')
+    out.push(result('NPE-pergunta-do-restante-da-mesma-fatura', mixed, 'Só R$ 120 propostos. Se confirmar, faltam R$ 280 na fatura do Inter',
+      mixed.response.mode === 'answer_and_actions' && mixed.response.actions.length === 1
+      && mixed.response.actions[0].action.kind === 'card-payment' && /se você confirmar/i.test(mixed.response.reply)
+      && mixed.response.reply.includes(fmtBRL(280)) && !mixed.response.reply.includes(fmtBRL(5200))))
+  }
+
+  // NMF — orçamento e valor combinado não são movimentações.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'negocio', transactions: [
+      { type: 'expense', category: 'material-produtos', amount: 42.5, date: today, description: 'Cola' },
+    ] })
+    const say = (message: string, carried: Partial<Parameters<typeof orchestrate>[0]> = {}) =>
+      orchestrate({ state, today, message, remoteEnabled: false, ...carried })
+    for (const [i, message] of [
+      'o combinado da Bia foi 180',
+      'o combinado da Bia foi 180 mas só ficou de pagar 90 na sexta e os outros 90 depois',
+      'combinei cento e oitenta pela extensão da Ana ficou de pagar sexta',
+      'acertamos 180 de unha e ela só vai pagar semana que vem',
+      'o preço dos cílios da Ana de cento e oitenta por enquanto não caiu nada',
+    ].entries()) {
+      const turn = await say(message)
+      out.push(result('NMF-sem-caixa-confirmado-' + i, { message, turn }, 'R$ 180 é o preço pactuado, ainda sem movimentação',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && !turn.response.unresolved.length
+        && turn.response.reply.includes(fmtBRL(180)) && /combin|preço|orçamento/i.test(turn.response.reply)))
+    }
+    for (const [i, [message, amount, category]] of ([
+      ['o combinado da Ana é 150 reais e comprei 15 de cola hj', 15, 'material-produtos'],
+      ['a extensão da Ana custa 180 mas ela ainda não me pagou e comprei 20 de fio hj', 20, 'material-produtos'],
+      ['o orçamento da extensão da Ana ficou em 180 e gastei 20 com cola', 20, 'material-produtos'],
+      ['o combinado da Bia foi 180 mas eu já paguei 90 de aluguel do salão', 90, 'despesas-salao'],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const a = turn.response.actions[0]?.action
+      out.push(result('NMF-preserva-gasto-separado-' + i, { message, turn }, { amount, category },
+        turn.response.mode === 'propose_actions' && turn.response.actions.length === 1 && a?.kind === 'expense'
+        && a.amount === amount && a.category === category && !turn.response.unresolved.length))
+    }
+    const query = await say('o combinado da Bia foi 180 e quanto gastei de produto esse mês?')
+    out.push(result('NMF-orcamento-e-pergunta', query, 'Responde o gasto real de material sem propor R$ 180',
+      query.response.mode === 'answer' && query.response.actions.length === 0 && query.response.reply.includes(fmtBRL(42.5))))
+    const proposal = await say('comprei 20 de cola')
+    const quote = await say('o combinado da Bia foi 180', { pending: proposal.response.actions, draft: proposal.draft || undefined,
+      focus: proposal.focus, pendingClarification: proposal.response.mode === 'clarify' ? proposal.response.clarification : undefined })
+    out.push(result('NMF-orcamento-preserva-proposta', { proposal, quote }, 'Informa o preço e mantém a proposta anterior aguardando confirmação',
+      proposal.response.actions.length === 1 && quote.response.mode === 'answer' && quote.response.actions.length === 0 && quote.keepPending === true))
+  }
+
+  // NMG — percentuais são parte de um preço, não a quantia em reais.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'negocio' })
+    const say = (message: string, carried: Partial<Parameters<typeof orchestrate>[0]> = {}) =>
+      orchestrate({ state, today, message, remoteEnabled: false, ...carried })
+    const cases = [
+      ['a Ana deu 50 por cento de sinal dos 180 da extensão de cilios ontem', 90, 'ana', yesterday, 0],
+      ['a Bia pagou metade de 180 de sinal da unha hoje', 90, 'bia', today, 0],
+      ['a Bia pagou 50 por cento de sinal de uma extensão de cento e oitenta reais ontem e paguei 15 de cola hj', 90, 'bia', yesterday, 15],
+      ['a Ana me pagou cinquenta por cento de sinal da unha, valor combinado noventa reais', 45, 'ana', undefined, 0],
+      ['recebi 50% de sinal dos 180 da extensão de cílios da Bia hj', 90, 'bia', today, 0],
+      ['entrou vinte e cinco por cento de sinal de 120 reais pelo atendimento hj', 30, '', today, 0],
+      ['tipo a bia me deu 10% de sinal dos 168,90 da unha ontem né', 16.89, 'bia', yesterday, 0],
+      ['a Bia deixou cinquenta por cento de sinal dos 180 da unha no pix ontem', 90, 'bia', yesterday, 0],
+      ['a Ana pagou 50% de sinal do valor de 350 pela extensão de cilios anteontem', 175, 'ana', '2026-11-23', 0],
+    ] as const
+    for (const [i, [message, amount, name, date, extra]] of cases.entries()) {
+      const turn = await say(message)
+      const [a, b] = turn.response.actions.map(c => c.action)
+      out.push(result('NMG-proporcao-calcula-sinal-' + i, { message, turn }, { amount, name, date, extra },
+        turn.response.mode === 'propose_actions' && turn.response.actions.length === (extra ? 2 : 1) && !turn.response.unresolved.length
+        && a?.kind === 'income' && a.amount === amount && a.category === 'atendimentos' && (!name || normalizeName(a.origin) === name)
+        && (!date || a.date === date)
+        && (!extra || (b?.kind === 'expense' && b.amount === extra && b.category === 'material-produtos' && b.date === today))))
+    }
+    const missing = await say('a Ana pagou 50% de sinal pela extensão de cílios mas n falei o preço')
+    const followed = await say('foram 65 ontem', { pending: missing.response.actions, draft: missing.draft || undefined, focus: missing.focus,
+      pendingClarification: missing.response.mode === 'clarify' ? missing.response.clarification : undefined })
+    const receipt = followed.response.actions[0]?.action
+    out.push(result('NMG-base-ausente-pede-valor-e-guarda-origem', { missing, followed }, 'Pergunta pelo valor certo e mantém Ana no sinal de R$ 65 de ontem',
+      missing.response.mode === 'clarify' && missing.response.actions.length === 0 && !!missing.draft
+      && followed.response.mode === 'propose_actions' && followed.response.actions.length === 1
+      && receipt?.kind === 'income' && receipt.amount === 65 && receipt.origin === 'Ana' && receipt.category === 'atendimentos' && receipt.date === yesterday))
+    const fraction = await say('ela me deu 25 porcento de sinal de 199,99 do atendimento ontem')
+    out.push(result('NMG-fracao-inexata-nao-arredonda-caixa', fraction, 'Pede os reais e centavos do valor recebido',
+      fraction.response.mode === 'clarify' && fraction.response.actions.length === 0 && /valor|centavos/i.test(fraction.response.reply)))
+    const invalid = await say('a Ana pagou 150 por cento de sinal de 180 ontem')
+    out.push(result('NMG-percentual-fora-da-faixa-nao-e-dinheiro', invalid, 'Pede o valor recebido sem propor R$ 150 nem R$ 270',
+      invalid.response.mode === 'clarify' && invalid.response.actions.length === 0 && /valor/i.test(invalid.response.reply)))
+    const separate = await say('a Ana me deu 25 por cento de sinal da unha e comprei 15 de cola hj')
+    const complete = await say('o sinal ficou quarenta', { pending: separate.response.actions, draft: separate.draft || undefined,
+      focus: separate.focus, pendingClarification: separate.response.mode === 'clarify' ? separate.response.clarification : undefined })
+    const [signal, supplies] = complete.response.actions.map(candidate => candidate.action)
+    out.push(result('NMG-sinal-sem-base-preserva-compra', { separate, complete }, 'Guarda a despesa de R$ 15 e propõe R$ 40 após esclarecer o sinal',
+      separate.response.mode === 'clarify' && separate.response.actions.length === 1
+      && complete.response.mode === 'propose_actions' && complete.response.actions.length === 2
+      && signal?.kind === 'income' && signal.amount === 40 && signal.origin === 'Ana' && signal.category === 'atendimentos'
+      && supplies?.kind === 'expense' && supplies.amount === 15 && supplies.category === 'material-produtos' && supplies.date === today))
+    for (const [i, message] of [
+      'a Ana vai pagar 50 por cento de sinal dos 180 no fim de semana',
+      'a Ana deu 20 por cento de sinal dos 250 ontem?',
+      'a Ana pagou 50% de sinal no cartão agora mas a maquininha não repassou',
+      'se a Ana pagar 50 por cento de sinal dos 180 quanto falta',
+      'a Ana me pagou 20% de sinal de 200 pela extensão de cílios na sexta que vem',
+    ].entries()) {
+      const turn = await say(message)
+      out.push(result('NMG-nao-inventa-recebimento-' + i, { message, turn }, 'Futuro, pergunta, hipótese ou repasse não confirmado sem ação',
+        turn.response.actions.length === 0))
+    }
+  }
+
+
+  // NPF — o valor da conta de consumo não sai do caixa junto com o pagamento.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'autonomo', balance: 1000 })
+    state.settings.balanceAsOf = '2026-11-23T08:00'
+    state.recurring = [
+      { id: 'npf-water', name: 'Água', amount: 150, category: 'casa', kind: 'expense', frequency: 'monthly',
+        dueDay: 24, startDate: yesterday, active: true },
+      { id: 'npf-luz', name: 'Luz', amount: 180, category: 'casa', kind: 'expense', frequency: 'monthly',
+        dueDay: 24, startDate: yesterday, active: true },
+      { id: 'npf-internet', name: 'Internet', amount: 120, category: 'casa', kind: 'expense', frequency: 'monthly',
+        dueDay: 24, startDate: yesterday, active: true },
+    ]
+    const say = (message: string, snapshot = state) => orchestrate({ state: snapshot, message, today, remoteEnabled: false })
+    for (const [i, [message, amount, description, day, extra]] of ([
+      ['a conta de água de 150 paguei 60 ontem', 60, /agua/i, yesterday, 0],
+      ['conta de agua de cento e cinquenta paguei sessenta ontem', 60, /agua/i, yesterday, 0],
+      ['a conta de água de 150, paguei só 60 no pix hj', 60, /agua/i, today, 0],
+      ['a luz veio 180 paguei 70 ontem', 70, /luz/i, yesterday, 0],
+      ['conta de luz deu cento e oitenta paguei sessenta reais e cinquenta centavos ontem', 60.5, /luz/i, yesterday, 0],
+      ['a internet de 120 paguei só metade hj', 60, /internet/i, today, 0],
+      ['a conta de água de 150 paguei 60 ontem e comprei 22 de pão hj', 60, /agua/i, yesterday, 22],
+      ['a conta de agua de 150 paguei 60 ontem e ainda falta 90', 60, /agua/i, yesterday, 0],
+      ['paguei 60 dos 150 da água ontem', 60, /agua/i, yesterday, 0],
+      ['a conta de gás da casa veio 130 paguei só 40 hoje', 40, /gas de cozinha/i, today, 0],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const [payment, food] = turn.response.actions.map(c => c.action)
+      out.push(result('NPF-baixa-parcial-' + i, { message, turn }, { amount, description: description.source, day, extra },
+        (turn.response.mode === 'propose_actions' || turn.response.mode === 'answer_and_actions')
+        && turn.response.actions.length === (extra ? 2 : 1) && !turn.response.unresolved.length
+        && payment?.kind === 'expense' && payment.amount === amount && payment.date === day
+        && description.test(normalizeName(payment.description))
+        && (!extra || (food?.kind === 'expense' && food.amount === extra && food.category === 'mercado' && food.date === today))))
+    }
+    const partial = await say('a conta de agua de 150 paguei 60 ontem')
+    const applied = applyBatchPure(state, partial.response.actions, { now: { date: today, time: '12:00' } })
+    const history = await say('a conta de água de 150 paguei 60 ontem?', applied.state)
+    out.push(result('NPF-pergunta-consulta-e-parte-nao-quita', { results: applied.results, history },
+      'Só R$ 60 saem e a pergunta consulta a movimentação sem gerar nova proposta',
+      applied.applied && applied.state.transactions.length === 1 && currentBalance(applied.state, today) === 940
+      && !applied.state.recurring[0].occurrences?.length && history.response.mode === 'answer' && history.response.actions.length === 0
+      && history.response.reply.includes(fmtBRL(60))))
+    const negated = await say('a conta de água de 150 n paguei 60 ontem, paguei 25 no mercado')
+    const unpaid = await say('a conta de água de cento e cinquenta eu ainda não paguei')
+    const other = negated.response.actions[0]?.action
+    out.push(result('NPF-pagamento-negado-preserva-so-o-mercado', { negated, unpaid }, 'Nenhuma saída de água, só gasto de R$ 25 do mercado',
+      negated.response.actions.length === 1 && other?.kind === 'expense' && other.amount === 25 && other.category === 'mercado'
+      && unpaid.response.actions.length === 0 && /pendente|aguarda/i.test(unpaid.response.reply)))
+    const full = await say('a água veio 150 paguei a conta toda hoje')
+    const closed = full.response.actions[0]?.action
+    out.push(result('NPF-total-recebe-baixa-uma-vez', full, 'O pagamento integral confirma o vencimento cadastrado',
+      (full.response.mode === 'propose_actions' || full.response.mode === 'answer_and_actions')
+      && full.response.actions.length === 1 && closed?.kind === 'recurring-confirm'
+      && closed.recurringId === 'npf-water' && closed.amount === 150 && closed.date === today))
+    const above = await say('a conta de agua de 150 paguei 160 ontem')
+    out.push(result('NPF-valor-acima-do-total-pede-conferencia', above, 'Pede o valor da saída sem propor dois gastos',
+      above.response.mode === 'clarify' && above.response.actions.length === 0 && /valor/i.test(above.response.reply)))
+    const differentDays = await say('a conta de água de 150 ontem paguei 60 hoje')
+    const chosenDay = await orchestrate({ state, today, message: 'ontem', remoteEnabled: false, focus: differentDays.focus,
+      pending: differentDays.response.actions, draft: differentDays.draft || undefined,
+      pendingClarification: differentDays.response.mode === 'clarify' ? differentDays.response.clarification : undefined })
+    const corrected = chosenDay.response.actions[0]?.action
+    out.push(result('NPF-dias-do-pagamento-conflitam', { differentDays, chosenDay }, 'Confere o dia e retoma só os R$ 60 de água',
+      differentDays.response.mode === 'clarify' && differentDays.response.clarification.field === 'date'
+      && differentDays.response.actions.length === 0 && chosenDay.response.actions.length === 1
+      && corrected?.kind === 'expense' && corrected.amount === 60 && corrected.date === yesterday && /agua/i.test(normalizeName(corrected.description))))
+    const remaining = await say('a conta de água de 150 paguei 60 ontem e quanto falta?')
+    const cash = remaining.response.actions[0]?.action
+    out.push(result('NPF-saldo-da-conta-apos-pagamento', remaining, 'Propõe só R$ 60 e faz a conta dos R$ 90 restantes',
+      remaining.response.mode === 'answer_and_actions' && remaining.response.actions.length === 1
+      && cash?.kind === 'expense' && cash.amount === 60 && /se confirmar/i.test(remaining.response.reply)
+      && remaining.response.reply.includes(fmtBRL(90)) && !/parcelamentos/i.test(remaining.response.reply)))
+    const baseline = await say('a luz veio 180 mas paguei 70 no mercado ontem')
+    const grocery = baseline.response.actions[0]?.action
+    out.push(result('NPF-preco-da-luz-nao-e-gasto-do-mercado', baseline, 'Só os R$ 70 de mercado, nas compras',
+      baseline.response.actions.length === 1 && grocery?.kind === 'expense' && grocery.amount === 70 && grocery.category === 'mercado'
+      && !baseline.response.unresolved.length))
+    const emptyState = buildState({ profile: 'autonomo' })
+    const empty = await say('a conta de água de 150 paguei 60 ontem', emptyState)
+    out.push(result('NPF-caixa-vazio-nao-inventa-conta-fixa', empty, 'Só R$ 60 de água quando não há ocorrência cadastral',
+      empty.response.actions.length === 1 && empty.response.actions[0].action.kind === 'expense'
+      && empty.response.actions[0].action.amount === 60 && empty.response.actions[0].action.date === yesterday))
+  }
+
+
+  // NMH — quando a promessa vira pagamento, mantém a cliente e a data do dinheiro.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'negocio', transactions: [
+      { type: 'expense', amount: 42.5, category: 'material-produtos', description: 'Cola', date: today },
+    ] })
+    const say = (message: string) => orchestrate({ state, today, message, remoteEnabled: false })
+    for (const [i, [message, amount, name, date, extra, query]] of ([
+      ['fiz unha da Ana, ela ficou de me pagar 60, mas me pagou 60 hoje no pix', 60, 'ana', today, 0, false],
+      ['fiz ontem extensão de cílios da Ana por 180 ficou de pagar sexta mas me pagou cinquenta hoje', 50, 'ana', today, 0, false],
+      ['ontem fiz unha na Bia ela ia pagar 90 semana que vem mas me pagou noventa hoje no pix', 90, 'bia', today, 0, false],
+      ['eu fiz a unha da bia por oitenta ficou de me pagar depois mas entrou só quarenta hoje', 40, 'bia', today, 0, false],
+      ['atendi a Clara na manutenção de cílios ontem ficou de pagar 120 mas recebi 83,20 hoje', 83.2, 'clara', today, 0, false],
+      ['fiz a unha da Ana por 180 disse que ia pagar depois mas me pagou cento e vinte reais e dez centavos hoje no pix', 120.1, 'ana', today, 0, false],
+      ['fiz extensão da Ana por 180 ficou de me pagar sexta mas me pagou só cinquenta hoje e comprei 20 de cola ontem', 50, 'ana', today, 20, false],
+      ['fiz unha da Ana, ela ficou de me pagar 60, mas me pagou 60 hoje no pix e quanto gastei de produto esse mes?', 60, 'ana', today, 0, true],
+      ['fiz manutenção de cílios da Ana por 130 ficou devendo 130 mas me pagou 120 ontem', 120, 'ana', yesterday, 0, false],
+      ['fiz a unha da clara anteontem, ela ficou de pagar 60, e me depositou 30 ontem', 30, 'clara', yesterday, 0, false],
+      ['ontem fiz unha da Bia ficou de pagar oitenta mas me pagou ontem oitenta', 80, 'bia', yesterday, 0, false],
+      ['fiz cílios da ana ficou de pagar 130 mas me pagou 80 na sexta passada', 80, 'ana', '2026-11-20', 0, false],
+      ['a cliente ficou de me pagar após a extensão mas depositou 50 hj', 50, '', today, 0, false],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const [income, expense] = turn.response.actions.map(c => c.action)
+      out.push(result('NMH-recebeu-depois-do-acordo-' + i, { message, turn }, { amount, name, date, extra, query },
+        turn.response.mode === (query ? 'answer_and_actions' : 'propose_actions')
+        && turn.response.actions.length === (extra ? 2 : 1) && !turn.response.unresolved.length
+        && income?.kind === 'income' && income.amount === amount && income.date === date && income.category === 'atendimentos'
+        && (!name || normalizeName(income.origin) === name)
+        && (!extra || (expense?.kind === 'expense' && expense.amount === extra && expense.category === 'material-produtos' && expense.date === yesterday))
+        && (!query || turn.response.reply.includes(fmtBRL(42.5))) && !/ainda está pendente|isso ainda não aconteceu/i.test(turn.response.reply)))
+    }
+    const another = await say('fiz unha da ana ficou de me pagar 60 mas a Bia me pagou 50 hoje')
+    const cash = another.response.actions[0]?.action
+    out.push(result('NMH-cliente-diferente-nao-quita-a-primeira', another, 'Continua pendente para Ana. Só propõe R$ 50 da Bia',
+      another.response.actions.length === 1 && cash?.kind === 'income' && cash.amount === 50
+      && normalizeName(cash.origin) === 'bia' && /pendente/i.test(another.response.reply)))
+    const before = await say('comprei 20 de cola ontem e fiz unha da Ana ficou de pagar 60 mas me pagou 60 hoje')
+    const [material, service] = before.response.actions.map(c => c.action)
+    out.push(result('NMH-mantem-compra-anterior-ao-atendimento', before, 'Mantém R$ 20 de cola de ontem e R$ 60 da Ana de hoje',
+      before.response.mode === 'propose_actions' && before.response.actions.length === 2
+      && material?.kind === 'expense' && material.amount === 20 && material.category === 'material-produtos' && material.date === yesterday
+      && service?.kind === 'income' && service.amount === 60 && service.category === 'atendimentos' && service.origin === 'Ana' && service.date === today))
+    const elsewhere = await say('fiz unha da Ana e ficou de pagar 70 mas a cliente me pagou 70 na conta da Carla')
+    out.push(result('NMH-dinheiro-na-conta-alheia', elsewhere, 'Não propõe o crédito na conta de outra pessoa',
+      elsewhere.response.actions.length === 0 && /outra pessoa|conta da Carla/i.test(elsewhere.response.reply)))
+    for (const [i, message] of [
+      'fiz unha da Ana ficou de me pagar 60 mas ela não pagou',
+      'fiz unha da Bia ficou de me pagar 60 mas vai pagar 50 amanhã',
+      'fiz a unha da Bia 70 ela ficou de pagar mas passou 70 no cartão e ainda não caiu',
+      'fiz a unha da Bia e ficou de me pagar 80, mas pagou 80 hoje?',
+    ].entries()) {
+      const turn = await say(message)
+      out.push(result('NMH-pendencia-ou-pergunta-sem-acao-' + i, { message, turn }, 'Nenhuma proposta de crédito',
+        turn.response.actions.length === 0))
+    }
+  }
+
+
+  // NPG — o verbo de entrada pode valer para duas receitas, cada uma com sua data e origem.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const state = buildState({ profile: 'autonomo' })
+    const say = (message: string, snapshot = state) => orchestrate({ state: snapshot, message, today, remoteEnabled: false })
+    for (const [i, [message, amount, category, firstDay, rentDay, origin, lastExpense]] of ([
+      ['recebi 900 ontem de freela e 30 hj do aluguel do apartamento', 900, 'freelance', yesterday, today, 'apartamento', 0],
+      ['recebi novecentos e vinte reais e dez centavos de freela ontem e trinta do aluguel do apartamento hoje', 920.1, 'freelance', yesterday, today, 'apartamento', 0],
+      ['entrou 900 de salario ontem e 30 do aluguel da casa dois hoje', 900, 'salario', yesterday, today, 'casa 2', 0],
+      ['caiu 900 de freela anteontem e mais 30 ontem de aluguel do apartamento', 900, 'freelance', '2026-11-23', yesterday, 'apartamento', 0],
+      ['recebi 900 ontem de freela e a casa 2 me depositou 30 hj de aluguel', 900, 'freelance', yesterday, today, 'casa 2', 0],
+      ['recebi 900 ontem de freela; 30 hoje do aluguel do apartamento', 900, 'freelance', yesterday, today, 'apartamento', 0],
+      ['só recebi 900 de freela ontem e 30 do aluguel do apartamento hoje', 900, 'freelance', yesterday, today, 'apartamento', 0],
+      ['ontem recebi 900 de freela e hoje 30 de aluguel do apartamento', 900, 'freelance', yesterday, today, 'apartamento', 0],
+      ['recebi 900 ontem de freela e 30 do aluguel da casa um hj', 900, 'freelance', yesterday, today, 'casa 1', 0],
+      ['recebi 900 ontem de freela e 30 hj do aluguel do apartamento e paguei 22 de mercado hoje', 900, 'freelance', yesterday, today, 'apartamento', 22],
+      ['caiu 900 de freela ontem 30 do aluguel do apartamento hj', 900, 'freelance', yesterday, today, 'apartamento', 0],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const [cash, rent, expense] = turn.response.actions.map(c => c.action)
+      out.push(result('NPG-entradas-com-origens-diferentes-' + i, { message, turn }, { amount, category, firstDay, rentDay, origin, lastExpense },
+        turn.response.mode === 'propose_actions' && turn.response.actions.length === (lastExpense ? 3 : 2) && !turn.response.unresolved.length
+        && cash?.kind === 'income' && cash.amount === amount && cash.category === category && cash.date === firstDay
+        && rent?.kind === 'income' && rent.amount === 30 && rent.category === 'aluguel' && rent.date === rentDay && normalizeName(rent.origin) === origin
+        && (!lastExpense || (expense?.kind === 'expense' && expense.amount === lastExpense && expense.category === 'mercado' && expense.date === today))
+        && state.transactions.length === 0))
+    }
+    const planned = { ...state, recurring: [{
+      id: 'npg-apto', name: 'Aluguel Apartamento', origin: 'Apartamento', kind: 'income' as const, category: 'aluguel',
+      amount: 930, frequency: 'monthly' as const, dueDay: 25, startDate: today, active: true,
+    }] }
+    const mix = 'recebi 900 ontem de freela e 30 hj do aluguel do apartamento'
+    const knownRent = await say(mix, planned)
+    const knownReceipt = knownRent.response.actions[0]?.action
+    out.push(result('NPG-separa-freela-e-opcao-de-baixa', knownRent, 'Freela preservado e pergunta se os R$ 30 entram como parte ou quitação do apartamento',
+      knownRent.response.mode === 'clarify' && knownRent.response.clarification.field === 'recurring-partial'
+      && knownRent.response.actions.length === 1 && knownReceipt?.kind === 'income' && knownReceipt.amount === 900
+      && knownRent.response.clarification.options?.some(option => option.value === 'parte' && option.actions?.some(a =>
+        a.kind === 'income' && a.amount === 30 && a.category === 'aluguel' && a.origin === 'Apartamento' && a.date === today))))
+    const picked = await orchestrate({ state: planned, message: 'foi uma parte', today, remoteEnabled: false,
+      pending: knownRent.response.actions, pendingClarification: knownRent.response.mode === 'clarify' ? knownRent.response.clarification : undefined,
+      draft: knownRent.draft ?? undefined, focus: knownRent.focus })
+    const chosen = picked.response.actions.map(c => c.action)
+    out.push(result('NPG-escolha-de-parte-mantem-outra-entrada', picked, 'Mantém o freela e acrescenta os R$ 30 sem dar baixa',
+      picked.response.mode === 'propose_actions' && chosen.length === 2
+      && chosen.some(a => a.kind === 'income' && a.amount === 900 && a.category === 'freelance' && a.date === yesterday)
+      && chosen.some(a => a.kind === 'income' && a.amount === 30 && a.category === 'aluguel' && a.origin === 'Apartamento' && a.date === today)
+      && planned.transactions.length === 0))
+    const proposed = await say(mix)
+    const applied = applyBatchPure(state, proposed.response.actions, { now: { date: today, time: '12:00' } })
+    const question = await say(mix + '?', applied.state)
+    out.push(result('NPG-pergunta-dupla-le-historico', { question, results: applied.results }, 'Consulta R$ 900 e R$ 30 com as respectivas datas',
+      applied.applied && applied.state.transactions.length === 2 && question.response.mode === 'answer' && question.response.actions.length === 0
+      && question.response.reply.includes(fmtBRL(900)) && question.response.reply.includes(fmtBRL(30))
+      && /24\/11\/2026/.test(question.response.reply) && /25\/11\/2026/.test(question.response.reply)))
+    const expense = await say('recebi 900 de freela hj e paguei 30 de aluguel do apartamento ontem')
+    const denied = await say('recebi 900 de freela ontem e nao recebi 30 de aluguel do apartamento hj')
+    out.push(result('NPG-verbo-proprio-ou-negacao-e-respeitado', { expense, denied }, 'Respeita o pagamento explícito e o recebimento negado',
+      expense.response.actions.length === 2 && expense.response.actions[1]?.action.kind === 'expense'
+      && denied.response.actions.length === 1 && denied.response.actions[0]?.action.kind === 'income' && denied.response.actions[0].action.amount === 900))
+  }
+
+  // NPH — a pergunta pelos aluguéis que ainda não caíram consulta o Planejamento.
+  {
+    const today = '2026-11-25'
+    const firstDay = '2026-11-01'
+    const state = buildState({ profile: 'autonomo' })
+    state.recurring = [
+      { id: 'nph-casa1', name: 'Aluguel Casa 1', origin: 'Casa 1', amount: 1800, dueDay: 1 },
+      { id: 'nph-casa2', name: 'Aluguel Casa 2', origin: 'Casa 2', amount: 1200, dueDay: 1 },
+      { id: 'nph-apto', name: 'Aluguel Apartamento', origin: 'Apartamento', amount: 930, dueDay: 2 },
+      { id: 'nph-casa3', name: 'Aluguel Casa 3', origin: 'Casa 3', amount: 500, dueDay: 29 },
+    ].map(plan => ({ ...plan, category: 'aluguel', kind: 'income', frequency: 'monthly', active: true,
+      startDate: `2026-11-${String(plan.dueDay).padStart(2, '0')}` }))
+    state.transactions = [
+      { id: 'nph-pago', type: 'income', date: firstDay, amount: 1800, category: 'aluguel', origin: 'Casa 1', recurringId: 'nph-casa1', occurrenceDate: firstDay },
+      { id: 'nph-salario', type: 'income', date: firstDay, amount: 5000, category: 'salario', description: 'Salário' },
+      { id: 'nph-despesa', type: 'expense', date: firstDay, amount: 400, category: 'casa', description: 'Aluguel pago' },
+    ]
+    const say = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>, snapshot = state) => orchestrate({
+      state: snapshot, message, today, remoteEnabled: false,
+      pending: previous?.correctedPending ?? previous?.response.actions,
+      pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+      draft: previous?.draft ?? undefined, focus: previous?.focus,
+    })
+    const list = (reply: string, amount = 1200, includesFuture = false) => reply.includes('Casa 2') && reply.includes('Apartamento')
+      && reply.includes(fmtBRL(amount)) && reply.includes(fmtBRL(930)) && /previsão/i.test(reply)
+      && !/Casa 1|Salário|Aluguel pago/i.test(reply) && (reply.includes('Casa 3') === includesFuture)
+    for (const [i, message] of [
+      'qual aluguel ainda n caiu esse mes?',
+      'quais os alugueis que ainda nao entraram esse mês',
+      'quais dos alugueis q ainda n cairam nesse mes',
+      'qual aluguel nao caiu ainda esse mes',
+      'QUAIS OS ALUGUEIS QUE AINDA NÃO CAÍRAM NESSE MÊS??',
+      'me diz quais os alugueis q ainda nao recebi nesse mes',
+      'tem algum aluguel que nao caiu esse mes',
+      'ainda tem aluguel atrasado esse mes?',
+      'quais alugueis vencidos que ainda nao entraram?',
+      'quais alugueis faltam receber nesse mes',
+      'tem aluguel que ainda falta cair esse mes?',
+    ].entries()) {
+      const turn = await say(message)
+      out.push(result('NPH-lista-pendente-' + i, { message, turn }, 'Lista só aluguéis pendentes do período e valores previstos',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && list(turn.response.reply, 1200, i >= 9)
+        && (![6, 7, 10].includes(i) || /^Sim\./.test(turn.response.reply))))
+    }
+    const previousMonth = await say('qual aluguel não caiu ainda mês passado')
+    out.push(result('NPH-vazio-no-mes-anterior', previousMonth, 'Não há aluguéis em aberto no período perguntado',
+      previousMonth.response.mode === 'answer' && previousMonth.response.actions.length === 0 && /não encontrei aluguéis em aberto/i.test(previousMonth.response.reply)
+      && /mês passado/i.test(previousMonth.response.reply)))
+    const nextMonth = await say('quais alugueis em aberto mês que vem?')
+    out.push(result('NPH-previsao-futura-continua', nextMonth, 'Novos vencimentos de todos os imóveis para o mês que vem',
+      nextMonth.response.mode === 'answer' && nextMonth.response.actions.length === 0 && /mês que vem/i.test(nextMonth.response.reply)
+      && ['Casa 1', 'Casa 2', 'Apartamento', 'Casa 3', fmtBRL(4430)].every(item => nextMonth.response.reply.includes(item))))
+    const empty = await say('tem algum aluguel que não caiu esse mês?', undefined, buildState({ profile: 'autonomo' }))
+    out.push(result('NPH-pergunta-de-existencia-vazia', empty, 'Responde não quando o Planejamento não mostra aluguéis em aberto',
+      empty.response.mode === 'answer' && empty.response.actions.length === 0 && /^Não\b.*Planejamento/i.test(empty.response.reply)))
+    const fullyReceived = await say('quais alugueis faltam receber nesse mes', undefined, { ...state, transactions: [...state.transactions,
+      { id: 'nph-parte1', type: 'income', date: '2026-11-24', amount: 900, category: 'aluguel', origin: 'Casa 2', description: 'Parte de Aluguel Casa 2' },
+      { id: 'nph-parte2', type: 'income', date: today, amount: 300, category: 'aluguel', origin: 'Casa 2', description: 'Parte de Aluguel Casa 2' },
+    ] })
+    out.push(result('NPH-nao-lista-imovel-totalmente-recebido', fullyReceived, 'As partes da Casa 2 cobrem o aluguel e sua linha sai da previsão',
+      fullyReceived.response.mode === 'answer' && fullyReceived.response.actions.length === 0
+      && !fullyReceived.response.reply.includes('Casa 2') && fullyReceived.response.reply.includes(fmtBRL(1430))))
+    const first = await say('recebi 600 da casa 2 hoje')
+    const history = await say('qual aluguel ainda n caiu esse mes?', first)
+    out.push(result('NPH-consulta-nao-perde-escolha', { first, history }, 'Lista os valores cadastrados e mantém a pergunta se o pagamento foi parcial',
+      history.response.mode === 'clarify' && history.response.clarification.field === 'recurring-partial'
+      && history.response.actions.length === 0 && history.keepPending === true && list(history.response.reply)))
+    const chosen = await say('foi uma parte', history)
+    const chosenAction = chosen.response.actions[0]?.action
+    out.push(result('NPH-escolha-continua-depois-da-lista', chosen, 'Propõe R$ 600 parciais da Casa 2 em 25/11, sem aplicar',
+      chosen.response.mode === 'propose_actions' && chosen.response.actions.length === 1 && chosenAction?.kind === 'income'
+      && chosenAction.amount === 600 && chosenAction.category === 'aluguel' && chosenAction.origin === 'Casa 2' && chosenAction.date === today
+      && state.transactions.length === 3))
+    const preview = await say('quais alugueis ainda faltam esse mes se eu confirmar essa proposta?', chosen)
+    out.push(result('NPH-previa-da-lista-nao-registra', preview, 'Em simulação, Casa 2 cai para R$ 600 e Casa 3 futura continua',
+      preview.response.mode === 'answer' && preview.response.actions.length === 0 && preview.keepPending === true
+      && /se você confirmar/i.test(preview.response.reply) && list(preview.response.reply, 600, true) && state.transactions.length === 3))
+    const applied = applyBatchPure(state, chosen.response.actions, { now: { date: today, time: '12:00' } })
+    const after = await say('qual aluguel ainda n caiu esse mes?', undefined, applied.state)
+    out.push(result('NPH-confirmado-abate-so-o-imovel', { after, results: applied.results }, 'R$ 600 em aberto da Casa 2, R$ 930 do apartamento',
+      applied.applied && applied.state.transactions.length === 4 && after.response.mode === 'answer' && after.response.actions.length === 0
+      && list(after.response.reply, 600) && !after.response.reply.includes(fmtBRL(1200))))
+    const mixed = await say('qual aluguel nao caiu esse mes? e paguei 22 de mercado hoje')
+    out.push(result('NPH-lista-nao-engole-compra', mixed, 'Responde a consulta e propõe somente a compra declarada',
+      list(mixed.response.reply) && mixed.response.actions.length === 1 && mixed.response.actions[0].action.kind === 'expense'
+      && mixed.response.actions[0].action.amount === 22 && mixed.response.actions[0].action.date === today))
+    const reported = await say('os alugueis ainda nao entraram esse mes')
+    out.push(result('NPH-negacao-nunca-propoe-entrada', reported, 'Sem ingestão de valores negados',
+      !reported.response.actions.length))
+  }
+
+  // NPI — conferir um pagamento na proposta preserva o cartão, a data e os itens ao lado.
+  {
+    const today = '2026-12-02'
+    const yesterday = '2026-12-01'
+    const twoDaysAgo = '2026-11-30'
+    const state = autonomoRico(today)
+    const run = async (messages: string[], snapshot = state) => {
+      const turns: Awaited<ReturnType<typeof orchestrate>>[] = []
+      let pending: Parameters<typeof orchestrate>[0]['pending']
+      let pendingClarification: Parameters<typeof orchestrate>[0]['pendingClarification']
+      let draft: Parameters<typeof orchestrate>[0]['draft']
+      let focus: Parameters<typeof orchestrate>[0]['focus']
+      for (const message of messages) {
+        const turn = await orchestrate({ state: snapshot, message, today, remoteEnabled: false, pending, pendingClarification, draft, focus })
+        pending = turn.correctedPending ?? (turn.response.actions.length ? turn.response.actions : turn.keepPending ? pending : undefined)
+        pendingClarification = turn.response.mode === 'clarify' ? turn.response.clarification : undefined
+        draft = turn.draft ?? undefined
+        focus = turn.focus ?? focus
+        turns.push(turn)
+      }
+      return turns
+    }
+    const firstMessage = 'paguei ontem cento e vinte e oito reais e trinta centavos da fatura do Inter'
+    const originalPayments = state.cardPayments?.length || 0
+    for (const [i, [message, value]] of ([
+      ['qual era o valor?', fmtBRL(128.3)],
+      ['qual valor ta na proposta?', fmtBRL(128.3)],
+      ['quanto da fatura eu coloquei?', fmtBRL(128.3)],
+      ['quanto de pagamento ficou pendente de confirmação?', fmtBRL(128.3)],
+      ['confere o valor do pagamento da fatura', fmtBRL(128.3)],
+      ['qual a data?', '01/12/2026'],
+      ['q dia vc colocou na proposta?', '01/12/2026'],
+      ['qual era o cartão?', 'Inter'],
+    ] as const).entries()) {
+      const [first, checked, corrected] = await run([firstMessage, message, 'não foi ontem foi anteontem'])
+      const original = first.response.actions[0]
+      const action = corrected.response.actions[0]?.action
+      out.push(result('NPI-confere-sem-aplicar-' + i, { message, first, checked, corrected }, { value, date: twoDaysAgo },
+        original?.action.kind === 'card-payment' && original.action.date === yesterday
+        && checked.response.mode === 'answer' && checked.response.actions.length === 0 && checked.keepPending === true
+        && checked.response.reply.includes(value) && /proposta|aguarda confirmação/i.test(checked.response.reply)
+        && corrected.response.mode === 'propose_actions' && corrected.response.actions.length === 1
+        && action?.kind === 'card-payment' && action.cardName === 'Inter' && action.amount === 128.3 && action.date === twoDaysAgo
+        && action.referenceMonth === original.action.referenceMonth
+        && (state.cardPayments?.length || 0) === originalPayments))
+    }
+    const combined = 'paguei 120 da fatura do inter ontem e 22 de mercado hoje'
+    const [batch, readInter, changeDate] = await run([combined, 'qual o valor do inter que propôs?', 'o pagamento do inter foi anteontem'])
+    const changed = changeDate.response.actions.map(c => c.action)
+    const expense = changed.find(action => action.kind === 'expense')
+    const bill = changed.find(action => action.kind === 'card-payment')
+    out.push(result('NPI-consulta-de-um-item-e-correcao-da-data', { batch, readInter, changeDate }, 'Lê R$ 120 propostos do Inter e preserva os R$ 22 do mercado ao corrigir a data',
+      batch.response.actions.length === 2 && readInter.response.mode === 'answer' && readInter.response.actions.length === 0
+      && readInter.keepPending === true && readInter.response.reply.includes(fmtBRL(120)) && !readInter.response.reply.includes(fmtBRL(22))
+      && changeDate.response.mode === 'propose_actions' && changeDate.response.actions.length === 2
+      && bill?.kind === 'card-payment' && bill.cardName === 'Inter' && bill.amount === 120 && bill.date === twoDaysAgo
+      && expense?.kind === 'expense' && expense.amount === 22 && expense.date === today))
+    const [, shortDate] = await run([combined, 'anteontem o inter'])
+    const shortActions = shortDate.response.actions.map(c => c.action)
+    const shortBill = shortActions.find(action => action.kind === 'card-payment')
+    const shortExpense = shortActions.find(action => action.kind === 'expense')
+    out.push(result('NPI-data-curta-com-nome-do-cartao', shortDate, 'Só o pagamento citado muda de dia',
+      shortDate.response.mode === 'propose_actions' && shortDate.response.actions.length === 2
+      && shortBill?.kind === 'card-payment' && shortBill.date === twoDaysAgo
+      && shortExpense?.kind === 'expense' && shortExpense.date === today))
+    const [, ambiguous] = await run([combined, 'qual era o valor?'])
+    out.push(result('NPI-dois-itens-pedem-qual', ambiguous, 'Pergunta qual item o usuário quer ver e mantém a proposta',
+      ambiguous.response.mode === 'answer' && ambiguous.response.actions.length === 0 && ambiguous.keepPending === true
+      && /qual item/i.test(ambiguous.response.reply) && /Inter/.test(ambiguous.response.reply) && /Mercado/.test(ambiguous.response.reply)))
+    const [, , whichDate, chooseMarket] = await run([combined, 'qual era o valor?', 'foi anteontem', '2'])
+    const marketActions = chooseMarket.response.actions.map(c => c.action)
+    const keptCard = marketActions.find(action => action.kind === 'card-payment')
+    const changedMarket = marketActions.find(action => action.kind === 'expense')
+    out.push(result('NPI-data-sozinha-nao-muda-os-dois-itens', { whichDate, chooseMarket }, 'Pergunta qual item muda e altera só o mercado ao escolher a segunda opção',
+      whichDate.response.mode === 'clarify' && whichDate.response.clarification.field === 'pending-correction'
+      && whichDate.response.clarification.options?.length === 2 && whichDate.response.actions.length === 0
+      && /fatura.*Inter/i.test(whichDate.response.clarification.options[0].label)
+      && chooseMarket.response.mode === 'propose_actions' && chooseMarket.response.actions.length === 2
+      && keptCard?.kind === 'card-payment' && keptCard.date === yesterday
+      && changedMarket?.kind === 'expense' && changedMarket.date === twoDaysAgo))
+    const [, readOther] = await run([combined, 'qual o valor do nubank que propôs?'])
+    out.push(result('NPI-cartao-da-pergunta-nao-e-inter', readOther, 'Avisa que a proposta não contém pagamento de Nubank',
+      readOther.response.mode === 'answer' && readOther.response.actions.length === 0 && readOther.keepPending === true
+      && /nenhum pagamento.*Nubank/i.test(readOther.response.reply) && !readOther.response.reply.includes(fmtBRL(120))))
+    const [, correction] = await run([firstMessage, 'não foi ontem foi anteontem'])
+    const correctedDate = correction.response.actions[0]?.action
+    out.push(result('NPI-data-contrastada-com-proposta-visivel', correction, 'Corrige a data sem rejeitar o pagamento',
+      correction.response.actions.length === 1 && correctedDate?.kind === 'card-payment' && correctedDate.amount === 128.3 && correctedDate.date === twoDaysAgo))
+    const [, historical] = await run([firstMessage, 'qual foi o valor que paguei ontem?'])
+    out.push(result('NPI-historico-nao-conta-pagamento-na-tela', historical, 'Pergunta sobre o que já pagou não trata a proposta como dado real',
+      historical.response.mode === 'answer' && historical.response.actions.length === 0 && !historical.response.reply.includes(fmtBRL(128.3))))
+    const [absent] = await run(['qual era o valor?'], buildState({ profile: 'autonomo' }))
+    out.push(result('NPI-sem-proposta-nao-inventa-valor', absent, 'Sem dados na tela, valor do pagamento permanece indeterminado',
+      absent.response.actions.length === 0 && !absent.response.reply.includes(fmtBRL(128.3))))
+    const [, denied] = await run([firstMessage, 'não paguei a fatura do Inter'])
+    out.push(result('NPI-negacao-sem-outra-data-nao-e-correcao', denied, 'Negação do pagamento inteiro continua sem propor saída',
+      denied.response.actions.length === 0 && !denied.response.reply.includes('Confirmar?')))
+  }
+
+  // NMI — porcentagem numa pergunta de histórico é um cálculo para buscar o depósito.
+  {
+    const today = '2026-11-25'
+    const yesterday = '2026-11-24'
+    const earlier = '2026-11-23'
+    const state = buildState({ profile: 'negocio', transactions: [
+      { type: 'income', date: yesterday, amount: 50, category: 'atendimentos', description: 'Sinal', origin: 'Ana' },
+      { type: 'income', date: today, amount: 90, category: 'atendimentos', description: 'Sinal da extensão', origin: 'Bia' },
+      { type: 'income', date: today, amount: 37.5, category: 'atendimentos', description: 'Sinal', origin: 'Lia' },
+      { type: 'income', date: today, amount: 180, category: 'atendimentos', description: 'Extensão de cílios', origin: 'Ana' },
+      { type: 'income', date: yesterday, amount: 90, category: 'venda-produtos', description: 'Venda de sérum', origin: 'Bia' },
+      { type: 'expense', date: earlier, amount: 50, category: 'material-produtos', description: 'Cola', origin: 'Ana' },
+    ] })
+    const say = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>, snapshot = state) => orchestrate({
+      state: snapshot, message, today, remoteEnabled: false,
+      pending: previous?.correctedPending ?? previous?.response.actions,
+      pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+      draft: previous?.draft ?? undefined, focus: previous?.focus,
+    })
+    for (const [i, [message, amount, name, date, found]] of ([
+      ['a ana deu 20 por cento de sinal dos 250 ontem?', 50, 'Ana', '24/11/2026', true],
+      ['entrou 50 por cento dos 180 da extensão de cilios da Bia hoje?', 90, 'Bia', '25/11/2026', true],
+      ['A BIA DEU METADE DO SINAL DE CENTO E OITENTA HOJE?', 90, 'Bia', '25/11/2026', true],
+      ['entrou cinquenta por cento de sinal dos cento e oitenta reais da Lia hj?', 90, 'Lia', '25/11/2026', false],
+      ['entrou metade dos setenta e cinco reais do sinal da Lia hoje?', 37.5, 'Lia', '25/11/2026', true],
+      ['tipo será que a Ana deu vinte por cento de sinal de duzentos e cinquenta reais ontem', 50, 'Ana', '24/11/2026', true],
+      ['confere se entrou 20 porcento de sinal dos 250 da Ana ontem', 50, 'Ana', '24/11/2026', true],
+      ['será que a Ana já pagou vinte por cento de sinal dos duzentos e cinquenta ontem?', 50, 'Ana', '24/11/2026', true],
+      ['entrou 25% de sinal de cento e cinquenta reais da Lia hoje?', 37.5, 'Lia', '25/11/2026', true],
+      ['entrou vinte e cinco por cento dos cento e cinquenta reais do atendimento da Lia hj?', 37.5, 'Lia', '25/11/2026', true],
+      ['entrou cinquenta por cento dos cento e oitenta da extensão da Ana hoje?', 90, 'Ana', '25/11/2026', false],
+      ['entrou 20 por cento de sinal dos 250 da Ana anteontem?', 50, 'Ana', '23/11/2026', false],
+      ['a Ana não deu 20 por cento de sinal dos 250 ontem?', 50, 'Ana', '24/11/2026', true],
+      ['a Bia deu 50% de sinal dos 180 ontem?', 90, 'Bia', '24/11/2026', false],
+      ['a Ana deu, 20% de sinal dos 250 ontem?', 50, 'Ana', '24/11/2026', true],
+    ] as const).entries()) {
+      const turn = await say(message)
+      out.push(result('NMI-percentual-consulta-historico-' + i, { message, turn }, { amount, name, date, found },
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && !turn.response.unresolved.length
+        && turn.response.reply.includes(fmtBRL(amount)) && turn.response.reply.includes(name) && turn.response.reply.includes(date)
+        && (found ? /^Encontrei/i : /^Não encontrei/i).test(turn.response.reply)))
+    }
+    for (const [i, [message, reading]] of ([
+      ['entrou 25 porcento de sinal de 199,99 da Bia ontem?', /centavos/i],
+      ['a Ana deu 20 por cento de sinal do atendimento ontem?', /valor.*(?:em reais|total)/i],
+      ['a Ana deu vinte por cento de sinal dos 250?', /qual dia|qual data|em que dia/i],
+      ['entrou 20 por cento de sinal dos 250 da Ana ontem, ou foi hoje?', /qual dia|qual data|datas/i],
+      ['entrou 20 por cento de sinal dos 250 da Ana amanha?', /ainda não chegou|dia passado/i],
+    ] as const).entries()) {
+      const turn = await say(message)
+      out.push(result('NMI-pergunta-incerta-sem-proposta-' + i, { message, turn }, 'Pede o dado preciso antes de consultar, sem sugerir ação',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0
+        && reading.test(turn.response.reply)))
+    }
+    for (const [i, message] of [
+      'entrou 20 por cento de sinal dos 250 da Ana ontem? e paguei 15 de cola hj',
+      'paguei 15 de cola hj; entrou 20 por cento de sinal dos 250 da Ana ontem?',
+    ].entries()) {
+      const turn = await say(message)
+      const first = turn.response.actions[0]?.action
+      out.push(result('NMI-pergunta-nao-engole-gasto-' + i, { message, turn }, 'Confere o sinal e propõe apenas a compra de cola de hoje',
+        turn.response.mode === 'answer_and_actions' && turn.response.actions.length === 1 && first?.kind === 'expense'
+        && first.amount === 15 && first.category === 'material-produtos' && first.date === today
+        && turn.response.reply.includes(fmtBRL(50)) && /encontrei/i.test(turn.response.reply)))
+    }
+    const before = await say('paguei 15 de cola hj')
+    const query = await say('entrou 20 por cento de sinal dos 250 da Ana ontem?', before)
+    const corrected = await say('era 18', { ...query, correctedPending: query.keepPending ? before.response.actions : query.correctedPending })
+    const expense = corrected.response.actions[0]?.action
+    out.push(result('NMI-leitura-nao-troca-proposta-na-tela', { before, query, corrected }, 'Mantém a despesa pendente e só ela muda para R$ 18',
+      query.response.mode === 'answer' && query.response.actions.length === 0 && query.keepPending === true
+      && corrected.response.mode === 'propose_actions' && corrected.response.actions.length === 1
+      && expense?.kind === 'expense' && expense.amount === 18 && expense.category === 'material-produtos' && state.transactions.length === 6))
+    const control = await say('a Ana pagou 20 por cento de sinal dos 250 ontem', undefined, buildState({ profile: 'negocio' }))
+    const income = control.response.actions[0]?.action
+    out.push(result('NMI-afirmacao-segue-exigindo-confirmacao', control, 'Afirmação de recebimento mantém a proposta de R$ 50 da Ana',
+      control.response.mode === 'propose_actions' && control.response.actions.length === 1 && income?.kind === 'income'
+      && income.amount === 50 && income.date === yesterday && income.origin === 'Ana'))
+    const empty = buildState({ profile: 'negocio' })
+    const notYet = await say('a Ana pagou 20 por cento de sinal dos 250 ontem?', control, empty)
+    out.push(result('NMI-historico-exclui-proposta-de-sinal', notYet, 'Distingue a proposta de R$ 50 do histórico vazio e mantém a confirmação',
+      notYet.response.mode === 'answer' && notYet.response.actions.length === 0 && notYet.keepPending === true
+      && /^Não encontrei/i.test(notYet.response.reply) && /aguarda confirmação/i.test(notYet.response.reply) && empty.transactions.length === 0))
+  }
+
+  // NPK — o valor pago de uma fatura continua vinculado ao cartão a escolher.
+  {
+    const today = '2026-12-02'
+    const yesterday = '2026-12-01'
+    const state = autonomoRico(today)
+    const say = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>, snapshot = state, asOf = today) =>
+      orchestrate({ state: snapshot, message, today: asOf, remoteEnabled: false,
+        pending: previous?.correctedPending ?? previous?.response.actions,
+        pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+        draft: previous?.draft ?? undefined, focus: previous?.focus })
+    const originalPayments = state.cardPayments?.length || 0
+    for (const [i, [message, amount, day, card]] of ([
+      ['fatura de 400 paguei 120 ontem', 120, yesterday, 'Inter'],
+      ['fatura 400 paguei 120 ontem', 120, yesterday, 'Nubank'],
+      ['a fatura de quatrocentos eu paguei cento e vinte e trinta centavos ontem', 120.3, yesterday, 'Inter'],
+      ['a fatura era 400 paguei só 120 no pix ontem', 120, yesterday, 'Nubank'],
+      ['fatura deu quatrocentos paguei 120,35 hoje', 120.35, today, 'Inter'],
+      ['fatura fechou em 400 paguei 120 hj', 120, today, 'Nubank'],
+      ['paguei 120 da fatura de 400 ontem', 120, yesterday, 'Inter'],
+      ['fatura de 400 do mes atual paguei 120 ontem', 120, yesterday, 'Nubank'],
+      ['fatura de dezembro de 400 paguei 120 ontem', 120, yesterday, 'Inter'],
+      ['FATURA DE 400, PAGUEI 120 ONTEM', 120, yesterday, 'Nubank'],
+      ['fatura 400 paguei 120 ontem faltam 280', 120, yesterday, 'Inter'],
+      ['fatura de 400 paguei 120 ontem, ainda faltam 280', 120, yesterday, 'Nubank'],
+    ] as const).entries()) {
+      const reported = await say(message)
+      const picked = await say(card, reported)
+      const payment = picked.response.actions[0]?.action
+      out.push(result('NPK-fatura-sem-cartao-preserva-valor-' + i, { message, reported, picked }, { amount, day, card },
+        reported.response.mode === 'clarify' && reported.response.clarification.field === 'invoice-reference'
+        && reported.response.actions.length === 0 && reported.response.clarification.options?.length === 2
+        && reported.response.clarification.options.every(option => option.actions?.every(action =>
+          action.kind === 'card-payment' && action.amount === amount && action.date === day && action.referenceMonth === '2026-12'))
+        && picked.response.mode === 'propose_actions' && picked.response.actions.length === 1
+        && payment?.kind === 'card-payment' && payment.cardName === card && payment.amount === amount
+        && payment.date === day && payment.referenceMonth === '2026-12' && (state.cardPayments?.length || 0) === originalPayments))
+    }
+    const mixed = await say('paguei só 120 da fatura de 400 hoje, e gastei 20 de mercado')
+    const selected = await say('Inter', mixed)
+    const proposed = selected.response.actions.map(candidate => candidate.action)
+    out.push(result('NPK-parte-e-mercado-nao-viram-fatura-cheia', { mixed, selected }, 'Fatura parcial de R$ 120 e mercado de R$ 20',
+      mixed.response.mode === 'clarify' && mixed.response.clarification.field === 'invoice-reference'
+      && mixed.response.actions.length === 1 && mixed.response.actions[0].action.kind === 'expense'
+      && selected.response.mode === 'propose_actions' && proposed.length === 2
+      && proposed.some(a => a.kind === 'card-payment' && a.cardName === 'Inter' && a.amount === 120 && a.date === today)
+      && proposed.some(a => a.kind === 'expense' && a.amount === 20 && a.category === 'mercado' && a.date === today)))
+    const remainder = await say('fatura de 400 paguei 120 ontem e quanto falta?')
+    out.push(result('NPK-restante-informado-e-condicional', remainder, 'R$ 280 pela conta informada, aguardando o cartão',
+      remainder.response.mode === 'clarify' && remainder.response.clarification.field === 'invoice-reference'
+      && remainder.response.actions.length === 0 && /se (?:você )?confirmar/i.test(remainder.response.reply)
+      && remainder.response.reply.includes(fmtBRL(280)) && !remainder.response.reply.includes(fmtBRL(5200))))
+    const unassigned = await say('fatura de 400 paguei 120 ontem')
+    for (const [i, [question, expected]] of ([
+      ['qual era o valor?', fmtBRL(120)],
+      ['qual a data?', '01/12/2026'],
+      ['qual era o cartão?', 'falta escolher o cartão'],
+    ] as const).entries()) {
+      const reading = await say(question, unassigned)
+      const answered = await say('Nubank', reading)
+      const action = answered.response.actions[0]?.action
+      out.push(result('NPK-conferir-nao-perde-escolha-do-cartao-' + i, { reading, answered }, { expected, amount: 120, date: yesterday },
+        reading.response.mode === 'clarify' && reading.response.clarification.field === 'invoice-reference'
+        && reading.response.actions.length === 0 && reading.keepPending === true && reading.response.reply.includes(expected)
+        && answered.response.mode === 'propose_actions' && answered.response.actions.length === 1
+        && action?.kind === 'card-payment' && action.cardName === 'Nubank' && action.amount === 120 && action.date === yesterday))
+    }
+    const denied = await say('a fatura de 400 não paguei 120 ontem, paguei 20 de mercado hj')
+    const expense = denied.response.actions[0]?.action
+    out.push(result('NPK-negacao-de-fatura-nao-some-com-mercado', denied, 'Só propõe a despesa de R$ 20 realizada hoje',
+      denied.response.mode === 'propose_actions' && denied.response.actions.length === 1 && expense?.kind === 'expense'
+      && expense.amount === 20 && expense.category === 'mercado' && expense.date === today))
+    const plan = await say('fatura de 400 vou pagar 120 amanhã')
+    out.push(result('NPK-frase-futura-nao-abre-pagamento', plan, 'Plano futuro permanece fora da proposta',
+      plan.response.mode === 'answer' && plan.response.actions.length === 0 && /planeja|previst|ainda não/i.test(plan.response.reply)))
+    const future = await say('fatura de 400 paguei 120 amanhã')
+    out.push(result('NPK-data-no-futuro-guarda-fatura', future, 'Pede esclarecimento de data e mantém o tipo de fatura',
+      future.response.mode === 'clarify' && future.response.clarification.field === 'date' && future.response.actions.length === 0
+      && future.response.clarification.pendingActions?.length === 1
+      && future.response.clarification.pendingActions[0]?.kind === 'card-payment'
+      && future.response.clarification.pendingActions[0].amount === 120))
+    const over = await say('fatura de 400 paguei 500 hoje')
+    out.push(result('NPK-total-menor-que-parcela-nao-adivinha', over, 'Confere os valores em conflito sem propor R$ 500',
+      over.response.actions.length === 0 && /valor|total/i.test(over.response.reply)
+      && !(over.response.mode === 'clarify' && over.response.clarification.options?.some(o => o.actions?.length))))
+    for (const [i, message] of ['fatura de 400 paguei 120 ontem?', 'paguei 120 da fatura de 400 ontem?'].entries()) {
+      const turn = await say(message)
+      out.push(result('NPK-pergunta-de-pagamento-nao-vira-despesa-' + i, turn, 'Consulta histórico de pagamentos sem proposta',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && /pagamento.*fatura/i.test(turn.response.reply)))
+    }
+    const missingCard = await say('fatura 400 paguei 120 ontem', undefined, buildState({ profile: 'autonomo' }))
+    out.push(result('NPK-sem-cartao-nao-cria-despesa-avulsa', missingCard, 'Solicita cartão cadastrado antes de preparar o pagamento',
+      missingCard.response.actions.length === 0 && /cartão|Cartões/i.test(missingCard.response.reply)))
+    const ready = await say('fatura do Inter de 400 paguei 120 ontem')
+    const readyAction = ready.response.actions[0]?.action
+    out.push(result('NPK-cartao-informado-continua-direto', ready, 'Mantém o pagamento parcial direto quando o cartão foi dito',
+      ready.response.mode === 'propose_actions' && ready.response.actions.length === 1 && readyAction?.kind === 'card-payment'
+      && readyAction.cardName === 'Inter' && readyAction.amount === 120 && readyAction.date === yesterday))
+    const payment = await say('nubank', await say('fatura de 400 paguei 120 ontem'))
+    const applied = applyBatchPure(state, payment.response.actions, { now: { date: today, time: '12:00' } })
+    out.push(result('NPK-confirma-sem-despesa-duplicada', { results: applied.results, payments: applied.state.cardPayments },
+      'Após confirmar gera apenas um pagamento com R$ 120 e não duplica a despesa',
+      applied.applied && applied.state.transactions.length === state.transactions.length
+      && (applied.state.cardPayments?.length || 0) === originalPayments + 1
+      && applied.state.cardPayments?.some(p => p.amount === 120 && p.paymentDate === yesterday && p.referenceMonth === '2026-12')))
+    const history = await say('fatura de 400 paguei 120 ontem?', undefined, applied.state)
+    out.push(result('NPK-pergunta-confere-historico-depois-da-confirmacao', history, 'Reconhece R$ 120 no histórico após confirmar o cartão e a data',
+      history.response.mode === 'answer' && history.response.actions.length === 0
+      && /^Encontrei/i.test(history.response.reply) && history.response.reply.includes(fmtBRL(120)) && /01\/12\/2026/.test(history.response.reply)))
+  }
+
+  // NML — cenários com percentual calculam sinal e restante sem afetar o caixa.
+  {
+    const today = '2026-11-25'
+    const state = buildState({ profile: 'negocio', transactions: [
+      { type: 'income', amount: 180, date: today, category: 'atendimentos', origin: 'Ana', description: 'Extensão de cílios' },
+      { type: 'expense', amount: 54.5, date: today, category: 'material-produtos', description: 'Cola' },
+    ] })
+    const say = (message: string, previous?: Awaited<ReturnType<typeof orchestrate>>) => orchestrate({
+      state, message, today, remoteEnabled: false,
+      pending: previous?.correctedPending ?? previous?.response.actions,
+      pendingClarification: previous?.response.mode === 'clarify' ? previous.response.clarification : undefined,
+      draft: previous?.draft ?? undefined, focus: previous?.focus,
+    })
+    for (const [i, [message, signal, left, prefix]] of ([
+      ['se a Ana pagar 50 por cento de sinal dos 180 quanto falta', 90, 90, ''],
+      ['se ela pagar vinte e cinco por cento de 200 qual o resto', 50, 150, ''],
+      ['atendimento custa trezentos e vinte e cinco se ela pagar 40 porcento quanto sobra', 130, 195, ''],
+      ['sinal de metade de cento e oitenta quanto que falta ainda', 90, 90, ''],
+      ['quanto seria o sinal de 50% de 180,90 da unha?', 90.45, 90.45, ''],
+      ['180 de cilios com 30 por cento de sinal cliente paga qnto', 54, 126, ''],
+      ['se a bia der trinta por cento de sinal de 99,99 quanto fica', 30, 69.99, ''],
+      ['se a ana pagar 50 por cento dos 180 de sinal ainda faltam 90?', 90, 90, 'Sim.'],
+      ['se a ana pagar 50 por cento dos 180 de sinal ainda faltam 100?', 90, 90, 'Não.'],
+      ['SE A BIA DER 20% DOS 150 DA UNHA QTO FALTA', 30, 120, ''],
+      ['se a Ana der zero por cento de 180 quanto resta?', 0, 180, ''],
+      ['se a Ana der 100 por cento de 180 quanto resta?', 180, 0, ''],
+      ['se a Ana der 12,50 por cento de 180 quanto ainda falta?', 22.5, 157.5, ''],
+      ['se eu receber vinte por cento dos cento e oitenta do sinal quanto fica?', 36, 144, ''],
+    ] as const).entries()) {
+      const turn = await say(message)
+      out.push(result('NML-percentual-calcula-sinal-e-restante-' + i, { message, turn }, { signal, left, prefix },
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && !turn.response.unresolved.length
+        && turn.response.reply.includes(fmtBRL(signal)) && turn.response.reply.includes(fmtBRL(left))
+        && /sinal/i.test(turn.response.reply) && /falt|resta|a receber/i.test(turn.response.reply)
+        && (!prefix || turn.response.reply.startsWith(prefix))
+        && (i !== 6 || /aproximad|arredond/i.test(turn.response.reply)) && state.transactions.length === 2))
+    }
+    for (const [i, [message, detail]] of ([
+      ['se a Ana pagar 50 por cento quanto fica?', /valor total/i],
+      ['se a Ana der 150 por cento de 180 quanto resta?', /percentual|por cento/i],
+      ['se a Ana der -10 por cento de 180 quanto resta?', /percentual|por cento/i],
+    ] as const).entries()) {
+      const turn = await say(message)
+      out.push(result('NML-dados-incompletos-ou-percentual-invalido-' + i, turn, 'Pede os dados exatos sem puxar o histórico nem propor pagamento',
+        turn.response.mode === 'answer' && turn.response.actions.length === 0 && detail.test(turn.response.reply)
+        && !turn.response.reply.includes(fmtBRL(54.5))))
+    }
+    const wallet = await say('se a Ana pagar 50 por cento de 180 hoje entra no saldo?')
+    out.push(result('NML-sinal-hipotetico-nao-soma-caixa', wallet, 'R$ 90 ficam fora do saldo até o recebimento e a confirmação',
+      wallet.response.mode === 'answer' && wallet.response.actions.length === 0 && /receb.*confirm|confirm.*receb/i.test(wallet.response.reply)
+      && wallet.response.reply.includes(fmtBRL(90))))
+    for (const [i, [message, left]] of ([
+      ['comprei 20 de cola hj; se a Bia pagar 40 por cento de duzentos quanto falta?', 120],
+      ['se a Ana pagar 50 por cento de sinal de 180 e paguei 20 de cola hoje quanto falta pra Ana?', 90],
+    ] as const).entries()) {
+      const turn = await say(message)
+      const action = turn.response.actions[0]?.action
+      out.push(result('NML-simulacao-nao-engole-gasto-real-' + i, turn, 'Calcula a hipótese e mantém só a compra real de R$ 20',
+        turn.response.mode === 'answer_and_actions' && turn.response.actions.length === 1
+        && action?.kind === 'expense' && action.amount === 20 && action.category === 'material-produtos' && action.date === today
+        && turn.response.reply.includes(fmtBRL(left)) && /a receber/i.test(turn.response.reply)))
+    }
+    const proposal = await say('comprei 20 de cola hoje')
+    const preview = await say('se a Ana pagar 50 por cento de sinal dos 180 quanto falta', proposal)
+    out.push(result('NML-simulacao-preserva-proposta-anterior', { proposal, preview }, 'Calcula R$ 90 e mantém a compra pendente',
+      proposal.response.actions.length === 1 && preview.response.mode === 'answer'
+      && preview.response.actions.length === 0 && preview.keepPending === true && preview.response.reply.includes(fmtBRL(90))))
+    const historical = await say('a Ana pagou 50 por cento de sinal dos 180 ontem?')
+    const actual = await say('a Ana pagou 50 por cento de sinal dos 180 ontem')
+    out.push(result('NML-controle-de-pergunta-e-afirmacao', { historical, actual }, 'Preserva a consulta de histórico e a confirmação de recebimento',
+      historical.response.mode === 'answer' && historical.response.actions.length === 0 && /não encontrei/i.test(historical.response.reply)
+      && actual.response.mode === 'propose_actions' && actual.response.actions[0]?.action.kind === 'income'
+      && actual.response.actions[0].action.amount === 90))
+  }
+
   return out
 }
 
